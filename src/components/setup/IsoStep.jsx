@@ -24,7 +24,8 @@ import {
   PICKABLE_OSES,
 } from '@/lib/setupOps';
 
-const BACKEND = (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_BACKEND_HOST) || 'http://localhost:4000';
+import { getBackendBaseUrl } from '@/lib/backendUrl';
+const getBackend = () => getBackendBaseUrl();
 const ACTIVE_STATES = new Set(['resolving', 'downloading', 'verifying', 'registering']);
 
 function fmtBytes(n) {
@@ -107,7 +108,7 @@ function OsCard({ os, label, autoDownloadable, available, isoId, onChanged }) {
       const form = new FormData();
       form.append('file', file);
       form.append('os', os);
-      const res = await axios.post(`${BACKEND}/isoUpload`, form, {
+      const res = await axios.post(`${getBackend()}/isoUpload`, form, {
         withCredentials: true,
         headers: {
           Authorization: (typeof localStorage !== 'undefined' && localStorage.getItem('token')) || '',

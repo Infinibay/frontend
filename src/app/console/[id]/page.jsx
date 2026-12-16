@@ -25,9 +25,8 @@ import {
 } from '@/utils/displayProtocol';
 import { parseSpiceUrl } from '@/utils/spiceConnect';
 
-const BACKEND_HOST =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_BACKEND_HOST) ||
-  'http://localhost:4000';
+import { getBackendBaseUrl } from '@/lib/backendUrl';
+const getBackendHost = () => getBackendBaseUrl();
 
 function extractTicketFromUrl(url) {
   const parsed = parseInfinigpuUrl(url);
@@ -96,7 +95,7 @@ export default function InfiniGpuConsolePage() {
     setError(null);
     try {
       const res = await fetch(
-        `${BACKEND_HOST.replace(/\/$/, '')}/infinigpu/session/${encodeURIComponent(ticketToVerify)}`,
+        `${getBackendHost().replace(/\/$/, '')}/infinigpu/session/${encodeURIComponent(ticketToVerify)}`,
         { credentials: 'include' }
       );
       const body = await res.json().catch(() => ({}));

@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client'
+import { getBackendBaseUrl } from '@/lib/backendUrl'
 import { createDebugger } from '@/utils/debug'
 
 /**
@@ -84,8 +85,8 @@ export class SocketService {
       // connect() runs (child effects fire before the provider's connect on a hard
       // reload); those queued subscriptions must survive to be flushed on 'connect'.
 
-      // Get backend host, preferring environment variable
-      const backendHost = process.env.NEXT_PUBLIC_BACKEND_HOST || 'http://localhost:4000'
+      // Resolve backend host dynamically at runtime (works from localhost, LAN IP, or domain)
+      const backendHost = getBackendBaseUrl()
       this.debug.info('connect', 'Using backend host:', backendHost)
 
       // Create Socket.io connection.

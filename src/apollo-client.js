@@ -1,6 +1,7 @@
 import { ApolloClient, InMemoryCache, createHttpLink, from, CombinedGraphQLErrors } from '@apollo/client';
 import { setContext } from '@apollo/client/link/context';
 import { onError } from '@apollo/client/link/error';
+import { getGraphqlUrl } from '@/lib/backendUrl';
 import { RetryLink } from '@apollo/client/link/retry';
 import { createDebugger } from '@/utils/debug';
 import { refreshAccessToken } from '@/utils/auth';
@@ -35,7 +36,7 @@ const fetchWithTimeout = (input, init = {}) => {
 };
 
 const httpLink = createHttpLink({
-  uri: process.env.NEXT_PUBLIC_GRAPHQL_API_URL || 'http://localhost:4000/graphql',
+  uri: () => getGraphqlUrl(),
   credentials: 'include',
   fetch: fetchWithTimeout,
 });

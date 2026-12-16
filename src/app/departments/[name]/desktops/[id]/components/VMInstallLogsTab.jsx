@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getBackendBaseUrl } from '@/lib/backendUrl';
 import {
   Alert,
   Badge,
@@ -29,9 +30,7 @@ const LEVEL_TEXT_CLASS = {
   INFO: 'text-sky-400',
 };
 
-const BACKEND_HOST =
-  (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_BACKEND_HOST) ||
-  'http://localhost:4000';
+const getBackendHost = () => getBackendBaseUrl();
 
 const AUTO_REFRESH_INTERVAL_MS = 5000;
 
@@ -186,7 +185,7 @@ export default function VMInstallLogsTab({
         }
 
         const res = await fetch(
-          `${BACKEND_HOST}/api/install-logs/${encodeURIComponent(machineId)}`,
+          `${getBackendHost()}/api/install-logs/${encodeURIComponent(machineId)}`,
           {
             method: 'GET',
             credentials: 'include',

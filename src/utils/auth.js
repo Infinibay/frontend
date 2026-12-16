@@ -3,6 +3,7 @@ import { setContext } from '@apollo/client/link/context';
 import { createDebugger } from '@/utils/debug';
 import { clearApolloCache } from '@/apollo-client';
 import { setSessionCookie, clearSessionCookie } from '@/utils/sessionCookie';
+import { getGraphqlUrl } from '@/lib/backendUrl';
 
 // The redux store and auth-slice actions are imported LAZILY (dynamic import at
 // call time), never statically. store.js consumes every slice reducer at
@@ -185,8 +186,8 @@ const SetFeatureFlagDocument = gql`
   }
 `;
 
-// GraphQL API endpoint (use environment variable)
-const API_URL = process.env.NEXT_PUBLIC_GRAPHQL_API_URL || 'http://localhost:4000/graphql';
+// GraphQL API endpoint (resolved dynamically at runtime for LAN/domain access)
+const API_URL = () => getGraphqlUrl();
 
 // Real per-request timeout (mirrors the main client): Apollo Client 4 has no
 // `timeout` option, so abort via AbortController so a stalled connection can't

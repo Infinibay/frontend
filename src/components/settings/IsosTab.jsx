@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
+import { getBackendBaseUrl } from "@/lib/backendUrl";
 import { toast } from "sonner";
 import { useApolloClient, useMutation } from "@apollo/client/react";
 import {
@@ -237,7 +238,7 @@ export default function IsosTab() {
       formData.append("file", file);
       formData.append("os", os);
       const res = await axios.post(
-        `${process.env.NEXT_PUBLIC_BACKEND_HOST}/isoUpload`,
+        `${getBackendBaseUrl()}/isoUpload`,
         formData,
         {
           withCredentials: true,
