@@ -18,6 +18,7 @@ import {
   Spinner } from
 '@infinibay/harbor';
 import {
+  Monitor,
   Pause,
   Play,
   Square,
@@ -30,8 +31,9 @@ import {
 import { focusFirst, focusNextMenuItem } from '@infinibay/harbor/a11y';
 import { StatusChip } from '@/components/common/StatusChip';
 import { OsBadge } from '@/components/common/OsBadge';
+import { useOpenConsole } from '@/hooks/useOpenConsole';
 
-function InlinePowerButtons({ vm, pending, onPlay, onPause, onStop }) {
+function InlinePowerButtons({ vm, pending, onConnect, onPlay, onPause, onStop }) {
   const status = (vm?.status || '').toLowerCase();
   const isPaused = status === 'paused' || status === 'suspended';
   const stop = (e) => e.stopPropagation();
@@ -71,6 +73,18 @@ function InlinePowerButtons({ vm, pending, onPlay, onPause, onStop }) {
   if (status === 'running') {
     return (
       <ButtonGroup>
+        {onConnect ?
+        <IconButton
+          size="sm"
+          variant="primary"
+          label="Connect (InfiniGPU)"
+          icon={<Monitor size={14} />}
+          onClick={(e) => {
+            stop(e);
+            onConnect?.(vm);
+          }} /> :
+        null}
+
         <IconButton
           size="sm"
           variant="ghost"
@@ -153,6 +167,7 @@ function InlinePowerButtons({ vm, pending, onPlay, onPause, onStop }) {
 function VmMenuItems({
   vm,
   pending,
+  onConnect,
   onPlay,
   onPause,
   onStop,
@@ -184,6 +199,11 @@ function VmMenuItems({
       <MenuLabel>{goldenBuilding ? 'Building a golden image — frozen' : 'Moving to another node — locked'}</MenuLabel> :
       null}
       <MenuSeparator />
+      {onConnect && isRunning ?
+      <MenuItem icon={<Monitor size={14} />} disabled={isPending || isLocked} onClick={run(onConnect)}>
+          Connect (InfiniGPU)
+        </MenuItem> :
+      null}
       <MenuItem icon={<Play size={14} />} disabled={isPending || isRunning || isLocked} onClick={run(onPlay)}>
         Start
       </MenuItem>
@@ -238,6 +258,7 @@ export function DesktopListView({
   view = 'table',
   showDepartment = true,
   nodeNameById = {},
+  onConnect: onConnectProp,
   onOpen,
   onPlay,
   onPause,
@@ -245,6 +266,8 @@ export function DesktopListView({
   onDelete,
   onCapture
 }) {
+  const defaultOpenConsole = useOpenConsole();
+  const onConnect = onConnectProp ?? defaultOpenConsole;
   const columns = useMemo(() => {
     const cols = [
     {
@@ -345,6 +368,7 @@ export function DesktopListView({
                 <InlinePowerButtons
                   vm={raw}
                   pending={pendingActions}
+                  onConnect={onConnect}
                   onPlay={onPlay}
                   onPause={onPause}
                   onStop={onStop} />
@@ -366,6 +390,7 @@ export function DesktopListView({
                   <VmMenuItems
                     vm={raw}
                     pending={pendingActions}
+                    onConnect={onConnect}
                     onPlay={onPlay}
                     onPause={onPause}
                     onStop={onStop}
@@ -382,12 +407,13 @@ export function DesktopListView({
     );
 
     return cols;
-  }, [pendingActions, showDepartment, nodeNameById, onPlay, onPause, onStop, onOpen, onCapture, onDelete]);
+  }, [pendingActions, showDepartment, nodeNameById, onConnect, onPlay, onPause, onStop, onOpen, onCapture, onDelete]);
 
   const inner = view === 'grid' ?
   <GridWithContextMenu
     hosts={hosts}
     pendingActions={pendingActions}
+    onConnect={onConnect}
     onOpen={onOpen}
     onPlay={onPlay}
     onPause={onPause}
@@ -400,6 +426,7 @@ export function DesktopListView({
     hosts={hosts}
     columns={columns}
     pendingActions={pendingActions}
+    onConnect={onConnect}
     onOpen={onOpen}
     onPlay={onPlay}
     onPause={onPause}
@@ -481,7 +508,7 @@ function useCursorMenu() {
   return { ctx, menuRef, openAt, close, onMenuKeyDown };
 }
 
-function CursorMenu({ menu, pendingActions, onOpen, onPlay, onPause, onStop, onDelete, onCapture }) {
+function CursorMenu({ menu, pendingActions, onConnect, onOpen, onPlay, onPause, onStop, onDelete, onCapture }) {
   const { ctx, menuRef, close, onMenuKeyDown } = menu;
   if (!ctx || typeof document === 'undefined') return null;
   return createPortal(
@@ -503,6 +530,7 @@ function CursorMenu({ menu, pendingActions, onOpen, onPlay, onPause, onStop, onD
       <VmMenuItems
         vm={ctx.raw}
         pending={pendingActions}
+        onConnect={onConnect}
         onPlay={onPlay}
         onPause={onPause}
         onStop={onStop}
@@ -520,6 +548,7 @@ function TableWithContextMenu({
   hosts,
   columns,
   pendingActions,
+  onConnect,
   onOpen,
   onPlay,
   onPause,
@@ -559,6 +588,7 @@ function TableWithContextMenu({
       <CursorMenu
         menu={menu}
         pendingActions={pendingActions}
+        onConnect={onConnect}
         onOpen={onOpen}
         onPlay={onPlay}
         onPause={onPause}
@@ -579,6 +609,7 @@ function TableWithContextMenu({
 function GridWithContextMenu({
   hosts,
   pendingActions,
+  onConnect,
   onOpen,
   onPlay,
   onPause,
@@ -609,6 +640,7 @@ function GridWithContextMenu({
                 <InlinePowerButtons
                   vm={raw}
                   pending={pendingActions}
+                  onConnect={onConnect}
                   onPlay={onPlay}
                   onPause={onPause}
                   onStop={onStop} />
@@ -623,6 +655,7 @@ function GridWithContextMenu({
       <CursorMenu
         menu={menu}
         pendingActions={pendingActions}
+        onConnect={onConnect}
         onOpen={onOpen}
         onPlay={onPlay}
         onPause={onPause}

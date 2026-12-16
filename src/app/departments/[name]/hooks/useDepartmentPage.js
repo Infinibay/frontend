@@ -40,7 +40,7 @@ export const useDepartmentPage = (departmentName) => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Loading / error states for the specific department fetch
-  const [isLoading, setIsLoading] = useState(true);
+  const [isFetching, setIsFetching] = useState(false);
   const [fetchError, setFetchError] = useState(null);
 
   // Redux state
@@ -77,9 +77,12 @@ export const useDepartmentPage = (departmentName) => {
     }
   }, [dispatch, departments.length, departmentsLoading, departmentsFetchError]);
 
+  // Render immediately from Redux cache when available; only show skeleton on cold load.
+  const isLoading = !department && (isFetching || departmentsLoading);
+
   // Load the specific department by name (decoded upstream by the page).
   const loadDepartment = useCallback(async () => {
-    setIsLoading(true);
+    setIsFetching(true);
     setFetchError(null);
 
     if (departmentName) {
@@ -100,7 +103,7 @@ export const useDepartmentPage = (departmentName) => {
       }
     }
 
-    setIsLoading(false);
+    setIsFetching(false);
   }, [dispatch, departmentName]);
 
   useEffect(() => {

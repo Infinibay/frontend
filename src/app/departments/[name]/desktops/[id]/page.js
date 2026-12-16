@@ -556,14 +556,18 @@ const VMDetailPage = () => {
                 >
                   Refresh
                 </Button>
-                {canConnect ? (
+                {canConnect || isRunning ? (
                   <Button
                     variant="primary"
                     size="sm"
                     icon={<Monitor size={14} />}
                     onClick={handleConnect}
                   >
-                    {isInstalling ? 'View install' : 'Connect'}
+                    {vm?.configuration?.graphicProtocol === 'infinigpu' || vm?.configuration?.gpuMode === 'shared'
+                      ? 'Connect (InfiniGPU)'
+                      : isInstalling
+                        ? 'View install'
+                        : 'Connect'}
                   </Button>
                 ) : null}
                 {isRunning ? (

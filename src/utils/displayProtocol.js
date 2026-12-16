@@ -159,8 +159,10 @@ export const openDisplayClient = (connection, options = {}) => {
       ? `/console/${targetId}?ticket=${encodeURIComponent(ticket)}`
       : `/console/${targetId}`;
 
-    if (typeof window !== 'undefined' && typeof window.open === 'function') {
-      window.open(viewerUrl, '_blank', 'noopener,noreferrer');
+    // Launch the native `infinigpu-client` directly via the OS `infinigpu://` URI handler
+    // for instant 1-click hardware-accelerated streaming.
+    if (typeof window !== 'undefined') {
+      window.location.href = parsed.rawUrl;
     }
 
     const endpoint = parsed.port ? `${parsed.host}:${parsed.port}` : parsed.host;
@@ -169,8 +171,8 @@ export const openDisplayClient = (connection, options = {}) => {
       launched: true,
       viewerUrl,
       connection: parsed,
-      title: 'Opening InfiniGPU console',
-      description: `Launching hardware-accelerated InfiniGPU viewer (${endpoint}) in a new tab.`,
+      title: 'Launching InfiniGPU Client',
+      description: `Connecting native InfiniGPU viewer to ${endpoint}…`,
     };
   }
 
