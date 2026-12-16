@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import Editor from '@monaco-editor/react';
-import yaml from 'js-yaml';
+import Editor, { loader } from '@monaco-editor/react';
+
+// Self-host Monaco assets from public/monaco/vs so the editor works offline
+// under the strict CSP (no external CDN script/style origins).
+loader.config({ paths: { vs: '/monaco/vs' } });
 import { toast } from 'sonner';
 import {
   FileCode,
-  Monitor,
-  Server,
   Terminal,
   Plus,
   Trash2,
@@ -59,72 +60,18 @@ import { usePageHeader } from '@/hooks/usePageHeader';
 import { useResolvedTheme } from '@/contexts/ThemeProvider';
 import ScriptInputModal from '@/app/scripts/components/ScriptInputModal';
 import { parseScriptError } from '@/utils/parseScriptError';
-
-/** Stable serialization of the editable form used for dirty-tracking. */
-const snapshotForm = (v) =>
-JSON.stringify({
-  scriptName: v.scriptName,
-  scriptDescription: v.scriptDescription,
-  scriptTags: v.scriptTags,
-  scriptInputs: v.scriptInputs,
-  scriptContent: v.scriptContent,
-  selectedOS: v.selectedOS,
-  selectedShell: v.selectedShell
-});
-
-const OS_OPTIONS = [
-{
-  value: 'windows',
-  label:
-  <ResponsiveStack direction="row" gap={1} align="center">
-        <Monitor size={14} />
-        <span>Windows</span>
-      </ResponsiveStack>
-
-},
-{
-  value: 'linux',
-  label:
-  <ResponsiveStack direction="row" gap={1} align="center">
-        <Server size={14} />
-        <span>Linux</span>
-      </ResponsiveStack>
-
-}];
-
-
-const SHELL_BY_OS = {
-  windows: [
-  { value: 'powershell', label: 'PowerShell' },
-  { value: 'cmd', label: 'Command Prompt (CMD)' }],
-
-  linux: [
-  { value: 'bash', label: 'Bash' },
-  { value: 'sh', label: 'SH' }]
-
-};
-
-const INPUT_TYPE_TONES = {
-  text: 'info',
-  number: 'info',
-  boolean: 'purple',
-  select: 'success',
-  multiselect: 'success'
-};
-
-const monacoLanguage = (shell) => {
-  switch (shell) {
-    case 'powershell':
-      return 'powershell';
-    case 'bash':
-    case 'sh':
-      return 'shell';
-    case 'cmd':
-      return 'bat';
-    default:
-      return 'powershell';
-  }
-};
+import {
+  OS_OPTIONS,
+  SHELL_BY_OS,
+  INPUT_TYPE_TONES,
+  monacoLanguage,
+  fileExtensionForShell,
+  snapshotForm,
+  parseScriptYaml,
+  serializeScriptYaml,
+  validateScriptForm,
+  filterResolvedMetadataErrors
+} from './scriptEditorHelpers';
 
 export default function ScriptEditorPage() {
   const params = useParams();
@@ -146,7 +93,7 @@ export default function ScriptEditorPage() {
   const pristineRef = useRef(null);
   const dirtyRef = useRef(false);
 
-  const [scriptName, setScriptName] = useState('New Script');
+  const [scriptName, setScriptName] = useState(isNew ? 'New Script' : '');
   const [scriptDescription, setScriptDescription] = useState('');
   const [scriptTags, setScriptTags] = useState([]);
   const [scriptInputs, setScriptInputs] = useState([]);
@@ -182,49 +129,30 @@ export default function ScriptEditorPage() {
     if (seededRef.current) return;
     if (data?.script?.content) {
       try {
-        const parsed = yaml.load(data.script.content);
+        const loaded = parseScriptYaml(data.script.content, {
+          isDuplicate: Boolean(sourceId),
+          tags: data.script.tags || []
+        });
 
-        setOriginalYamlData(parsed);
-        // When duplicating, suffix the name so the user knows which one they're on
-        // and avoids fileName collision on the server side.
-        const baseName = parsed?.name || 'New Script';
-        const name = sourceId ? `${baseName} (Copy)` : baseName;
-        const description = parsed?.description || '';
-        const tags = data.script.tags || [];
-        const content = parsed?.script || '# Write your script here\n';
-
-        const normalized = (parsed?.inputs || []).map((i) => ({
-          ...i,
-          type: i.type === 'checkbox' ? 'boolean' : i.type
-        }));
-
-        const os = Array.isArray(parsed?.os) ?
-        parsed.os[0] || 'windows' :
-        parsed?.os || 'windows';
-        const shell = parsed?.shell || (os === 'linux' ? 'bash' : 'powershell');
-
-        setScriptName(name);
-        setScriptDescription(description);
-        setScriptTags(tags);
-        setScriptContent(content);
-        setScriptInputs(normalized);
-        setSelectedOS(os);
-        setSelectedShell(shell);
-        setEditorLanguage(monacoLanguage(shell));
+        setOriginalYamlData(loaded.parsed);
+        setScriptName(loaded.scriptName);
+        setScriptDescription(loaded.scriptDescription);
+        setScriptTags(loaded.scriptTags);
+        setScriptContent(loaded.scriptContent);
+        setScriptInputs(loaded.scriptInputs);
+        setSelectedOS(loaded.selectedOS);
+        setSelectedShell(loaded.selectedShell);
+        setEditorLanguage(monacoLanguage(loaded.selectedShell));
 
         seededRef.current = true;
-        pristineRef.current = snapshotForm({
-          scriptName: name,
-          scriptDescription: description,
-          scriptTags: tags,
-          scriptInputs: normalized,
-          scriptContent: content,
-          selectedOS: os,
-          selectedShell: shell
-        });
+        pristineRef.current = snapshotForm(loaded);
         setHydrated(true);
       } catch (err) {
         toast.error(`Failed to load script: ${err.message || err}`);
+        setScriptName(data.script.name || 'Untitled script');
+        setScriptContent(data.script.content || '');
+        seededRef.current = true;
+        setHydrated(true);
       }
     } else if (data?.script) {
       // Script exists but carries no YAML content — hydrate with what we have so
@@ -314,17 +242,14 @@ export default function ScriptEditorPage() {
     // Input-level errors (missing input name/label, duplicate names) must stay
     // visible until they are genuinely fixed — clearing them here would let the
     // user save an invalid script with no feedback.
-    setErrors((prev) => {
-      const next = prev.filter((e) => {
-        if (e.message === 'Script name is required' && scriptName.trim()) return false;
-        if (e.message === 'Operating system is required' && selectedOS) return false;
-        if (e.message === 'Shell type is required' && selectedShell) return false;
-        if (e.message === 'Script content cannot be empty' && scriptContent.trim())
-        return false;
-        return true;
-      });
-      return next.length === prev.length ? prev : next;
-    });
+    setErrors((prev) =>
+      filterResolvedMetadataErrors(prev, {
+        scriptName,
+        selectedOS,
+        selectedShell,
+        scriptContent
+      })
+    );
   }, [scriptName, selectedOS, selectedShell, scriptContent, errors.length]);
 
   const isDirty = useCallback(
@@ -366,22 +291,13 @@ export default function ScriptEditorPage() {
   }, []);
 
   const validate = useCallback(() => {
-    const errs = [];
-    if (!scriptName.trim()) errs.push({ message: 'Script name is required' });
-    if (!selectedOS) errs.push({ message: 'Operating system is required' });
-    if (!selectedShell) errs.push({ message: 'Shell type is required' });
-    if (!scriptContent.trim()) errs.push({ message: 'Script content cannot be empty' });
-
-    scriptInputs.forEach((input, idx) => {
-      if (!input.name?.trim())
-      errs.push({ message: `Input #${idx + 1}: name is required` });
-      if (!input.label?.trim())
-      errs.push({ message: `Input #${idx + 1}: label is required` });
-      if (scriptInputs.filter((i) => i.name && i.name === input.name).length > 1) {
-        errs.push({ message: `Duplicate input name: "${input.name}"` });
-      }
+    const errs = validateScriptForm({
+      scriptName,
+      selectedOS,
+      selectedShell,
+      scriptContent,
+      scriptInputs
     });
-
     setErrors(errs);
     return errs.length === 0;
   }, [scriptName, selectedOS, selectedShell, scriptContent, scriptInputs]);
@@ -410,19 +326,15 @@ export default function ScriptEditorPage() {
       const currentContent = editorRef.current ?
       editorRef.current.getValue() :
       scriptContent;
-      const yamlData = originalYamlData ? { ...originalYamlData } : {};
-      yamlData.name = scriptName;
-      yamlData.description = scriptDescription;
-      yamlData.os = [selectedOS];
-      yamlData.shell = selectedShell;
-      if (scriptInputs.length > 0) {
-        yamlData.inputs = scriptInputs;
-      } else {
-        delete yamlData.inputs;
-      }
-      yamlData.script = currentContent;
-
-      const yamlContent = yaml.dump(yamlData);
+      const yamlContent = serializeScriptYaml({
+        originalYamlData,
+        scriptName,
+        scriptDescription,
+        selectedOS,
+        selectedShell,
+        scriptInputs,
+        scriptContent: currentContent
+      });
 
       // Reflect the just-saved content in the pristine baseline so the page is no
       // longer considered dirty (prevents a false unsaved-changes prompt).
@@ -655,7 +567,7 @@ export default function ScriptEditorPage() {
   // Show the loading state whenever we're fetching a source script — both when
   // editing (!isNew) and when duplicating (isNew + sourceId) — so the form never
   // renders with defaults that the incoming source would overwrite.
-  if ((!isNew || sourceId) && loading && !seededRef.current) {
+  if ((!isNew || sourceId) && !seededRef.current && !error && (loading || !data)) {
     return (
       <Page size="xl" gap="lg">
         <Card variant="default">
@@ -698,8 +610,7 @@ export default function ScriptEditorPage() {
 
   }
 
-  const fileExtension =
-  selectedShell === 'powershell' ? 'ps1' : selectedShell === 'cmd' ? 'bat' : 'sh';
+  const fileExtension = fileExtensionForShell(selectedShell);
 
   return (
     <Page size="xl" gap="lg">

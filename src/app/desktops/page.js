@@ -470,7 +470,7 @@ export default function ComputersPage() {
               ? "Create your first desktop to see it here."
               : isoUnknown
                 ? "Checking ISO availability…"
-                : "Upload an ISO in Settings, then create your first desktop."
+                : "Upload an ISO in Images & ISOs, then create your first desktop."
           }
           actions={
             canCreate ? (

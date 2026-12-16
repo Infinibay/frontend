@@ -13,7 +13,7 @@
 #                     --build-arg NEXT_PUBLIC_GRAPHQL_API_URL=https://app.example.com/graphql \
 #                     -t infinibay/frontend .
 
-FROM docker.io/library/node:20-bookworm AS base
+FROM docker.io/library/node:22-trixie AS base
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl ca-certificates bash git \
@@ -36,7 +36,10 @@ COPY . /workspace/frontend
 # @infinibay/harbor is a file:./harbor submodule; the build fails without it.
 RUN test -f harbor/package.json || { echo 'ERROR: harbor submodule not populated in build context'; exit 1; }
 RUN npm install --minimum-release-age=0 --no-audit --no-fund
+RUN node scripts/copy-monaco.js
 RUN npm run build
+RUN chown -R node:node /workspace/frontend
+USER node
 ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000

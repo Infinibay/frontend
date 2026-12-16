@@ -42,6 +42,7 @@ import {
   selectHeaderActions,
   selectHeaderHelpTooltip,
   selectHeaderBackButton,
+  selectHeaderSourcePath,
 } from '@/state/slices/header';
 
 const iconMap = {
@@ -67,11 +68,17 @@ const SEGMENT_LABELS = {
   departments: 'Departments',
   desktops: 'Desktops',
   computers: 'Desktops',
+  pools: 'Pools',
+  sessions: 'Sessions',
+  images: 'Images & ISOs',
   blueprints: 'Blueprints',
   templates: 'Blueprints',
   applications: 'Applications',
   scripts: 'Scripts',
   users: 'Users',
+  identity: 'Identity',
+  policies: 'Policies',
+  storage: 'Storage',
   events: 'Events',
   infrastructure: 'Infrastructure',
   hosts: 'Hosts',
@@ -97,7 +104,7 @@ function labelForSegment(segment) {
 function autoBreadcrumbsFromPath(pathname) {
   if (!pathname || pathname === '/') return [];
   const segments = pathname.split('/').filter(Boolean);
-  const crumbs = [];
+  const crumbs = [{ label: 'Home', href: '/' }];
   let acc = '';
   segments.forEach((segment, idx) => {
     acc += `/${segment}`;
@@ -105,6 +112,7 @@ function autoBreadcrumbsFromPath(pathname) {
     crumbs.push({
       label: labelForSegment(segment),
       href: isLast ? undefined : acc,
+      isCurrent: isLast,
     });
   });
   return crumbs;
@@ -128,12 +136,22 @@ function harborVariant(v) {
 function GlobalHeaderInner({ onMenuClick }) {
   const pathname = usePathname();
   const reduxBreadcrumbs = useSelector(selectHeaderBreadcrumbs);
-  const title = useSelector(selectHeaderTitle);
-  const subtitle = useSelector(selectHeaderSubtitle);
-  const actions = useSelector(selectHeaderActions);
-  const helpTooltip = useSelector(selectHeaderHelpTooltip);
-  const backButton = useSelector(selectHeaderBackButton);
+  const reduxTitle = useSelector(selectHeaderTitle);
+  const reduxSubtitle = useSelector(selectHeaderSubtitle);
+  const reduxActions = useSelector(selectHeaderActions);
+  const reduxHelpTooltip = useSelector(selectHeaderHelpTooltip);
+  const reduxBackButton = useSelector(selectHeaderBackButton);
+  const sourcePath = useSelector(selectHeaderSourcePath);
   const user = useSelector(selectUser);
+
+  // Only consume Redux header state if it belongs to the current route;
+  // otherwise fall back to auto-generated breadcrumbs so stale headers never leak.
+  const isCurrentRouteHeader = !sourcePath || sourcePath === pathname;
+  const title = isCurrentRouteHeader ? reduxTitle : '';
+  const subtitle = isCurrentRouteHeader ? reduxSubtitle : null;
+  const actions = isCurrentRouteHeader ? reduxActions : [];
+  const helpTooltip = isCurrentRouteHeader ? reduxHelpTooltip : null;
+  const backButton = isCurrentRouteHeader ? reduxBackButton : null;
 
   const operator = isOperator(user);
   const { helpConfig } = useHelp();
@@ -141,9 +159,12 @@ function GlobalHeaderInner({ onMenuClick }) {
   const [helpSheetOpen, setHelpSheetOpen] = useState(false);
 
   const breadcrumbs = useMemo(() => {
-    if (reduxBreadcrumbs.length > 0) return reduxBreadcrumbs;
+    if (isCurrentRouteHeader && reduxBreadcrumbs.length > 0) return reduxBreadcrumbs;
     return autoBreadcrumbsFromPath(pathname);
-  }, [reduxBreadcrumbs, pathname]);
+  }, [isCurrentRouteHeader, reduxBreadcrumbs, pathname]);
+
+  const lastCrumbLabel = breadcrumbs[breadcrumbs.length - 1]?.label?.trim().toLowerCase();
+  const showTitle = Boolean(title) && title.trim().toLowerCase() !== lastCrumbLabel;
 
   const left = (
     <ResponsiveStack direction="row" gap={3} align="center">
@@ -176,10 +197,8 @@ function GlobalHeaderInner({ onMenuClick }) {
         />
       ) : null}
 
-      {/* The page <h1>. Pages set this via usePageHeader({ title }); without
-          this it was dead state, leaving Applications/Scripts/Profile/
-          Notifications with no heading. */}
-      {title ? (
+      {/* The page <h1>. Avoid duplicating the leaf breadcrumb when both match. */}
+      {showTitle ? (
         <h1 className="text-base font-semibold leading-tight m-0 truncate">
           {title}
         </h1>

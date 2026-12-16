@@ -47,8 +47,8 @@ export default function SessionDetailPage() {
       <ResponsiveStack direction="col" gap={4}>
         <PageHeader
           title="Session control"
-          count="not implemented"
-          description="VDI user session actions are not wired to the backend yet."
+          count="Preview"
+          description="Interactive VDI session controls are planned for a future release."
           secondary={
             <Button
               size="sm"

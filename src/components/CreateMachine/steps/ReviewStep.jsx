@@ -40,6 +40,16 @@ const formatMemory = (memory) => {
   return `${Math.round(memory)}GB VRAM`;
 };
 
+const formatVramMb = (mb) => {
+  if (mb == null || Number.isNaN(Number(mb))) return '—';
+  const val = Number(mb);
+  if (val >= 1024) {
+    const gb = val / 1024;
+    return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
+  }
+  return `${Math.round(val)} MB`;
+};
+
 export function ReviewStep() {
   const { values } = useWizardContext();
   const templates = useSelector((state) => state.templates.items);
@@ -100,8 +110,13 @@ export function ReviewStep() {
       key: 'gpu',
       label: 'Graphics',
       value: values.gpu?.gpuInfo
-        ? `${values.gpu.gpuInfo.model} · ${formatMemory(values.gpu.gpuInfo.memory)}`
+        ? `${values.gpu.gpuInfo.model} · ${formatMemory(values.gpu.gpuInfo.memory)}${values.gpu?.gpuMode === 'shared' ? ' (InfiniGPU Shared)' : ' (VFIO)'}`
         : 'No GPU',
+    },
+    values.gpu?.gpuInfo && values.gpu?.gpuMode === 'shared' && {
+      key: 'vramPolicy',
+      label: 'VRAM Policy',
+      value: `${formatVramMb(values.gpu?.gpuVramMinMb ?? 2048)} min / ${formatVramMb(values.gpu?.gpuVramMaxMb ?? 8192)} max (elastic)`,
     },
   ].filter(Boolean);
 
@@ -207,11 +222,12 @@ export function ReviewStep() {
             spotlight={false}
             glow={false}
             leadingIcon={<Zap size={18} />}
-            leadingIconTone="purple"
-            title="GPU passthrough"
+            leadingIconTone={values.gpu?.gpuMode === 'shared' ? 'sky' : 'purple'}
+            title={values.gpu?.gpuMode === 'shared' ? 'InfiniGPU Shared Acceleration' : 'GPU passthrough'}
           >
             <PropertyList
               items={[
+                { key: 'mode', label: 'Mode', value: values.gpu?.gpuMode === 'shared' ? 'Shared (InfiniGPU)' : 'Dedicated (VFIO)' },
                 { key: 'model', label: 'Model', value: values.gpu.gpuInfo.model },
                 { key: 'vendor', label: 'Vendor', value: values.gpu.gpuInfo.vendor },
                 {
@@ -219,7 +235,17 @@ export function ReviewStep() {
                   label: 'Memory',
                   value: formatMemory(values.gpu.gpuInfo.memory),
                 },
-              ]}
+                values.gpu?.gpuMode === 'shared' && {
+                  key: 'vramPolicy',
+                  label: 'VRAM Policy',
+                  value: `${formatVramMb(values.gpu?.gpuVramMinMb ?? 2048)} min / ${formatVramMb(values.gpu?.gpuVramMaxMb ?? 8192)} max (elastic)`,
+                },
+                values.gpu?.gpuRenderNode && {
+                  key: 'renderNode',
+                  label: 'Render Node',
+                  value: values.gpu.gpuRenderNode,
+                },
+              ].filter(Boolean)}
             />
           </Card>
         )}

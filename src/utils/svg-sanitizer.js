@@ -27,11 +27,16 @@ import DOMPurify from 'dompurify';
  */
 function regexStrip(input) {
   return input
-    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?>[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son\w+\s*=\s*(['"])[\s\S]*?\1/gi, '')      // quoted on*= handlers
-    .replace(/\son\w+\s*=\s*[^\s>]+/gi, '')               // unquoted on*= handlers
-    .replace(/(href|xlink:href)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi, '');
+    // Remove paired and self-closing dangerous elements (script, foreignObject,
+    // iframe, object, embed, animate*, set)
+    .replace(/<(script|foreignObject|iframe|object|embed|animate\w*|set)\b[\s\S]*?>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<(script|foreignObject|iframe|object|embed|animate\w*|set)\b[^>]*\/?>/gi, '')
+    // Strip quoted and unquoted event-handler attributes (on*=)
+    .replace(/\son\w+\s*=\s*(['"])[\s\S]*?\1/gi, '')
+    .replace(/\son\w+\s*=\s*[^\s>]+/gi, '')
+    // Strip javascript:, vbscript:, and data: URIs in href/xlink:href/src/action/values/from/to
+    .replace(/(href|xlink:href|src|action|from|to|values)\s*=\s*(['"])\s*(?:javascript|vbscript|data):[\s\S]*?\2/gi, '')
+    .replace(/(href|xlink:href|src|action|from|to|values)\s*=\s*(?:javascript|vbscript|data):[^\s>]+/gi, '');
 }
 
 // SVG profile + explicit denials. DOMPurify already drops scripts and event

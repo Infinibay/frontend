@@ -44,6 +44,7 @@ const useEnsureData = (
 
   const dispatch = useDispatch();
   const retryCountRef = useRef(0);
+  const retryTimeoutRef = useRef(null);
   const lastFetchRef = useRef(null);
   const isComponentMountedRef = useRef(true);
   // Records the timestamp of a terminal fetch failure per cacheKey so the main
@@ -152,7 +153,7 @@ const useEnsureData = (
         debug.error(`Failed to fetch ${sliceName}:`, fetchError);
 
         // Implement retry logic
-        if (enableRetry && retryCountRef.current < retryConfig.maxRetries) {
+        if (enableRetry && isComponentMountedRef.current && retryCountRef.current < retryConfig.maxRetries) {
           retryCountRef.current += 1;
           const delay = Math.min(
             retryConfig.baseDelay * Math.pow(retryConfig.backoffFactor, retryCountRef.current - 1),
@@ -162,10 +163,20 @@ const useEnsureData = (
           debug.info(`Retrying ${sliceName} in ${delay}ms (attempt ${retryCountRef.current})`);
 
           return new Promise((resolve, reject) => {
-            setTimeout(async () => {
+            if (retryTimeoutRef.current) {
+              clearTimeout(retryTimeoutRef.current);
+            }
+            retryTimeoutRef.current = setTimeout(async () => {
+              retryTimeoutRef.current = null;
+              if (!isComponentMountedRef.current) {
+                resolve(undefined);
+                return;
+              }
               try {
-                // Clear cache before retry
-                fetchRequestCache.delete(cacheKey);
+                // Clear cache before retry only if this promise is still the cached entry
+                if (fetchRequestCache.get(cacheKey) === fetchPromise) {
+                  fetchRequestCache.delete(cacheKey);
+                }
                 const result = await executeFetch();
                 resolve(result);
               } catch (retryError) {
@@ -180,8 +191,10 @@ const useEnsureData = (
         failedFetchRef.current[cacheKey] = Date.now();
         throw fetchError;
       } finally {
-        // Clean up cache
-        fetchRequestCache.delete(cacheKey);
+        // Clean up cache only if this promise is still the active entry for cacheKey
+        if (fetchRequestCache.get(cacheKey) === fetchPromise) {
+          fetchRequestCache.delete(cacheKey);
+        }
       }
     })();
 
@@ -266,6 +279,10 @@ const useEnsureData = (
     isComponentMountedRef.current = true;
     return () => {
       isComponentMountedRef.current = false;
+      if (retryTimeoutRef.current) {
+        clearTimeout(retryTimeoutRef.current);
+        retryTimeoutRef.current = null;
+      }
     };
   }, []);
 

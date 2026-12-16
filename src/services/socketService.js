@@ -29,6 +29,11 @@ export const ConnectionState = {
   ERROR: 'error'
 }
 
+// Server-initiated disconnect backoff parameters
+const SERVER_DISCONNECT_BASE_DELAY_MS = 1000
+const SERVER_DISCONNECT_MAX_DELAY_MS = 30000
+const SERVER_DISCONNECT_MAX_RETRIES = 10
+
 // Frontend Socket Service for managing Socket.io connections
 export class SocketService {
   constructor() {
@@ -40,8 +45,17 @@ export class SocketService {
     // Truthful reconnect counter: updated from the manager's 'reconnect_attempt'
     // event and reset to 0 on a successful (re)connect. Surfaced via getConnectionInfo().
     this.reconnectAttempts = 0
+    this.serverDisconnectAttempts = 0
+    this.serverDisconnectTimer = null
     this.pendingSubscriptions = [] // Queue of subscriptions requested before the socket existed; flushed on connect
     this.debug = createDebugger('frontend:realtime:socket')
+  }
+
+  clearServerDisconnectTimer() {
+    if (this.serverDisconnectTimer) {
+      clearTimeout(this.serverDisconnectTimer)
+      this.serverDisconnectTimer = null
+    }
   }
 
   // Connect to Socket.io server with authentication
@@ -51,7 +65,9 @@ export class SocketService {
       return Promise.resolve()
     }
 
-    // Clean up any existing socket before creating a new one
+    // Clean up any existing socket or pending reconnect timer before creating a new one
+    this.clearServerDisconnectTimer()
+    this.serverDisconnectAttempts = 0
     if (this.socket) {
       this.debug.info('connect', 'Cleaning up existing socket before reconnecting')
       this.socket.removeAllListeners()
@@ -74,12 +90,16 @@ export class SocketService {
 
       // Create Socket.io connection.
       // Use the FUNCTION form of `auth` so socket.io re-reads the freshest token
-      // from localStorage on every (re)connect. This prevents real-time from dying
-      // ~1h after login when the access token is rotated (localStorage is updated by
-      // the auth refresh flow, but the redux/connect-time token stays stale).
+      // from localStorage on every (re)connect. Never fall back to a stale closure
+      // token: if localStorage has no token (e.g. after logout), tear down the socket.
       this.socket = io(backendHost, {
         auth: (cb) => {
-          const freshToken = (typeof window !== 'undefined' && localStorage.getItem('token')) || token
+          const freshToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+          if (!freshToken) {
+            this.debug.warn('auth', 'No auth token in localStorage; disconnecting socket')
+            this.disconnect()
+            return
+          }
           cb({ token: freshToken, namespace })
         },
         transports: ['websocket', 'polling'],
@@ -99,6 +119,8 @@ export class SocketService {
         this.debug.success('connect', 'Connected to Socket.io server:', this.socket.id)
         this.connectionState = ConnectionState.CONNECTED
         this.reconnectAttempts = 0
+        this.serverDisconnectAttempts = 0
+        this.clearServerDisconnectTimer()
         // Flush any subscriptions that were requested before the socket existed
         this.flushPendingSubscriptions()
         resolve()
@@ -143,13 +165,40 @@ export class SocketService {
         // (reconnection:true, configured above) already handles transport drops with
         // proper backoff. A second manual loop only conflicts with it.
         if (reason === 'io server disconnect') {
-          // Server forcibly disconnected us (e.g. backend restart) — the built-in
-          // manager will NOT auto-reconnect in this case, so trigger it explicitly.
-          // The auth callback re-reads the freshest token on this new attempt.
-          this.debug.warn('disconnect', 'Server disconnected us, reconnecting explicitly')
-          if (this.socket) {
-            this.socket.connect()
+          // Server forcibly disconnected us (e.g. backend restart or revoked token).
+          // Abort if no token remains in localStorage, and otherwise reconnect with
+          // capped exponential backoff (1s -> 2s -> 4s -> ... max 30s) to avoid storms.
+          const freshToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+          if (!freshToken) {
+            this.debug.warn('disconnect', 'Server disconnected and no auth token present; aborting reconnect')
+            this.disconnect()
+            return
           }
+          if (this.serverDisconnectAttempts >= SERVER_DISCONNECT_MAX_RETRIES) {
+            this.debug.error('disconnect', `Server disconnect retry cap (${SERVER_DISCONNECT_MAX_RETRIES}) reached; stopping reconnects`)
+            this.connectionState = ConnectionState.ERROR
+            return
+          }
+          const delay = Math.min(
+            SERVER_DISCONNECT_BASE_DELAY_MS * Math.pow(2, this.serverDisconnectAttempts),
+            SERVER_DISCONNECT_MAX_DELAY_MS
+          )
+          this.serverDisconnectAttempts += 1
+          this.reconnectAttempts = this.serverDisconnectAttempts
+          this.debug.warn('disconnect', `Server disconnected us, scheduling reconnect attempt ${this.serverDisconnectAttempts}/${SERVER_DISCONNECT_MAX_RETRIES} in ${delay}ms`)
+          this.clearServerDisconnectTimer()
+          this.serverDisconnectTimer = setTimeout(() => {
+            this.serverDisconnectTimer = null
+            const tokenNow = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+            if (!tokenNow) {
+              this.debug.warn('disconnect', 'Auth token removed before scheduled reconnect; aborting')
+              this.disconnect()
+              return
+            }
+            if (this.socket) {
+              this.socket.connect()
+            }
+          }, delay)
         } else if (reason === 'io client disconnect') {
           // Intentional client teardown (disconnect()) — must not reconnect.
           this.debug.info('disconnect', 'Client-initiated disconnect, not reconnecting')
@@ -172,15 +221,17 @@ export class SocketService {
         this.debug.success('reconnect', `Reconnected after ${attemptNumber} attempts`)
         this.connectionState = ConnectionState.CONNECTED
         this.reconnectAttempts = 0
+        this.serverDisconnectAttempts = 0
+        this.clearServerDisconnectTimer()
       })
 
       this.socket.io.on('reconnect_failed', () => {
         // With reconnectionAttempts:Infinity this should not normally fire, but if it
-        // ever does, surface the error state and schedule a fresh manual retry so
-        // real-time is never left permanently dead.
-        this.debug.error('reconnect', 'Failed to reconnect to Socket.io server, scheduling manual retry')
+        // ever does, surface the error state and only retry if a token is still present.
+        this.debug.error('reconnect', 'Failed to reconnect to Socket.io server')
         this.connectionState = ConnectionState.ERROR
-        if (this.socket) {
+        const freshToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+        if (this.socket && freshToken) {
           this.socket.connect()
         }
       })
@@ -189,6 +240,8 @@ export class SocketService {
 
   // Disconnect from server
   disconnect() {
+    this.clearServerDisconnectTimer()
+    this.serverDisconnectAttempts = 0
     if (this.socket) {
       this.debug.info('disconnect', 'Disconnecting from Socket.io server')
       

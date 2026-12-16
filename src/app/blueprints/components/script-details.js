@@ -168,7 +168,7 @@ export const SCRIPT_DETAILS = {
       'Does NOT encrypt the disk — the VM remains unencrypted',
       'Compliance auditors may flag the gap between intent and implementation',
     ],
-    notes: 'Tracked as follow-up 6.G.ii. For now, configure LUKS via preseed or cloud-init storage layouts at provisioning time.',
+    notes: 'For now, configure LUKS via preseed or cloud-init storage layouts at provisioning time.',
   },
   'golden-image/linux-set-wallpaper-and-power.yaml': {
     whatItDoes:

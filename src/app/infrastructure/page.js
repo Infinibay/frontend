@@ -32,6 +32,8 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PendingNodesSection } from '@/components/infrastructure/PendingNodesSection';
+import { GpuPoolCard } from '@/components/infrastructure/GpuPoolCard';
+import { formatCount, formatMemoryPairGB, formatStoragePairGB, pluralize } from '@/utils/formatMetrics';
 
 function pctUsed(total, available) {
   if (!total || total <= 0) return 0;
@@ -50,34 +52,39 @@ function capacityTone(value) {
 }
 
 function formatNumber(value, suffix = '') {
-  if (value == null || Number.isNaN(Number(value))) return '-';
-  return `${Number(value).toLocaleString()}${suffix}`;
+  return formatCount(value, suffix);
 }
 
 function buildResources(resources) {
   if (!resources) return [];
 
-  const cpuUsed = pctUsed(resources.cpu?.total, resources.cpu?.available);
-  const memoryUsed = pctUsed(resources.memory?.total, resources.memory?.available);
+  const cpuTotal = resources.cpu?.total ?? 0;
+  const cpuUsedCount = Math.max(0, cpuTotal - (resources.cpu?.available ?? 0));
+  const cpuUsed = pctUsed(cpuTotal, resources.cpu?.available);
+
+  const memTotal = resources.memory?.total ?? 0;
+  const memUsedCount = Math.max(0, memTotal - (resources.memory?.available ?? 0));
+  const memoryUsed = pctUsed(memTotal, resources.memory?.available);
+
   const diskUsed = pctDiskUsed(resources.disk?.total, resources.disk?.used);
 
   return [
     {
       label: 'CPU',
       value: cpuUsed,
-      detail: `${formatNumber(resources.cpu?.total - resources.cpu?.available)} / ${formatNumber(resources.cpu?.total)} vCPU`,
+      detail: `${formatNumber(cpuUsedCount)} / ${formatNumber(cpuTotal)} vCPU`,
       icon: <Cpu size={14} />
     },
     {
       label: 'Memory',
       value: memoryUsed,
-      detail: `${formatNumber(resources.memory?.total - resources.memory?.available, ' GB')} / ${formatNumber(resources.memory?.total, ' GB')}`,
+      detail: formatMemoryPairGB(memUsedCount, memTotal),
       icon: <MemoryStick size={14} />
     },
     {
       label: 'Storage',
       value: diskUsed,
-      detail: `${formatNumber(resources.disk?.used, ' GB')} / ${formatNumber(resources.disk?.total, ' GB')}`,
+      detail: formatStoragePairGB(resources.disk?.used, resources.disk?.total),
       icon: <HardDrive size={14} />
     }
   ];
@@ -234,10 +241,10 @@ export default function InfrastructurePage() {
           machineCount: node.machineCount,
           runningMachineCount: node.runningMachineCount,
           maintenanceMode: node.maintenanceMode,
-          cpu: `${formatNumber(node.availableCores)}/${formatNumber(node.cores)}`,
-          cpuTitle: `${formatNumber(node.availableCores)} free of ${formatNumber(node.cores)} cores`,
-          memory: `${formatNumber(node.availableRamGB)}/${formatNumber(totalRamGB)} GB`,
-          memoryTitle: `${formatNumber(node.availableRamGB, ' GB')} free of ${formatNumber(totalRamGB, ' GB')}`,
+          cpu: `${formatNumber(Math.max(0, node.cores - node.availableCores))}/${formatNumber(node.cores)}`,
+          cpuTitle: `${formatNumber(Math.max(0, node.cores - node.availableCores))} used of ${formatNumber(node.cores)} cores (${formatNumber(node.availableCores)} free)`,
+          memory: `${formatNumber(Math.max(0, totalRamGB - node.availableRamGB))}/${formatNumber(totalRamGB)} GB`,
+          memoryTitle: `${formatNumber(Math.max(0, totalRamGB - node.availableRamGB), ' GB')} used of ${formatNumber(totalRamGB, ' GB')} (${formatNumber(node.availableRamGB, ' GB')} free)`,
           storage: node.diskCount === 0 ? '—' : `${node.healthyDiskCount}/${node.diskCount}`,
           storageTitle: diskLabel,
           workload: `${formatNumber(node.runningMachineCount)}/${formatNumber(node.machineCount)}`,
@@ -394,7 +401,7 @@ export default function InfrastructurePage() {
       <ResponsiveStack direction="col" gap={4}>
         <PageHeader
           title="Infrastructure"
-          count={nodeSummary?.totalNodes > 0 ? `${nodeSummary.totalNodes} nodes` : 'local node'}
+          count={nodeSummary?.totalNodes > 0 ? pluralize(nodeSummary.totalNodes, 'node') : 'local node'}
           description="Host capacity and registered node inventory for this Infinibay instance."
           secondary={
             <Button
@@ -486,12 +493,14 @@ export default function InfrastructurePage() {
                       {formatNumber(nodeSummary?.totalNodes > 0 ? nodeSummary.onlineNodes : (nodesError ? 0 : 1))}
                     </span>
                     <span className="text-sm text-fg-muted">
-                      online nodes · {formatNumber(nodeSummary?.totalCores ?? resources.cpu?.total)} total cores
+                      {(nodeSummary?.totalNodes > 0 ? nodeSummary.onlineNodes : (nodesError ? 0 : 1)) === 1 ? 'online node' : 'online nodes'} · {formatNumber(nodeSummary?.totalCores ?? resources.cpu?.total)} total cores
                     </span>
                   </ResponsiveStack>
                 </ResponsiveStack>
               </div>
             </ResponsiveStack>
+
+            <GpuPoolCard />
 
             <div className="overflow-x-auto">
               <DataTable

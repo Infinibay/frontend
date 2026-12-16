@@ -237,9 +237,8 @@ const authSlice = createSlice({
 						localStorage.setItem('socketNamespace', action.payload.namespace);
 					}
 				} else if (action.payload?.id) {
-					// Fallback: generate namespace using same format as backend
-					// Backend uses: user_${userId.substring(0, 8)}
-					const namespace = `user_${action.payload.id.substring(0, 8)}`;
+					// Fallback: generate namespace using full UUID matching backend format
+					const namespace = `user_${action.payload.id}`;
 					debug.info('namespace', 'Generated fallback namespace:', namespace);
 					state.socketNamespace = namespace;
 					if (typeof window !== 'undefined') {

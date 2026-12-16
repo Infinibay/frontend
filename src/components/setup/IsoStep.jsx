@@ -108,6 +108,7 @@ function OsCard({ os, label, autoDownloadable, available, isoId, onChanged }) {
       form.append('file', file);
       form.append('os', os);
       const res = await axios.post(`${BACKEND}/isoUpload`, form, {
+        withCredentials: true,
         headers: {
           Authorization: (typeof localStorage !== 'undefined' && localStorage.getItem('token')) || '',
           'Content-Type': 'multipart/form-data',

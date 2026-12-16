@@ -22,6 +22,7 @@ import type { NextRequest } from 'next/server';
 // client-synced presence cookie.
 
 const SESSION_COOKIE = 'infinibay-session';
+const ACCESS_TOKEN_COOKIE = 'infinibay_access_token';
 
 // Routes that do not require an authenticated session.
 //
@@ -77,7 +78,10 @@ export function middleware(request: NextRequest) {
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
-    pathname === '/favicon.ico'
+    pathname.startsWith('/images/') ||
+    pathname.startsWith('/monaco/') ||
+    pathname === '/favicon.ico' ||
+    /\.(png|jpg|jpeg|svg|webp|ico|gif)$/i.test(pathname)
   ) {
     return NextResponse.next();
   }
@@ -86,13 +90,15 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // PRESENCE CHECK ONLY (intentional, not a flaw): we verify the cookie exists
-  // and equals '1', but we do NOT validate the JWT signature here. Bypassing
-  // this gate only reveals the already-gated client shell — the backend resolvers
-  // remain the real authorisation boundary. See the file header for the full
-  // rationale. If tokens move to a backend-issued httpOnly cookie, replace this
-  // with a real signature check and drop the client-synced presence cookie.
-  const hasSession = request.cookies.get(SESSION_COOKIE)?.value === '1';
+  // PRESENCE CHECK ONLY (intentional, not a flaw): we verify either the
+  // legacy client presence cookie (`infinibay-session=1`) or the backend-issued
+  // HttpOnly `infinibay_access_token` cookie is present, without verifying the
+  // JWT signature on the Edge. Bypassing this gate only reveals the
+  // already-gated client shell — the backend resolvers remain the real
+  // authorisation boundary.
+  const hasSession =
+    request.cookies.get(SESSION_COOKIE)?.value === '1' ||
+    Boolean(request.cookies.get(ACCESS_TOKEN_COOKIE)?.value);
 
   if (!hasSession) {
     // Redirect to the sign-in page. We do NOT append a `?redirect=` param:
@@ -115,5 +121,5 @@ export const config = {
   // Run on everything EXCEPT Next internals, the API proxy, and static assets
   // (images live under /_next/static or the remotePatterns config). Keeping the
   // matcher tight avoids paying middleware cost on asset requests.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|api).*)'],
+  matcher: ['/((?!_next/static|_next/image|images/|monaco/|favicon.ico|api).*)'],
 };

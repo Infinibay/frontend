@@ -11,6 +11,11 @@ import {
   fetchFeatureFlags,
 } from "@/state/slices/featureFlags";
 import auth from "@/utils/auth";
+import {
+  getExperimentalFeaturesEnabled,
+  setExperimentalFeaturesEnabled,
+  subscribeExperimentalFeatures,
+} from "@/utils/experimentalFeatures";
 
 // ─── Preview features tab ─────────────────────────────────────────
 
@@ -23,10 +28,24 @@ export default function PreviewFeaturesTab() {
   // Lets the knob move immediately and disables the switch until the round-trip
   // settles, preventing double-toggles.
   const [pending, setPending] = useState({});
+  const [experimentalEnabled, setExperimentalEnabled] = useState(false);
+
+  useEffect(() => {
+    setExperimentalEnabled(getExperimentalFeaturesEnabled());
+    return subscribeExperimentalFeatures(setExperimentalEnabled);
+  }, []);
 
   useEffect(() => {
     dispatch(fetchFeatureFlags());
   }, [dispatch]);
+
+  const handleExperimentalToggle = (checked) => {
+    const next = setExperimentalFeaturesEnabled(checked);
+    setExperimentalEnabled(next);
+    toast.success(
+      `Experimental features ${next ? "enabled" : "disabled"}`
+    );
+  };
 
   const handleToggle = async (flag, checked) => {
     if (pending[flag.key] !== undefined) return;
@@ -60,6 +79,12 @@ export default function PreviewFeaturesTab() {
         description="Enable experimental / not-yet-complete features. Off by default."
       >
         <ResponsiveStack direction="col" gap={4}>
+          <Switch
+            label="Experimental features"
+            description="Show preview navigation items (Sessions, Identity, Policies) that are still under active development."
+            checked={experimentalEnabled}
+            onChange={(e) => handleExperimentalToggle(e.target.checked)}
+          />
           {!canToggle && (
             <span className="text-fg-subtle text-xs">
               Only a super admin can change feature flags.

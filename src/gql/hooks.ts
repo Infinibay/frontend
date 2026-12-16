@@ -387,6 +387,10 @@ export type CreateMachineInputType = {
   customStorage: InputMaybe<Scalars['Int']['input']>;
   departmentId: InputMaybe<Scalars['ID']['input']>;
   firstBootScripts: Array<FirstBootScriptInputType>;
+  gpuMode?: InputMaybe<Scalars['String']['input']>;
+  gpuRenderNode?: InputMaybe<Scalars['String']['input']>;
+  gpuVramMaxMb?: InputMaybe<Scalars['Int']['input']>;
+  gpuVramMinMb?: InputMaybe<Scalars['Int']['input']>;
   keyboard: InputMaybe<Scalars['String']['input']>;
   locale: InputMaybe<Scalars['String']['input']>;
   name: Scalars['String']['input'];
@@ -761,12 +765,23 @@ export type FlushResultType = {
 
 export type Gpu = {
   __typename?: 'GPU';
+  activeVmCount?: Maybe<Scalars['Int']['output']>;
+  maxSharedVms?: Maybe<Scalars['Int']['output']>;
   memory: Scalars['Float']['output'];
   model: Scalars['String']['output'];
   passthroughBlockedReason: Maybe<Scalars['String']['output']>;
   passthroughReady: Scalars['Boolean']['output'];
   pciBus: Scalars['String']['output'];
+  renderNode?: Maybe<Scalars['String']['output']>;
+  sharedReady?: Maybe<Scalars['Boolean']['output']>;
+  utilizationPercent?: Maybe<Scalars['Int']['output']>;
   vendor: Scalars['String']['output'];
+  vramAllocatedCurrentMb?: Maybe<Scalars['Int']['output']>;
+  vramBurstFreeMb?: Maybe<Scalars['Int']['output']>;
+  vramReservedMinMb?: Maybe<Scalars['Int']['output']>;
+  vramTotalMb?: Maybe<Scalars['Int']['output']>;
+  vramUsableMb?: Maybe<Scalars['Int']['output']>;
+  vramUsedMb?: Maybe<Scalars['Int']['output']>;
 };
 
 export type GenericHealthCheckResponse = {
@@ -4913,7 +4928,11 @@ export type ApplicationQuery = { __typename?: 'Query', application: { __typename
 export type GetGraphicsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetGraphicsQuery = { __typename?: 'Query', getGraphics: Array<{ __typename?: 'GPU', pciBus: string, vendor: string, model: string, memory: number, passthroughReady: boolean, passthroughBlockedReason: string | null }> };
+export type GetGraphicsQuery = { __typename?: 'Query', getGraphics: Array<{ __typename?: 'GPU', pciBus: string, vendor: string, model: string, memory: number, passthroughReady: boolean, passthroughBlockedReason: string | null, renderNode?: string | null, sharedReady?: boolean | null, vramTotalMb?: number | null, vramUsedMb?: number | null, vramUsableMb?: number | null, vramReservedMinMb?: number | null, vramAllocatedCurrentMb?: number | null, vramBurstFreeMb?: number | null, utilizationPercent?: number | null, activeVmCount?: number | null, maxSharedVms?: number | null }> };
+
+export type GpuPoolTelemetryQueryVariables = Exact<{ [key: string]: never; }>;
+
+export type GpuPoolTelemetryQuery = { __typename?: 'Query', gpuPoolTelemetry: { __typename?: 'GpuPoolTelemetry', enabled: boolean, driDir: string, maxVmsPerGpu: number, totalGpus: number, sharedReadyGpus: number, totalVramMb: number, usedVramMb: number, totalUsableVramMb?: number | null, totalReservedMinVramMb?: number | null, totalBurstFreeVramMb?: number | null, totalActiveVms: number, totalCapacityVms: number, gpus: Array<{ __typename?: 'GPU', renderNode?: string | null, pciBus: string, model: string, vendor: string, sharedReady?: boolean | null, vramTotalMb?: number | null, vramUsedMb?: number | null, vramUsableMb?: number | null, vramReservedMinMb?: number | null, vramAllocatedCurrentMb?: number | null, vramBurstFreeMb?: number | null, utilizationPercent?: number | null, activeVmCount?: number | null, maxSharedVms?: number | null }> } };
 
 export type GetSystemResourcesQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -10533,9 +10552,60 @@ export const GetGraphicsDocument = gql`
     memory
     passthroughReady
     passthroughBlockedReason
+    renderNode
+    sharedReady
+    vramTotalMb
+    vramUsedMb
+    vramUsableMb
+    vramReservedMinMb
+    vramAllocatedCurrentMb
+    vramBurstFreeMb
+    utilizationPercent
+    activeVmCount
+    maxSharedVms
   }
 }
     `;
+
+export const GpuPoolTelemetryDocument = gql`
+    query GpuPoolTelemetry {
+  gpuPoolTelemetry {
+    enabled
+    driDir
+    maxVmsPerGpu
+    totalGpus
+    sharedReadyGpus
+    totalVramMb
+    usedVramMb
+    totalUsableVramMb
+    totalReservedMinVramMb
+    totalBurstFreeVramMb
+    totalActiveVms
+    totalCapacityVms
+    gpus {
+      renderNode
+      pciBus
+      model
+      vendor
+      sharedReady
+      vramTotalMb
+      vramUsedMb
+      vramUsableMb
+      vramReservedMinMb
+      vramAllocatedCurrentMb
+      vramBurstFreeMb
+      utilizationPercent
+      activeVmCount
+      maxSharedVms
+    }
+  }
+}
+    `;
+
+export function useGpuPoolTelemetryQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>(GpuPoolTelemetryDocument, options);
+      }
 
 /**
  * __useGetGraphicsQuery__

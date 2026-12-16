@@ -165,7 +165,7 @@ export default function SessionsListPage() {
         <PageHeader
           title="Sessions"
           count={`${data?.socketConnectionStats?.activeConnections || 0} agent connection${data?.socketConnectionStats?.activeConnections === 1 ? '' : 's'}`}
-          description="Live InfiniService agent connections. User desktop session control is not implemented yet."
+          description="Live InfiniService agent connections. Interactive desktop session control is planned for a future release."
           secondary={
           <Button variant="secondary" onClick={() => refetch()} disabled={loading || vmsLoading}>
               <RefreshCw size={14} />

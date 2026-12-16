@@ -521,10 +521,16 @@ export class DebugPanel {
         item.classList.add('selected')
       }
 
-      item.innerHTML = `
-        <span class="namespace-name">${node.name}</span>
-        <span class="namespace-count">${node.count}</span>
-      `
+      const nameSpan = document.createElement('span')
+      nameSpan.className = 'namespace-name'
+      nameSpan.textContent = node.name
+
+      const countSpan = document.createElement('span')
+      countSpan.className = 'namespace-count'
+      countSpan.textContent = String(node.count)
+
+      item.appendChild(nameSpan)
+      item.appendChild(countSpan)
 
       item.addEventListener('click', (e) => {
         e.stopPropagation()
@@ -559,8 +565,12 @@ export class DebugPanel {
 
   renderLogs() {
     const filteredLogs = this.getFilteredLogs()
+    const allowedLevels = new Set(['log', 'info', 'warn', 'error', 'success'])
 
-    this.logsList.innerHTML = filteredLogs.map(log => {
+    this.logsList.textContent = ''
+    const fragment = document.createDocumentFragment()
+
+    filteredLogs.forEach(log => {
       const argsText = log.args.map(arg => {
         if (typeof arg === 'object') {
           return JSON.stringify(arg, null, 2)
@@ -568,19 +578,32 @@ export class DebugPanel {
         return String(arg)
       }).join(' ')
 
-      // Escape HTML to prevent injection and encoding issues
-      const escapedArgs = this.escapeHtml(argsText)
-      const escapedNamespace = this.escapeHtml(log.namespace)
-      const escapedTimestamp = this.escapeHtml(log.timestamp)
+      const entry = document.createElement('div')
+      const safeLevel = allowedLevels.has(log.level) ? log.level : 'log'
+      entry.className = `debug-log-entry debug-level-${safeLevel}`
 
-      return `
-        <div class="debug-log-entry debug-level-${log.level}">
-          <span class="debug-log-timestamp">${escapedTimestamp}</span>
-          <span class="debug-log-namespace" style="color: ${log.color}">${escapedNamespace}</span>
-          <span class="debug-log-content">${escapedArgs}</span>
-        </div>
-      `
-    }).join('')
+      const tsSpan = document.createElement('span')
+      tsSpan.className = 'debug-log-timestamp'
+      tsSpan.textContent = String(log.timestamp ?? '')
+
+      const nsSpan = document.createElement('span')
+      nsSpan.className = 'debug-log-namespace'
+      if (typeof log.color === 'string' && /^(#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([\d\s.,%]+\)|[a-zA-Z]+)$/.test(log.color.trim())) {
+        nsSpan.style.color = log.color.trim()
+      }
+      nsSpan.textContent = String(log.namespace ?? '')
+
+      const contentSpan = document.createElement('span')
+      contentSpan.className = 'debug-log-content'
+      contentSpan.textContent = argsText
+
+      entry.appendChild(tsSpan)
+      entry.appendChild(nsSpan)
+      entry.appendChild(contentSpan)
+      fragment.appendChild(entry)
+    })
+
+    this.logsList.appendChild(fragment)
 
     // Auto-scroll to bottom
     this.logsList.scrollTop = this.logsList.scrollHeight

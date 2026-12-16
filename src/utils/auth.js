@@ -13,6 +13,69 @@ import { setSessionCookie, clearSessionCookie } from '@/utils/sessionCookie';
 // so a call-time import is correct; webpack caches the module, so it is cheap.
 const getStore = () => import('@/state/store');
 const getAuthSlice = () => import('@/state/slices/auth');
+const getSocketServiceModule = () => import('@/services/socketService');
+
+const LOGOUT_TIMEOUT_MS = 2000;
+
+/**
+ * Tear down all local client session state: raw localStorage keys, the
+ * server-readable session cookie, the live Socket.IO connection, in-memory
+ * Redux auth state, the persisted Redux snapshot, and both Apollo caches.
+ * Safe to call repeatedly and resilient to partial failures.
+ */
+export const clearLocalSession = async () => {
+  // Clear raw localStorage credentials (incl. the socket namespace).
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('tokenExpiresAt');
+    localStorage.removeItem('socketNamespace');
+    // Clear the server-readable session cookie so the Edge middleware
+    // route gate immediately treats the session as dead.
+    clearSessionCookie();
+  }
+
+  // Disconnect Socket.IO immediately so no background reconnects fire
+  // with stale credentials after logout.
+  try {
+    const { getSocketService } = await getSocketServiceModule();
+    getSocketService().disconnect();
+  } catch (error) {
+    debug.warn('logout', 'Socket disconnect failed (ignored):', error);
+  }
+
+  // Clear in-memory redux auth state (the reducer also clears the same
+  // localStorage keys, idempotently).
+  try {
+    const [{ store }, { logout: logoutAction }] = await Promise.all([getStore(), getAuthSlice()]);
+    store.dispatch(logoutAction());
+  } catch (error) {
+    debug.warn('logout', 'Redux logout dispatch failed (ignored):', error);
+  }
+
+  // Purge the persisted redux snapshot so prior-user PII and any cached
+  // session data don't survive on disk / rehydrate on next load.
+  try {
+    const { persistor } = await getStore();
+    await persistor.purge();
+    await persistor.flush();
+  } catch (error) {
+    debug.warn('logout', 'persistor purge/flush failed (ignored):', error);
+  }
+
+  // Drop both Apollo caches so no prior-user data lingers (the main UI client
+  // holds the app data; this client holds currentUser/settings/flags).
+  try {
+    await clearApolloCache();
+  } catch (error) {
+    debug.warn('logout', 'Main Apollo cache clear failed (ignored):', error);
+  }
+  try {
+    await client.clearStore();
+  } catch (error) {
+    debug.warn('logout', 'Auth Apollo cache clear failed (ignored):', error);
+  }
+};
 
 // Define GraphQL documents
 const LoginDocument = gql`
@@ -162,6 +225,7 @@ const fetchWithTimeout = (input, init = {}) => {
 // THIS client, which is why it carries no errorLink/retryLink.
 const httpLink = createHttpLink({
   uri: API_URL,
+  credentials: 'include',
   fetch: fetchWithTimeout,
 });
 
@@ -340,57 +404,28 @@ export const auth = {
   },
 
   logout: async () => {
-    // Await the backend logout so the server revokes the token before we tear
-    // down the client session. Errors are ignored so cleanup always runs.
+    // Await the backend logout with a short timeout so the server can revoke
+    // the token without hanging client sign-out if the network is slow/down.
+    // Local session cleanup ALWAYS runs in finally.
+    let timeoutId;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     try {
-      await client.mutate({
+      const mutationPromise = client.mutate({
         mutation: LogoutDocument,
+        context: controller ? { fetchOptions: { signal: controller.signal } } : undefined,
       });
+      const timeoutPromise = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          controller?.abort();
+          reject(new Error('Logout request timed out'));
+        }, LOGOUT_TIMEOUT_MS);
+      });
+      await Promise.race([mutationPromise, timeoutPromise]);
     } catch (error) {
       debug.warn('logout', 'Backend logout failed (ignored):', error);
-    }
-
-    // Clear raw localStorage credentials (incl. the socket namespace).
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
-      localStorage.removeItem('tokenExpiresAt');
-      localStorage.removeItem('socketNamespace');
-      // Clear the server-readable session cookie so the Edge middleware
-      // route gate immediately treats the session as dead.
-      clearSessionCookie();
-    }
-
-    // Clear in-memory redux auth state (the reducer also clears the same
-    // localStorage keys, idempotently).
-    try {
-      const [{ store }, { logout: logoutAction }] = await Promise.all([getStore(), getAuthSlice()]);
-      store.dispatch(logoutAction());
-    } catch (error) {
-      debug.warn('logout', 'Redux logout dispatch failed (ignored):', error);
-    }
-
-    // Purge the persisted redux snapshot so prior-user PII and the dead token
-    // don't survive on disk / rehydrate on next load.
-    try {
-      const { persistor } = await getStore();
-      await persistor.purge();
-      await persistor.flush();
-    } catch (error) {
-      debug.warn('logout', 'persistor purge/flush failed (ignored):', error);
-    }
-
-    // Drop both Apollo caches so no prior-user data lingers (the main UI client
-    // holds the app data; this client holds currentUser/settings/flags).
-    try {
-      await clearApolloCache();
-    } catch (error) {
-      debug.warn('logout', 'Main Apollo cache clear failed (ignored):', error);
-    }
-    try {
-      await client.clearStore();
-    } catch (error) {
-      debug.warn('logout', 'Auth Apollo cache clear failed (ignored):', error);
+    } finally {
+      clearTimeout(timeoutId);
+      await clearLocalSession();
     }
   },
 

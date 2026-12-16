@@ -33,7 +33,7 @@ export function useWizardContext() {
   return context;
 }
 
-function WizardContent({ children, onComplete, initialValues = {} }) {
+function WizardContent({ children, onComplete, initialValues = {}, sidePanel = null }) {
   const [currentStep, setCurrentStep] = React.useState(0);
   const [values, setValues] = React.useState(initialValues);
   const [isValidating, setIsValidating] = React.useState(false);
@@ -198,54 +198,70 @@ function WizardContent({ children, onComplete, initialValues = {} }) {
           <Stepper steps={stepperSteps} current={currentStep} />
         </Card>
 
-        <Card
-          variant="glass"
-          spotlight={false}
-          glow={false}
-          title={currentStepConfig.title}
-          description={currentStepConfig.description}
+        <div
+          className={
+            sidePanel
+              ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start'
+              : undefined
+          }
         >
-          <ResponsiveStack direction="col" gap={6}>
-            {currentStepElement}
-          </ResponsiveStack>
-        </Card>
-
-        <Card variant="glass" spotlight={false} glow={false}>
-          <ResponsiveStack direction="row" align="center" justify="between">
-            <Button
-              variant="secondary"
-              onClick={previous}
-              disabled={currentStep === 0 || isValidating || isSubmitting}
-              icon={<ChevronLeft size={14} />}
+          <ResponsiveStack direction="col" gap={6} className="min-w-0">
+            <Card
+              variant="glass"
+              spotlight={false}
+              glow={false}
+              title={currentStepConfig.title}
+              description={currentStepConfig.description}
             >
-              Previous
-            </Button>
+              <ResponsiveStack direction="col" gap={6}>
+                {currentStepElement}
+              </ResponsiveStack>
+            </Card>
 
-            <Button variant="ghost" size="sm" disabled reactive={false} ripple={false}>
-              {currentStep + 1} of {steps.length}
-            </Button>
+            <Card variant="glass" spotlight={false} glow={false}>
+              <ResponsiveStack direction="row" align="center" justify="between">
+                <Button
+                  variant="secondary"
+                  onClick={previous}
+                  disabled={currentStep === 0 || isValidating || isSubmitting}
+                  icon={<ChevronLeft size={14} />}
+                >
+                  Previous
+                </Button>
 
-            <Button
-              variant="primary"
-              onClick={next}
-              loading={isValidating || isSubmitting}
-              disabled={isValidating || isSubmitting}
-              iconRight={
-                !isValidating && !isSubmitting && !isLastStep ? (
-                  <ChevronRight size={14} />
-                ) : null
-              }
-            >
-              {isValidating
-                ? 'Validating…'
-                : isSubmitting
-                  ? 'Creating…'
-                  : isLastStep
-                    ? 'Complete Setup'
-                    : 'Continue'}
-            </Button>
+                <Button variant="ghost" size="sm" disabled reactive={false} ripple={false}>
+                  {currentStep + 1} of {steps.length}
+                </Button>
+
+                <Button
+                  variant="primary"
+                  onClick={next}
+                  loading={isValidating || isSubmitting}
+                  disabled={isValidating || isSubmitting}
+                  iconRight={
+                    !isValidating && !isSubmitting && !isLastStep ? (
+                      <ChevronRight size={14} />
+                    ) : null
+                  }
+                >
+                  {isValidating
+                    ? 'Validating…'
+                    : isSubmitting
+                      ? 'Creating…'
+                      : isLastStep
+                        ? 'Complete Setup'
+                        : 'Continue'}
+                </Button>
+              </ResponsiveStack>
+            </Card>
           </ResponsiveStack>
-        </Card>
+
+          {sidePanel ? (
+            <aside aria-label="Host capacity impact" className="lg:sticky lg:top-6">
+              {sidePanel}
+            </aside>
+          ) : null}
+        </div>
       </ResponsiveStack>
     </WizardContext.Provider>
   );

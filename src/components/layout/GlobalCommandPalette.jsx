@@ -20,6 +20,11 @@ import {
   RefreshCw,
   LogOut,
   UserCircle,
+  Disc,
+  Layers,
+  Shield,
+  KeyRound,
+  Terminal,
 } from 'lucide-react';
 
 import auth from '@/utils/auth';
@@ -84,9 +89,9 @@ export function GlobalCommandPalette() {
     [router],
   );
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback(async () => {
     setOpen(false);
-    auth.logout();
+    await auth.logout();
     window.location.href = '/auth/sign-in';
   }, []);
 
@@ -182,6 +187,30 @@ export function GlobalCommandPalette() {
         action: () => go('/desktops'),
       },
       {
+        id: 'nav-pools',
+        label: 'Go to Pools',
+        section: 'Navigate',
+        icon: <Layers size={14} />,
+        keywords: ['pool', 'desktop pool', 'group', 'vdi'],
+        action: () => go('/pools'),
+      },
+      {
+        id: 'nav-sessions',
+        label: 'Go to Sessions',
+        section: 'Navigate',
+        icon: <Terminal size={14} />,
+        keywords: ['agent', 'connections', 'live', 'infiniservice'],
+        action: () => go('/sessions'),
+      },
+      {
+        id: 'nav-images',
+        label: 'Go to Images & ISOs',
+        section: 'Navigate',
+        icon: <Disc size={14} />,
+        keywords: ['golden', 'images', 'iso', 'ubuntu', 'fedora', 'windows'],
+        action: () => go('/images'),
+      },
+      {
         id: 'nav-blueprints',
         label: 'Go to Blueprints',
         section: 'Navigate',
@@ -212,6 +241,22 @@ export function GlobalCommandPalette() {
         icon: <Users size={14} />,
         keywords: ['members', 'accounts', 'operators', 'admins'],
         action: () => go('/users'),
+      },
+      {
+        id: 'nav-identity',
+        label: 'Go to Identity',
+        section: 'Navigate',
+        icon: <KeyRound size={14} />,
+        keywords: ['ldap', 'ad', 'sso', 'directory', 'auth'],
+        action: () => go('/identity'),
+      },
+      {
+        id: 'nav-policies',
+        label: 'Go to Policies',
+        section: 'Navigate',
+        icon: <Shield size={14} />,
+        keywords: ['rbac', 'roles', 'permissions', 'access', 'audit'],
+        action: () => go('/policies'),
       },
       {
         id: 'nav-events',

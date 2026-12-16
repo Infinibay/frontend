@@ -44,16 +44,10 @@ const nextConfig = {
   allowedDevOrigins: [
     'localhost',
     '127.0.0.1',
-    '192.168.0.199',
     ...(process.env.NEXT_ALLOWED_DEV_ORIGINS
       ? process.env.NEXT_ALLOWED_DEV_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
       : []),
   ],
-  typescript: {
-    // Warning: This allows production builds to successfully complete even if
-    // your project has type errors.
-    ignoreBuildErrors: true,
-  },
   env: {
     NEXT_PUBLIC_BACKEND_HOST: process.env.NEXT_PUBLIC_BACKEND_HOST,
     NEXT_PUBLIC_GRAPHQL_API_URL: process.env.NEXT_PUBLIC_GRAPHQL_API_URL,
@@ -67,10 +61,6 @@ const nextConfig = {
     ],
   },
   transpilePackages: [
-    "@nextui-org/react",
-    "@nextui-org/theme",
-    "@nextui-org/system",
-    "@nextui-org/shared-utils",
     "@infinibay/harbor"
   ],
   compiler: {
@@ -128,10 +118,12 @@ const nextConfig = {
               // Belt-and-braces with the X-Frame-Options: DENY header above.
               "frame-ancestors 'none'",
               // Inline theme-bootstrap script + Next runtime scripts need
-              // 'unsafe-inline'; dev also needs 'unsafe-eval' for HMR.
+              // 'unsafe-inline'; Monaco Editor is self-hosted under /monaco/vs;
+              // dev also needs 'unsafe-eval' for HMR.
               "script-src 'self' 'unsafe-inline'" +
                 (process.env.NODE_ENV !== 'production' ? " 'unsafe-eval'" : ''),
-              // Runtime injected styles (Next/Harbor) + the Inter font stylesheet.
+              "worker-src 'self' blob:",
+              // Runtime injected styles (Next/Harbor) + Inter font + self-hosted Monaco CSS.
               "style-src 'self' 'unsafe-inline' https://rsms.me",
               "font-src 'self' https://rsms.me data:",
               // Avatar / icon CDNs (mirror remotePatterns) + inline data/blob URIs
@@ -139,10 +131,14 @@ const nextConfig = {
               "img-src 'self' data: blob: https://api.dicebear.com https://cdn.simpleicons.org https://i.pravatar.cc https://www.gravatar.com",
               'connect-src ' + [
                 "'self'",
-                'http://localhost:4000',
-                'https://localhost:4000',
-                'ws://localhost:4000',
-                'wss://localhost:4000',
+                ...(process.env.NODE_ENV !== 'production'
+                  ? [
+                      'http://localhost:4000',
+                      'https://localhost:4000',
+                      'ws://localhost:4000',
+                      'wss://localhost:4000',
+                    ]
+                  : []),
                 process.env.NEXT_PUBLIC_BACKEND_HOST,
                 process.env.NEXT_PUBLIC_BACKEND_HOST
                   ? safeOrigin(process.env.NEXT_PUBLIC_BACKEND_HOST)

@@ -193,23 +193,33 @@ export function BlueprintForm({ form, onChange, errors = {}, categories = [], on
     );
   }, [apps, family, osType]);
 
+  const scriptMatchesOs = (s, targetOs, targetFamily) => {
+    const matchesFamily = (s.os ?? []).some((o) => o.toLowerCase() === targetFamily);
+    if (!matchesFamily) return false;
+    if (targetFamily !== 'linux') return true;
+    const haystack = `${s.name ?? ''} ${s.fileName ?? ''} ${(s.tags ?? []).join(' ')}`.toLowerCase();
+    if (targetOs === 'ubuntu' && haystack.includes('fedora') && !haystack.includes('ubuntu')) return false;
+    if (targetOs === 'fedora' && haystack.includes('ubuntu') && !haystack.includes('fedora')) return false;
+    return true;
+  };
+
   const goldenImageScripts = useMemo(() => {
     if (!family) return [];
     return scripts.filter(
       (s) =>
         (s.category === 'Golden Image' || s.fileName?.startsWith('golden-image/')) &&
-        (s.os ?? []).some((o) => o.toLowerCase() === family)
+        scriptMatchesOs(s, osType, family)
     );
-  }, [scripts, family]);
+  }, [scripts, family, osType]);
 
   const otherScripts = useMemo(() => {
     if (!family) return [];
     return scripts.filter(
       (s) =>
         !(s.category === 'Golden Image' || s.fileName?.startsWith('golden-image/')) &&
-        (s.os ?? []).some((o) => o.toLowerCase() === family)
+        scriptMatchesOs(s, osType, family)
     );
-  }, [scripts, family]);
+  }, [scripts, family, osType]);
 
   const scriptsByGroup = useMemo(() => {
     const out = HARDENING_GROUPS.map((g) => ({ ...g, items: [] }));
@@ -255,7 +265,7 @@ export function BlueprintForm({ form, onChange, errors = {}, categories = [], on
     );
     const validScripts = new Set(
       scripts
-        .filter((s) => (s.os ?? []).some((o) => o.toLowerCase() === newFamily))
+        .filter((s) => scriptMatchesOs(s, newOsType, newFamily))
         .map((s) => s.id)
     );
     const prevApps = form.applicationIds ?? [];
@@ -627,8 +637,8 @@ export function BlueprintForm({ form, onChange, errors = {}, categories = [], on
               <ResponsiveStack direction="col" gap={1} className="p-4 rounded-md bg-white/[0.02] border border-white/5">
                 <span className="text-sm font-medium text-fg-muted">Disk encryption</span>
                 <span className="text-xs text-warning">
-                  LUKS on Linux requires install-time partitioning (preseed /
-                  cloud-init) and isn&apos;t yet wired. Tracked as follow-up 6.G.ii.
+                  LUKS disk encryption on Linux requires install-time partitioning
+                  (preseed / cloud-init) and is coming in a future release.
                 </span>
               </ResponsiveStack>
             )}

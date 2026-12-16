@@ -284,6 +284,50 @@ query getGraphics {
     memory
     passthroughReady
     passthroughBlockedReason
+    renderNode
+    sharedReady
+    vramTotalMb
+    vramUsedMb
+    vramUsableMb
+    vramReservedMinMb
+    vramAllocatedCurrentMb
+    vramBurstFreeMb
+    utilizationPercent
+    activeVmCount
+    maxSharedVms
+  }
+}
+
+query GpuPoolTelemetry {
+  gpuPoolTelemetry {
+    enabled
+    driDir
+    maxVmsPerGpu
+    totalGpus
+    sharedReadyGpus
+    totalVramMb
+    usedVramMb
+    totalUsableVramMb
+    totalReservedMinVramMb
+    totalBurstFreeVramMb
+    totalActiveVms
+    totalCapacityVms
+    gpus {
+      renderNode
+      pciBus
+      model
+      vendor
+      sharedReady
+      vramTotalMb
+      vramUsedMb
+      vramUsableMb
+      vramReservedMinMb
+      vramAllocatedCurrentMb
+      vramBurstFreeMb
+      utilizationPercent
+      activeVmCount
+      maxSharedVms
+    }
   }
 }
 

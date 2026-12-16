@@ -48,7 +48,7 @@ export const fetchVmPorts = createAsyncThunk(
     // TODO: once ListVmPortsDocument ships, replace this with:
     //   const data = await executeGraphQLQuery(ListVmPortsDocument);
     //   return data.listVmPorts || [];
-    return rejectWithValue('VM ports are unavailable: the backend listVmPorts query is not implemented yet.');
+    return rejectWithValue('VM port forwarding is not available in this release.');
   },
   {
     condition: (_, { getState }) => {

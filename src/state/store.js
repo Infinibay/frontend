@@ -28,7 +28,7 @@ const persistAuthConfig = {
   version: 1,
   // No transform needed to reach v1 (baseline). Add `2: (state) => ...` etc.
   migrate: createMigrate({ 1: (state) => state }, { debug: false }),
-  whitelist: ['user', 'token'] // Only persist these fields
+  whitelist: ['user'] // Only persist user profile; JWT lives solely in localStorage
 };
 
 const persistConfigDepartments = {

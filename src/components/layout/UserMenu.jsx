@@ -56,8 +56,8 @@ export function UserMenu() {
     ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email
     : 'Account';
 
-  const handleLogout = useCallback(() => {
-    auth.logout();
+  const handleLogout = useCallback(async () => {
+    await auth.logout();
     window.location.href = '/auth/sign-in';
   }, []);
 
@@ -112,7 +112,9 @@ export function UserMenu() {
       aria-label="Open user menu"
       className="inline-flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
-      <Avatar name={displayName} size="sm" />
+      <span className="pointer-events-none inline-flex">
+        <Avatar name={displayName} size="sm" />
+      </span>
     </button>
   );
 

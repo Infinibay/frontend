@@ -573,12 +573,13 @@ export default function UsersPage() {
     {
       id: "role",
       header: "Role",
-      width: 120,
+      width: 155,
       sortable: true,
       cell: ({ row }) =>
-      (row.role === "ADMIN" || row.role === "SUPER_ADMIN") ?
-      <RoleBadge role="admin" /> :
-
+      row.role === "SUPER_ADMIN" ?
+      <RoleBadge role="owner" label="Super Admin" /> :
+      row.role === "ADMIN" ?
+      <RoleBadge role="admin" label="Admin" /> :
       <RoleBadge role="viewer" label="User" />
 
     },

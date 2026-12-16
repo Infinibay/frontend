@@ -7,7 +7,8 @@ const initialState = {
   subtitle: null,
   actions: [],
   helpTooltip: null,
-  backButton: null
+  backButton: null,
+  sourcePath: null
 };
 
 const headerSlice = createSlice({
@@ -15,13 +16,14 @@ const headerSlice = createSlice({
   initialState,
   reducers: {
     setHeader: (state, action) => {
-      const { breadcrumbs, title, subtitle, actions, helpTooltip, backButton } = action.payload;
+      const { breadcrumbs, title, subtitle, actions, helpTooltip, backButton, sourcePath } = action.payload;
       state.breadcrumbs = breadcrumbs || [];
       state.title = title || '';
       state.subtitle = subtitle || null;
       state.actions = actions || [];
       state.helpTooltip = helpTooltip || null;
       state.backButton = backButton || null;
+      state.sourcePath = sourcePath || null;
     },
     updateHeaderActions: (state, action) => {
       state.actions = action.payload.actions || [];
@@ -33,6 +35,7 @@ const headerSlice = createSlice({
       state.actions = [];
       state.helpTooltip = null;
       state.backButton = null;
+      state.sourcePath = null;
     },
     setHelpTooltip: (state, action) => {
       state.helpTooltip = action.payload.tooltip;
@@ -47,6 +50,7 @@ export const selectHeaderSubtitle = (state) => state.header.subtitle;
 export const selectHeaderActions = (state) => state.header.actions;
 export const selectHeaderHelpTooltip = (state) => state.header.helpTooltip;
 export const selectHeaderBackButton = (state) => state.header.backButton;
+export const selectHeaderSourcePath = (state) => state.header.sourcePath;
 export const selectHeaderConfig = (state) => state.header;
 
 // Export actions

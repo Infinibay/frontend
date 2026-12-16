@@ -1,6 +1,6 @@
 import * as React from "react"
 import {
-  getInitialTheme,
+  getThemeFromCookie,
   applyTheme,
   setThemeCookie,
   createSystemThemeListener,
@@ -52,23 +52,20 @@ export function ThemeProvider({
   onThemeChange,
   ...props
 }) {
-  // Initialize theme from cookie or default
-  const [theme, setThemeState] = React.useState(() => {
-    // For SSR, we need to be careful about hydration mismatches
-    if (typeof window === 'undefined') {
-      return getInitialTheme(cookieString) || defaultTheme
-    }
-    return getInitialTheme() || defaultTheme
-  })
+  // Initialize deterministically for SSR so server and initial client renders
+  // always match; sync from cookie and system media query after mount.
+  const [theme, setThemeState] = React.useState(defaultTheme)
 
   // Track resolved theme (what's actually applied)
-  const [resolvedTheme, setResolvedTheme] = React.useState(() => {
-    if (typeof window === 'undefined') {
-      // Server-side: assume light mode to prevent hydration mismatch
-      return 'light'
+  const [resolvedTheme, setResolvedTheme] = React.useState('light')
+
+  // Sync persisted theme preference from cookie after hydration
+  React.useEffect(() => {
+    const cookieTheme = getThemeFromCookie(cookieString)
+    if (cookieTheme) {
+      setThemeState(cookieTheme)
     }
-    return resolveTheme(theme)
-  })
+  }, [cookieString])
 
   // Apply theme to DOM and update resolved theme when theme changes
   React.useEffect(() => {

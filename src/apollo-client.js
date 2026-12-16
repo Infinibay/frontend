@@ -36,6 +36,7 @@ const fetchWithTimeout = (input, init = {}) => {
 
 const httpLink = createHttpLink({
   uri: process.env.NEXT_PUBLIC_GRAPHQL_API_URL || 'http://localhost:4000/graphql',
+  credentials: 'include',
   fetch: fetchWithTimeout,
 });
 

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
+import { usePathname } from "next/navigation"
 import { useDispatch } from "react-redux"
 import { setHeader, updateHeaderActions } from "@/state/slices/header"
 import { usePageHelp } from "@/hooks/usePageHelp"
@@ -35,6 +36,7 @@ import { useHeaderActions } from "@/contexts/HeaderActionContext"
  * ```
  */
 export function usePageHeader(config, dependencies = []) {
+  const pathname = usePathname()
   const dispatch = useDispatch()
   const { actionRegistry, triggerAction } = useHeaderActions()
 
@@ -92,7 +94,8 @@ export function usePageHeader(config, dependencies = []) {
       subtitle: config.subtitle || null,
       actions: serializableActions,
       helpTooltip: helpTooltip,
-      backButton: config.backButton || null
+      backButton: config.backButton || null,
+      sourcePath: pathname
     }))
 
     // Cleanup on unmount: remove all registered actions

@@ -530,17 +530,17 @@ export default function IdentityListPage() {
                     <span className="text-sm font-medium">Local directory</span>
                   </ResponsiveStack>
                   <ResponsiveStack direction="row" gap={6} wrap>
-                    <ResponsiveStack direction="col" gap={0}>
+                    <ResponsiveStack direction="col" gap={1}>
                       <span className="text-2xl font-semibold">{stats.total}</span>
-                      <span className="text-sm text-fg-muted">users</span>
+                      <span className="text-sm text-fg-muted">{stats.total === 1 ? 'user' : 'users'}</span>
                     </ResponsiveStack>
-                    <ResponsiveStack direction="col" gap={0}>
+                    <ResponsiveStack direction="col" gap={1}>
                       <span className="text-2xl font-semibold">{stats.admins}</span>
-                      <span className="text-sm text-fg-muted">operators</span>
+                      <span className="text-sm text-fg-muted">{stats.admins === 1 ? 'operator' : 'operators'}</span>
                     </ResponsiveStack>
-                    <ResponsiveStack direction="col" gap={0}>
+                    <ResponsiveStack direction="col" gap={1}>
                       <span className="text-2xl font-semibold">{stats.endUsers}</span>
-                      <span className="text-sm text-fg-muted">workspace users</span>
+                      <span className="text-sm text-fg-muted">{stats.endUsers === 1 ? 'workspace user' : 'workspace users'}</span>
                     </ResponsiveStack>
                   </ResponsiveStack>
                 </ResponsiveStack>

@@ -67,8 +67,8 @@ export default function SettingsPage() {
           icon: <Palette size={16} />,
           content: (
             <p>
-              Theme selection lives here. Wallpapers and a custom logo will
-              ship in a follow-up revamp.
+              Customize Light/Dark/System theme, brand name, custom logo URL,
+              and accent color presets for your Infinibay console.
             </p>
           ),
         },

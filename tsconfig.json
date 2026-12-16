@@ -16,7 +16,6 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./src/*"
@@ -51,6 +50,16 @@
     ".next-verify/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "e2e",
+    "playwright.config.ts",
+    "harbor/vite.config.ts",
+    "harbor/vitest.config.ts",
+    "harbor/**/*.playground.tsx",
+    "harbor/**/*.test.ts",
+    "harbor/**/*.test.tsx",
+    "harbor/**/*.integration.test.tsx",
+    "harbor/src/test/**",
+    "src/__tests__/**"
   ]
 }

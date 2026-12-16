@@ -41,6 +41,7 @@ import {
   PowerOff,
   RefreshCw,
   RotateCcw,
+  ScrollText,
   Server,
   Shield,
   Terminal,
@@ -53,6 +54,7 @@ import {
   useMigrateMachineToNodeMutation,
 } from '@/gql/hooks';
 import { useOpenConsole } from '@/hooks/useOpenConsole';
+import { isSupportedGraphicUrl } from '@/utils/displayProtocol';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { toast } from 'sonner';
@@ -63,13 +65,10 @@ import { getSocketService } from '@/services/socketService';
 import LoadingState from './components/LoadingState';
 import ErrorState from './components/ErrorState';
 import NodePlacementDialog from './components/NodePlacementDialog';
+import VMOverviewTab from './components/VMOverviewTab';
 
 const debug = createDebugger('frontend:pages:vm-detail');
 
-const VMOverviewTab = dynamic(() => import('./components/VMOverviewTab'), {
-  ssr: false,
-  loading: () => <TabLoading label="Loading overview…" />,
-});
 const VMRecommendationsTab = dynamic(
   () => import('./components/VMRecommendationsTab'),
   { ssr: false, loading: () => <TabLoading label="Loading recommendations…" /> },
@@ -90,6 +89,10 @@ const VMDomainTab = dynamic(() => import('./components/VMDomainTab'), {
   ssr: false,
   loading: () => <TabLoading label="Loading domain…" />,
 });
+const VMInstallLogsTab = dynamic(
+  () => import('./components/VMInstallLogsTab'),
+  { ssr: false, loading: () => <TabLoading label="Loading install logs…" /> },
+);
 
 function TabLoading({ label }) {
   return <Container size="md" padded>{label}</Container>;
@@ -255,6 +258,7 @@ const VMDetailPage = () => {
             <span>Firewall — desktop-specific firewall rules layered on top of department rules.</span>
             <span>Scripts — run automation scripts on this desktop.</span>
             <span>Backups — snapshots and backup schedule.</span>
+            <span>Install Logs — host, QEMU, and guest OS provisioning logs.</span>
           </ResponsiveStack>
         ),
       };
@@ -431,7 +435,7 @@ const VMDetailPage = () => {
   // INSTALL phase (status 'provisioning' / setupComplete=false), where being able
   // to watch the installer is exactly what you want. Gate on a live display, not
   // on setupComplete.
-  const canConnect = (isRunning || isInstalling) && graphicUrl?.startsWith('spice://') && !isLocked;
+  const canConnect = (isRunning || isInstalling) && isSupportedGraphicUrl(graphicUrl) && !isLocked;
   const nodes = nodeData?.nodes || [];
   const totalNodes = nodeData?.nodeInventorySummary?.totalNodes ?? nodes.length;
   const isMultiNode = totalNodes > 1;
@@ -485,7 +489,7 @@ const VMDetailPage = () => {
     try {
       await dispatch(deleteVm({ id: vmId })).unwrap();
       toast.success('Desktop deleted');
-      router.push(`/departments/${encodeURIComponent(departmentName)}/desktops`);
+      router.push(`/departments/${encodeURIComponent(departmentName)}`);
     } catch (err) {
       const msg = typeof err === 'string' ? err : err?.message;
       toast.error(msg || 'Failed to delete the desktop');
@@ -663,6 +667,9 @@ const VMDetailPage = () => {
               <Tab value="backups" icon={<Database size={14} />}>
                 Backups
               </Tab>
+              <Tab value="install-logs" icon={<ScrollText size={14} />}>
+                Install Logs
+              </Tab>
               {isAdmin ? (
                 <Tab value="domain" icon={<Network size={14} />}>
                   Domain
@@ -702,6 +709,13 @@ const VMDetailPage = () => {
             </TabPanel>
             <TabPanel value="backups">
               <VMBackupsTab vmId={vmId} vmStatus={vm?.status} vmSetupComplete={setupComplete} />
+            </TabPanel>
+            <TabPanel value="install-logs">
+              <VMInstallLogsTab
+                machineId={vm.id}
+                machineStatus={vm?.status}
+                vmSetupComplete={setupComplete}
+              />
             </TabPanel>
             {isAdmin ? (
               <TabPanel value="domain">

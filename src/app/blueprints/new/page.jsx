@@ -122,28 +122,19 @@ export default function NewBlueprintPage() {
   return (
     <Page>
       <ResponsiveStack direction="col" gap={4}>
-        <ResponsiveStack direction="row" gap={2} align="center">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            label="Back to blueprints"
-            icon={<ArrowLeft size={14} />}
-            onClick={() => router.push('/blueprints')}
-          />
-          <PageHeader
-            title="New blueprint"
-            primary={
-              <ButtonGroup attached={false}>
-                <Button variant="secondary" onClick={() => router.push('/blueprints')} disabled={loading?.create}>
-                  Cancel
-                </Button>
-                <Button onClick={handleCreate} loading={loading?.create} disabled={loading?.create}>
-                  Create blueprint
-                </Button>
-              </ButtonGroup>
-            }
-          />
-        </ResponsiveStack>
+        <PageHeader
+          title="New blueprint"
+          primary={
+            <ButtonGroup attached={false}>
+              <Button variant="secondary" onClick={() => router.push('/blueprints')} disabled={loading?.create}>
+                Cancel
+              </Button>
+              <Button onClick={handleCreate} loading={loading?.create} disabled={loading?.create}>
+                Create blueprint
+              </Button>
+            </ButtonGroup>
+          }
+        />
 
         {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
 

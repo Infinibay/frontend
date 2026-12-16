@@ -1,0 +1,44 @@
+name: Frontend CI
+
+on:
+  push:
+    branches:
+      - 'main'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      HUSKY: '0'
+      NEXT_PUBLIC_BACKEND_HOST: http://localhost:4000
+      NEXT_PUBLIC_GRAPHQL_API_URL: http://localhost:4000/graphql
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Harbor dependencies
+        run: npm --prefix harbor ci --no-audit --no-fund
+
+      - name: Run Harbor tests
+        run: npm --prefix harbor test
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run frontend tests
+        run: npm run test:run
+
+      - name: Build frontend
+        run: npm run build

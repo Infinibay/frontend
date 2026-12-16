@@ -14,8 +14,7 @@ import { createDebugger } from '@/utils/debug';
 import { InitialDataLoader } from '@/components/InitialDataLoader';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { AppBackground } from '@/components/AppBackground';
-import auth from '@/utils/auth';
-import { CursorProvider } from '@infinibay/harbor/lib/cursor';
+import auth, { clearLocalSession } from '@/utils/auth';
 import { AppShell } from '@infinibay/harbor';
 import { Toaster as SonnerToaster } from 'sonner';
 import {
@@ -132,9 +131,9 @@ function AppContent({ children, isAuthenticated, authChecked }) {
     router.replace('/auth/sign-in');
   }, [authChecked, isAuthenticated, pathname, router, setupOpen]);
 
-  const handleLogout = React.useCallback(() => {
+  const handleLogout = React.useCallback(async () => {
     debug.info('auth', 'Logout initiated');
-    auth.logout();
+    await auth.logout();
     window.location.href = '/auth/sign-in';
   }, []);
 
@@ -237,12 +236,10 @@ export default function RootLayout({ children }) {
       debug.info('auth', 'Checking authentication status in root layout');
       const isValid = await auth.validateToken();
       debug.log('auth', 'Authentication check result:', isValid);
-      // Drop a stale/invalid token so redux state and the next check stay
-      // consistent before AppContent redirects to sign-in.
+      // Drop a stale/invalid session (tokens, cookie, socket namespace, and
+      // persisted Redux state) before AppContent redirects to sign-in.
       if (!isValid && typeof window !== 'undefined') {
-        localStorage.removeItem('token');
-        localStorage.removeItem('refreshToken');
-        localStorage.removeItem('tokenExpiresAt');
+        await clearLocalSession();
       }
       setIsAuthenticated(isValid);
     };
@@ -279,23 +276,21 @@ export default function RootLayout({ children }) {
               <HelpProvider>
                 <HeaderActionProvider>
                     <ApolloProvider client={client}>
-                      <CursorProvider>
-                        <InitialDataLoader>
-                          <SocketNamespaceGuard>
-                            <RealTimeProvider>
-                              <AppContent
-                                authChecked={isAuthenticated !== null}
-                                isAuthenticated={isAuthenticated === true}
-                              >
-                                {children}
-                              </AppContent>
-                            </RealTimeProvider>
-                          </SocketNamespaceGuard>
-                        </InitialDataLoader>
-                        {/* Toasts standardize on Sonner. The harbor ToastProvider
-                            is removed; its consumers are migrated by group STATES. */}
-                        <ThemedToaster />
-                      </CursorProvider>
+                      <InitialDataLoader>
+                        <SocketNamespaceGuard>
+                          <RealTimeProvider>
+                            <AppContent
+                              authChecked={isAuthenticated !== null}
+                              isAuthenticated={isAuthenticated === true}
+                            >
+                              {children}
+                            </AppContent>
+                          </RealTimeProvider>
+                        </SocketNamespaceGuard>
+                      </InitialDataLoader>
+                      {/* Toasts standardize on Sonner. The harbor ToastProvider
+                          is removed; its consumers are migrated by group STATES. */}
+                      <ThemedToaster />
                     </ApolloProvider>
                 </HeaderActionProvider>
               </HelpProvider>

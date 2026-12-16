@@ -15,14 +15,16 @@ import {
   Skeleton,
   StatusDot,
 } from '@infinibay/harbor';
-import { Monitor, AlertCircle, RefreshCw, Play, Layers } from 'lucide-react';
+import { Monitor, AlertCircle, RefreshCw, Play, Layers, HelpCircle } from 'lucide-react';
 
 import client from '@/apollo-client';
 import { fetchVms } from '@/state/slices/vms';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { selectUser } from '@/state/slices/auth';
 import { useOpenConsole } from '@/hooks/useOpenConsole';
+import { DISPLAY_PROTOCOLS, getDisplayProtocol, isSupportedGraphicUrl } from '@/utils/displayProtocol';
 import { isPersistentPool } from '@/app/pools/_components/pool-helpers';
+import { ConnectHelpDialog } from '@/components/workspace/ConnectHelpDialog';
 import { toast } from 'sonner';
 
 const POOLS_QUERY = gql`
@@ -73,7 +75,7 @@ function DesktopTile({ desktop, busy }) {
   const graphic = typeof desktop?.configuration?.graphic === 'string'
     ? desktop.configuration.graphic
     : null;
-  const canConnect = meta.dot === 'online' && graphic?.startsWith('spice://') && !isLocked;
+  const canConnect = meta.dot === 'online' && isSupportedGraphicUrl(graphic) && !isLocked;
   const openConsole = useOpenConsole();
   const [connecting, setConnecting] = useState(false);
 
@@ -198,10 +200,21 @@ export default function WorkspacePage() {
     );
   }, [machines, user?.id]);
 
+  const firstSpiceDesktop = useMemo(() => {
+    return myDesktops.find((d) => {
+      if (d?.goldenImageBuildId) return false;
+      const meta = statusMeta(d.status);
+      const graphic =
+        typeof d?.configuration?.graphic === 'string' ? d.configuration.graphic : null;
+      return meta.dot === 'online' && getDisplayProtocol(graphic) === DISPLAY_PROTOCOLS.SPICE;
+    }) || null;
+  }, [myDesktops]);
+
   const [pools, setPools] = useState([]);
   const [poolsLoading, setPoolsLoading] = useState(true);
   const [poolsError, setPoolsError] = useState(null);
   const [connectingPoolId, setConnectingPoolId] = useState(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const anyPoolConnecting = connectingPoolId !== null;
 
   // Tracks whether the component is still mounted so long-running pool
@@ -266,7 +279,7 @@ export default function WorkspacePage() {
         const m = mdata?.machine;
         const graphic =
           typeof m?.configuration?.graphic === 'string' ? m.configuration.graphic : null;
-        if (graphic && graphic.startsWith('spice://')) {
+        if (isSupportedGraphicUrl(graphic)) {
           if (abortedRef.current) return;
           await openConsole(m, graphic);
           launched = true;
@@ -305,15 +318,25 @@ export default function WorkspacePage() {
                 : 'Your desktops.'}
             </p>
           </ResponsiveStack>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<RefreshCw size={14} />}
-            onClick={handleRefresh}
-            disabled={isLoading || poolsLoading}
-          >
-            Refresh
-          </Button>
+          <ResponsiveStack direction="row" gap={2} align="center">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<HelpCircle size={14} />}
+              onClick={() => setHelpOpen(true)}
+            >
+              Connection help
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<RefreshCw size={14} />}
+              onClick={handleRefresh}
+              disabled={isLoading || poolsLoading}
+            >
+              Refresh
+            </Button>
+          </ResponsiveStack>
         </ResponsiveStack>
 
         {error ? (
@@ -399,6 +422,16 @@ export default function WorkspacePage() {
           </>
         )}
       </ResponsiveStack>
+      <ConnectHelpDialog
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        machineName={firstSpiceDesktop?.name}
+        onDownloadVv={
+          firstSpiceDesktop
+            ? () => openConsole(firstSpiceDesktop, firstSpiceDesktop.configuration.graphic)
+            : undefined
+        }
+      />
     </Page>
   );
 }

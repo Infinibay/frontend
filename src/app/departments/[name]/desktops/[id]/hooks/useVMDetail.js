@@ -76,6 +76,14 @@ export const useVMDetail = (vmId) => {
   // Redux selectors
   const currentUser = useSelector(state => state.auth.user);
   const isAdmin = (currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN');
+  // Instant cache hydration from Redux store (populated by /desktops & /departments)
+  // so the detail view renders immediately with 0ms delay while Apollo refreshes in background.
+  const cachedReduxVm = useSelector((state) => {
+    if (!vmId) return null;
+    if (state.vms?.selectedMachine?.id === vmId) return state.vms.selectedMachine;
+    const list = state.vms?.items;
+    return Array.isArray(list) ? list.find((m) => m?.id === vmId) ?? null : null;
+  });
 
   // UI State
   const [showToast, setShowToast] = useState(false);
@@ -112,7 +120,7 @@ export const useVMDetail = (vmId) => {
   const [restartMachineMutation] = useRestartMachineMutation();
   const [resetMachineMutation] = useResetMachineMutation();
 
-  const vm = data?.machine;
+  const vm = data?.machine || cachedReduxVm;
   const error = graphqlError;
 
   // Show toast notification

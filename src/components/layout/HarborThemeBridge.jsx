@@ -77,7 +77,12 @@ export function HarborThemeBridge({ children }) {
     : resolved === 'light' ? 'harbor-light' : 'harbor-dark';
 
   return (
-    <HarborProvider themes={themes} theme={themeName} onThemeChange={() => {}}>
+    <HarborProvider
+      themes={themes}
+      theme={themeName}
+      motionPreset="enterprise"
+      onThemeChange={() => {}}
+    >
       {children}
     </HarborProvider>
   );

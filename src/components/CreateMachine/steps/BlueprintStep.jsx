@@ -146,11 +146,20 @@ export function BlueprintStep({ id }) {
     dispatch(fetchTemplateCategories());
   }, [dispatch]);
 
-  // Make sure the wizard has a mode value from the start, so validation
-  // doesn't fall through to the custom branch on first render.
+  // Make sure the wizard has a mode value and default custom hardware values from the start,
+  // so validation and summary cards never show 0 cores / 0 GB before user interaction.
   useEffect(() => {
     if (stepValues.mode == null) {
       setValue(`${id}.mode`, mode);
+    }
+    if (stepValues.customCores == null) {
+      setValue(`${id}.customCores`, customHardware.cores);
+    }
+    if (stepValues.customRam == null) {
+      setValue(`${id}.customRam`, customHardware.ram);
+    }
+    if (stepValues.customStorage == null) {
+      setValue(`${id}.customStorage`, customHardware.storage);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -578,9 +587,9 @@ export function BlueprintStep({ id }) {
                   size="sm"
                   reactive={false}
                   ripple={false}
-                  onClick={() => router.push('/settings?tab=iso')}
+                  onClick={() => router.push('/images?tab=isos')}
                 >
-                  Go to Settings
+                  Go to Images &amp; ISOs
                 </Button>
               }
             >

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -32,6 +32,10 @@ import { selectFeatureFlags } from '@/state/slices/featureFlags';
 import { isEndUserView } from '@/lib/roles';
 import { useMyPermissionsQuery } from '@/gql/hooks';
 import { resourceForNavId } from '@/lib/permissions';
+import {
+  getExperimentalFeaturesEnabled,
+  subscribeExperimentalFeatures,
+} from '@/utils/experimentalFeatures';
 
 /**
  * Ordered, labelled sections for the operator sidebar (harbor Sidebar renders
@@ -53,7 +57,7 @@ const OPERATOR_NAV_ITEMS = [
   { id: 'pools',          section: 'Compute', href: '/pools',          icon: <Layers size={14} />,          label: 'Pools' },
   { id: 'sessions',       section: 'Compute', href: '/sessions',       icon: <PlayCircle size={14} />,      label: 'Sessions',    preview: true },
   { id: 'blueprints',     section: 'Catalog', href: '/blueprints',     icon: <Blocks size={14} />,          label: 'Blueprints' },
-  { id: 'images',         section: 'Catalog', href: '/images',         icon: <ImageIcon size={14} />,       label: 'Golden Images' },
+  { id: 'images',         section: 'Catalog', href: '/images',         icon: <ImageIcon size={14} />,       label: 'Images & ISOs' },
   { id: 'applications',   section: 'Catalog', href: '/applications',   icon: <Package size={14} />,         label: 'Applications' },
   { id: 'scripts',        section: 'Catalog', href: '/scripts',        icon: <FileCode size={14} />,        label: 'Scripts' },
   { id: 'users',          section: 'Access',  href: '/users',          icon: <Users size={14} />,           label: 'Users' },
@@ -103,6 +107,11 @@ function filterEnabledFlags(items, flags) {
     if (!item.featureFlag) return true;
     return !!flags?.[item.featureFlag];
   });
+}
+
+function filterPreviewItems(items, experimentalEnabled) {
+  if (experimentalEnabled) return items;
+  return items.filter((item) => !item.preview);
 }
 
 function routeForId(items, id) {
@@ -165,6 +174,12 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
   const router = useRouter();
   const appSettings = useSelector(selectAppSettings);
   const featureFlags = useSelector(selectFeatureFlags);
+  const [experimentalEnabled, setExperimentalEnabled] = useState(false);
+
+  useEffect(() => {
+    setExperimentalEnabled(getExperimentalFeaturesEnabled());
+    return subscribeExperimentalFeatures(setExperimentalEnabled);
+  }, []);
   const { data: permissionsData } = useMyPermissionsQuery({
     skip: !user,
     fetchPolicy: 'cache-and-network',
@@ -205,11 +220,14 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
 
   const navItems = useMemo(
     () =>
-      filterEnabledFlags(
-        filterAllowedNav(navFor(user, allowedResources), allowedResources),
-        featureFlags,
+      filterPreviewItems(
+        filterEnabledFlags(
+          filterAllowedNav(navFor(user, allowedResources), allowedResources),
+          featureFlags,
+        ),
+        experimentalEnabled,
       ),
-    [allowedResources, user, featureFlags],
+    [allowedResources, user, featureFlags, experimentalEnabled],
   );
 
   const sections = useMemo(() => buildSections(navItems), [navItems]);

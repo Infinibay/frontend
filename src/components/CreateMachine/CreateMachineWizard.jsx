@@ -12,6 +12,7 @@ import { BlueprintStep } from './steps/BlueprintStep';
 import { ApplicationsScriptsStep } from './steps/ApplicationsScriptsStep';
 import { ReviewStep } from './steps/ReviewStep';
 import { GpuSelectionStep } from './steps/GpuSelectionStep';
+import { HostCapacityImpactPanel } from './HostCapacityImpactPanel';
 import {
   fetchDepartments,
   selectDepartments,
@@ -58,6 +59,10 @@ export default function CreateMachineWizard({ departmentId }) {
         gpu: {
           gpuId: 'no-gpu',
           pciBus: null,
+          gpuMode: 'none',
+          gpuRenderNode: null,
+          gpuVramMinMb: null,
+          gpuVramMaxMb: null,
           gpuInfo: null
         }
       });
@@ -67,6 +72,7 @@ export default function CreateMachineWizard({ departmentId }) {
 
   const handleComplete = async (values) => {
     try {
+      const gpuMode = values.gpu?.gpuMode || (values.gpu?.pciBus ? 'vfio' : 'none');
       // Format the data according to the mutation requirements
       const machineData = {
         name: values.basicInfo.name,
@@ -74,7 +80,15 @@ export default function CreateMachineWizard({ departmentId }) {
         password: values.basicInfo.password,
         os: values.blueprint?.os,
         productKey: values.blueprint?.productKey || '',
-        pciBus: values.gpu.pciBus,
+        pciBus: gpuMode === 'vfio' ? (values.gpu?.pciBus || null) : null,
+        gpuMode,
+        gpuRenderNode: gpuMode === 'shared' ? (values.gpu?.gpuRenderNode || null) : null,
+        ...(gpuMode === 'shared'
+          ? {
+              gpuVramMinMb: values.gpu?.gpuVramMinMb ?? 2048,
+              gpuVramMaxMb: values.gpu?.gpuVramMaxMb ?? 8192,
+            }
+          : {}),
         departmentId: String(validatedDepartmentId || values.basicInfo.departmentId),
         applications: (values.applications?.applications || []).map(appId => ({
           applicationId: appId,
@@ -178,7 +192,11 @@ export default function CreateMachineWizard({ departmentId }) {
   }
 
   return (
-      <Wizard onComplete={handleComplete} initialValues={initialValues}>
+      <Wizard
+        onComplete={handleComplete}
+        initialValues={initialValues}
+        sidePanel={<HostCapacityImpactPanel />}
+      >
         <BasicInfoStep
           id="basicInfo"
           validate={async (values) => {

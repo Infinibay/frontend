@@ -29,9 +29,10 @@ import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { useGetSystemResourcesQuery } from '@/gql/hooks';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusChip } from '@/components/common/StatusChip';
+import { OnboardingBanner } from '@/components/overview/OnboardingBanner';
+import { GpuPoolCard } from '@/components/infrastructure/GpuPoolCard';
 import { usePageHeader } from '@/hooks/usePageHeader';
-
-const GB = (bytes) => bytes != null ? Math.round(bytes / 1024) : null;
+import { formatMemoryPairGB, formatStoragePairGB } from '@/utils/formatMetrics';
 
 function vmStatusGroup(status, setupComplete) {
   const s = String(status || '').toLowerCase();
@@ -175,18 +176,19 @@ export default function OverviewPage() {
     const cpuAvailable = r.cpu?.available ?? 0;
     const cpuUsedPct = cpuTotal > 0 ? Math.round((cpuTotal - cpuAvailable) / cpuTotal * 100) : 0;
 
-    const memTotalMb = r.memory?.total ?? 0;
-    const memAvailMb = r.memory?.available ?? 0;
-    const memUsedPct = memTotalMb > 0 ? Math.round((memTotalMb - memAvailMb) / memTotalMb * 100) : 0;
+    const memTotalGb = r.memory?.total ?? 0;
+    const memAvailGb = r.memory?.available ?? 0;
+    const memUsedGb = Math.max(0, memTotalGb - memAvailGb);
+    const memUsedPct = memTotalGb > 0 ? Math.round(memUsedGb / memTotalGb * 100) : 0;
 
-    const diskTotal = r.disk?.total ?? 0;
-    const diskUsed = r.disk?.used ?? 0;
-    const diskUsedPct = diskTotal > 0 ? Math.round(diskUsed / diskTotal * 100) : 0;
+    const diskTotalGb = r.disk?.total ?? 0;
+    const diskUsedGb = r.disk?.used ?? 0;
+    const diskUsedPct = diskTotalGb > 0 ? Math.round(diskUsedGb / diskTotalGb * 100) : 0;
 
     return [
-    { label: 'CPU', value: cpuUsedPct, detail: `${cpuTotal - cpuAvailable}/${cpuTotal} vCPU` },
-    { label: 'Memory', value: memUsedPct, detail: `${GB(memTotalMb - memAvailMb)}/${GB(memTotalMb)} GB` },
-    { label: 'Disk', value: diskUsedPct, detail: `${GB(diskUsed)}/${GB(diskTotal)} GB` }];
+    { label: 'CPU', value: cpuUsedPct, detail: `${Math.max(0, cpuTotal - cpuAvailable)} / ${cpuTotal} vCPU` },
+    { label: 'Memory', value: memUsedPct, detail: formatMemoryPairGB(memUsedGb, memTotalGb) },
+    { label: 'Disk', value: diskUsedPct, detail: formatStoragePairGB(diskUsedGb, diskTotalGb) }];
 
   }, [sysData]);
 
@@ -244,7 +246,7 @@ export default function OverviewPage() {
     {
       id: 'total',
       header: 'Desktops',
-      width: 90,
+      width: 110,
       align: 'right',
       cell: ({ row: r }) => <span className="font-mono text-xs">{r.total}</span>
     }],
@@ -293,6 +295,11 @@ export default function OverviewPage() {
       <ResponsiveStack direction="col" gap={5}>
         <PageHeader title="Overview" />
         {attentionBanner}
+        <OnboardingBanner
+          departmentsCount={stats.departments}
+          desktopsCount={stats.total}
+          loading={loading}
+        />
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between pb-2 border-b border-white/5">
@@ -379,27 +386,31 @@ export default function OverviewPage() {
             }
           </section>
 
-          <section className="flex flex-col gap-2 lg:w-[380px] shrink-0">
-            <div className="flex items-center justify-between pb-2 border-b border-white/5">
-              <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-                <Server size={14} className="text-fg-muted" />
-                Host utilization
-              </h2>
-            </div>
-            {sysLoading && !resources ?
-            <ResponsiveStack direction="col" gap={1}>
-                <Skeleton height={24} />
-                <Skeleton height={24} />
-                <Skeleton height={24} />
-              </ResponsiveStack> :
-            resources ?
-            <ResourceMeter resources={resources} layout="rows" /> :
+          <div className="flex flex-col gap-5 lg:w-[380px] shrink-0">
+            <section className="flex flex-col gap-2">
+              <div className="flex items-center justify-between pb-2 border-b border-white/5">
+                <h2 className="text-base font-semibold m-0 flex items-center gap-2">
+                  <Server size={14} className="text-fg-muted" />
+                  Host utilization
+                </h2>
+              </div>
+              {sysLoading && !resources ?
+              <ResponsiveStack direction="col" gap={1}>
+                  <Skeleton height={24} />
+                  <Skeleton height={24} />
+                  <Skeleton height={24} />
+                </ResponsiveStack> :
+              resources ?
+              <ResourceMeter resources={resources} layout="rows" /> :
 
-            <span className="text-fg-muted text-sm py-2">
-                No host metrics available.
-              </span>
-            }
-          </section>
+              <span className="text-fg-muted text-sm py-2">
+                  No host metrics available.
+                </span>
+              }
+            </section>
+
+            <GpuPoolCard compact />
+          </div>
         </ResponsiveStack>
       </ResponsiveStack>
     </Page>);

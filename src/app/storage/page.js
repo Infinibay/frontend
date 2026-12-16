@@ -251,7 +251,7 @@ export default function StorageListPage() {
                     <span className="text-sm font-medium">Storage backend</span>
                   </ResponsiveStack>
                   <span className="text-sm text-fg-muted">
-                    External mounts, cloud buckets, quotas, and per-department storage policies are not implemented yet.
+                    External mounts, cloud buckets, quotas, and per-department storage policies are planned for a future release.
                   </span>
                 </ResponsiveStack>
               </div>

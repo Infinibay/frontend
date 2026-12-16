@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import { useApolloClient, useMutation } from "@apollo/client/react";
 import {
   Disc,
+  Download,
   Upload,
   CheckCircle,
   X as XIcon,
@@ -23,6 +25,18 @@ import {
 } from "@infinibay/harbor";
 
 import { useSystemStatus } from "@/hooks/useSystemStatus";
+import {
+  START_OS_ISO_DOWNLOAD,
+  CANCEL_OS_ISO_DOWNLOAD,
+  ISO_DOWNLOAD_STATUS,
+} from "@/lib/setupOps";
+
+const ACTIVE_DOWNLOAD_STATES = new Set([
+  "resolving",
+  "downloading",
+  "verifying",
+  "registering",
+]);
 
 const OS_CARDS = [
   {
@@ -32,7 +46,7 @@ const OS_CARDS = [
     Icon: FaWindows,
     tone: "sky",
     note: "Microsoft Windows 10",
-    downloadUrl: "https://www.microsoft.com/es-es/software-download/windows10ISO",
+    downloadUrl: "https://www.microsoft.com/software-download/windows10ISO",
   },
   {
     id: "WINDOWS11",
@@ -41,7 +55,7 @@ const OS_CARDS = [
     Icon: FaWindows,
     tone: "sky",
     note: "Latest Windows release",
-    downloadUrl: "https://www.microsoft.com/es-es/software-download/windows11",
+    downloadUrl: "https://www.microsoft.com/software-download/windows11",
   },
   {
     id: "UBUNTU",
@@ -51,6 +65,7 @@ const OS_CARDS = [
     tone: "amber",
     note: "Popular Linux distribution",
     downloadUrl: "https://ubuntu.com/download/desktop",
+    autoDownloadable: true,
   },
   {
     id: "FEDORA",
@@ -61,6 +76,7 @@ const OS_CARDS = [
     note: "Needs the Everything netinstall ISO, not Live.",
     downloadUrl:
       "https://download.fedoraproject.org/pub/fedora/linux/releases/41/Everything/x86_64/iso/",
+    autoDownloadable: true,
   },
 ];
 
@@ -81,13 +97,103 @@ export default function IsosTab() {
   const { isReady, availableOS, checkStatus } = useSystemStatus({
     checkOnMount: true,
   });
+  const apolloClient = useApolloClient();
+  const [startOSIsoDownload] = useMutation(START_OS_ISO_DOWNLOAD);
+  const [cancelOSIsoDownload] = useMutation(CANCEL_OS_ISO_DOWNLOAD);
+
   const fileInputRef = useRef(null);
+  const pollRefs = useRef({});
   const [selectedOS, setSelectedOS] = useState("");
   const [isoFile, setIsoFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadController, setUploadController] = useState(null);
   const [draggedOverOS, setDraggedOverOS] = useState(null);
+  const [downloads, setDownloads] = useState({});
+  const [startingDownloads, setStartingDownloads] = useState({});
+
+  const stopDownloadPoll = useCallback((osValue) => {
+    const id = pollRefs.current[osValue];
+    if (id) {
+      clearInterval(id);
+      delete pollRefs.current[osValue];
+    }
+  }, []);
+
+  useEffect(() => {
+    const refs = pollRefs.current;
+    return () => {
+      Object.values(refs).forEach((id) => clearInterval(id));
+    };
+  }, []);
+
+  const pollDownloadStatus = useCallback(
+    (osValue, osLabel) => {
+      stopDownloadPoll(osValue);
+      pollRefs.current[osValue] = setInterval(async () => {
+        try {
+          const { data } = await apolloClient.query({
+            query: ISO_DOWNLOAD_STATUS,
+            variables: { os: osValue },
+            fetchPolicy: "network-only",
+          });
+          const status = data?.isoDownloadStatus;
+          if (!status) return;
+          setDownloads((prev) => ({ ...prev, [osValue]: status }));
+          if (!ACTIVE_DOWNLOAD_STATES.has(status.state)) {
+            stopDownloadPoll(osValue);
+            if (status.state === "done") {
+              await checkStatus();
+              toast.success(`${osLabel} ISO downloaded and ready`);
+            } else if (status.state === "failed") {
+              toast.error(`${osLabel} ISO download failed`, {
+                description: status.error || undefined,
+              });
+            } else if (status.state === "cancelled") {
+              toast.info(`${osLabel} ISO download cancelled`);
+            }
+          }
+        } catch {
+          // Keep polling on transient network errors
+        }
+      }, 1500);
+    },
+    [apolloClient, checkStatus, stopDownloadPoll]
+  );
+
+  const handleAutoDownload = async (os) => {
+    if (isUploading) {
+      toast.info("An upload is already in progress");
+      return;
+    }
+    setStartingDownloads((prev) => ({ ...prev, [os.value]: true }));
+    setDownloads((prev) => ({
+      ...prev,
+      [os.value]: { state: "resolving", receivedBytes: 0, totalBytes: 0 },
+    }));
+    try {
+      await startOSIsoDownload({ variables: { os: os.value } });
+      toast.info(`Started ${os.label} ISO auto-download`);
+      pollDownloadStatus(os.value, os.label);
+    } catch (err) {
+      const msg = err?.message || "Could not start the download";
+      setDownloads((prev) => ({
+        ...prev,
+        [os.value]: { state: "failed", error: msg },
+      }));
+      toast.error(`Failed to start ${os.label} download: ${msg}`);
+    } finally {
+      setStartingDownloads((prev) => ({ ...prev, [os.value]: false }));
+    }
+  };
+
+  const handleCancelAutoDownload = async (os) => {
+    try {
+      await cancelOSIsoDownload({ variables: { os: os.value } });
+    } catch (err) {
+      toast.error(`Could not cancel ${os.label} download: ${err?.message || "unknown error"}`);
+    }
+  };
 
   const isOSAvailable = (id) =>
     availableOS ? availableOS.includes(id) : false;
@@ -134,6 +240,7 @@ export default function IsosTab() {
         `${process.env.NEXT_PUBLIC_BACKEND_HOST}/isoUpload`,
         formData,
         {
+          withCredentials: true,
           headers: {
             Authorization: localStorage.getItem("token") || "",
             "Content-Type": "multipart/form-data",
@@ -227,14 +334,21 @@ export default function IsosTab() {
           {OS_CARDS.map((os) => {
             const available = isOSAvailable(os.id);
             const isDraggingMe = draggedOverOS === os.value;
+            const dl = downloads[os.value];
+            const isDownloading = Boolean(
+              dl && ACTIVE_DOWNLOAD_STATES.has(dl.state)
+            );
+            const isStarting = Boolean(startingDownloads[os.value]);
+            const dlPct =
+              dl && dl.totalBytes > 0
+                ? Math.round((dl.receivedBytes / dl.totalBytes) * 100)
+                : 0;
             const Icon = os.Icon;
             return (
               <Card
                 key={os.value}
                 variant="default"
-                interactive
                 selected={isDraggingMe}
-                onClick={() => openFileDialog(os.value)}
                 onDragOver={(e) => handleDragOver(e, os.value)}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDrop(e, os.value)}
@@ -245,6 +359,8 @@ export default function IsosTab() {
                     <Badge tone="success" icon={<CheckCircle size={12} />}>
                       Ready
                     </Badge>
+                  ) : isDownloading ? (
+                    <Badge tone="info">Downloading…</Badge>
                   ) : (
                     <Badge tone="neutral">Missing</Badge>
                   )}
@@ -253,20 +369,77 @@ export default function IsosTab() {
                   <strong>{os.label}</strong>
                   <span style={{ fontSize: 12, opacity: 0.65 }}>{os.note}</span>
                 </ResponsiveStack>
-                <ResponsiveStack direction="row" justify="between" align="center">
-                  <span style={{ fontSize: 11, opacity: 0.5 }}>
-                    Click or drop ISO
-                  </span>
-                  <a
-                    href={os.downloadUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ fontSize: 11 }}
+                {isDownloading ? (
+                  <ResponsiveStack direction="col" gap={2}>
+                    <Progress
+                      value={dlPct}
+                      indeterminate={
+                        dl.state === "resolving" || !dl.totalBytes
+                      }
+                      tone="sky"
+                      showValue={dl.state === "downloading" && dl.totalBytes > 0}
+                      label={
+                        dl.state === "downloading"
+                          ? dl.totalBytes
+                            ? `${formatSize(dl.receivedBytes)} / ${formatSize(dl.totalBytes)}`
+                            : "Downloading…"
+                          : dl.state === "resolving"
+                          ? "Resolving image…"
+                          : dl.state === "verifying"
+                          ? "Verifying checksum…"
+                          : "Registering ISO…"
+                      }
+                    />
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      icon={<XIcon size={14} />}
+                      onClick={() => handleCancelAutoDownload(os)}
+                    >
+                      Cancel download
+                    </Button>
+                  </ResponsiveStack>
+                ) : (
+                  <ResponsiveStack
+                    direction="row"
+                    justify="between"
+                    align="center"
+                    gap={2}
+                    wrap
                   >
-                    Download ↗
-                  </a>
-                </ResponsiveStack>
+                    <ResponsiveStack direction="row" align="center" gap={2} wrap>
+                      {os.autoDownloadable && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={<Download size={14} />}
+                          loading={isStarting}
+                          disabled={isUploading || isStarting}
+                          onClick={() => handleAutoDownload(os)}
+                        >
+                          Auto-download
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Upload size={14} />}
+                        disabled={isUploading || isStarting}
+                        onClick={() => openFileDialog(os.value)}
+                      >
+                        {available ? "Replace ISO" : "Upload ISO"}
+                      </Button>
+                    </ResponsiveStack>
+                    <a
+                      href={os.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-fg-muted hover:text-accent underline underline-offset-2"
+                    >
+                      Download ↗
+                    </a>
+                  </ResponsiveStack>
+                )}
               </Card>
             );
           })}
