@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { Badge, Button } from '@infinibay/harbor';
+import { Badge } from '@infinibay/harbor';
 
 const MB_PER_GB = 1024;
 const MIN_FLOOR_MB = 1024; // 1 GB minimum checkpoint
@@ -162,17 +162,19 @@ export default function ElasticVramPolicyControl({
           </div>
 
           <div className="flex items-center gap-2 pt-1">
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="secondary"
               disabled={disabled || safeMinMb <= MIN_FLOOR_MB}
-              onClick={(e) => stepMin(-1, e)}
+              onClick={(e) => {
+                e.preventDefault();
+                stepMin(-1, e);
+              }}
               title="Decrease (-1 GB, Shift+click -4 GB)"
-              className="h-7 w-7 !p-0 shrink-0"
+              aria-label="Decrease minimum VRAM"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/15 bg-white/5 text-fg transition hover:bg-white/10 active:scale-95 disabled:opacity-35 disabled:pointer-events-none"
             >
               <Minus size={13} />
-            </Button>
+            </button>
 
             <div className="relative flex-1">
               <input
@@ -218,17 +220,19 @@ export default function ElasticVramPolicyControl({
               </div>
             </div>
 
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="secondary"
               disabled={disabled || safeMinMb >= safeCeilingMb}
-              onClick={(e) => stepMin(1, e)}
+              onClick={(e) => {
+                e.preventDefault();
+                stepMin(1, e);
+              }}
               title="Increase (+1 GB, Shift+click +4 GB)"
-              className="h-7 w-7 !p-0 shrink-0"
+              aria-label="Increase minimum VRAM"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/15 bg-white/5 text-fg transition hover:bg-white/10 active:scale-95 disabled:opacity-35 disabled:pointer-events-none"
             >
               <Plus size={13} />
-            </Button>
+            </button>
           </div>
         </div>
 
@@ -245,17 +249,19 @@ export default function ElasticVramPolicyControl({
           </div>
 
           <div className="flex items-center gap-2 pt-1">
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="secondary"
               disabled={disabled || safeMaxMb <= safeMinMb}
-              onClick={(e) => stepMax(-1, e)}
+              onClick={(e) => {
+                e.preventDefault();
+                stepMax(-1, e);
+              }}
               title="Decrease (-1 GB, Shift+click -4 GB)"
-              className="h-7 w-7 !p-0 shrink-0"
+              aria-label="Decrease maximum VRAM"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/15 bg-white/5 text-fg transition hover:bg-white/10 active:scale-95 disabled:opacity-35 disabled:pointer-events-none"
             >
               <Minus size={13} />
-            </Button>
+            </button>
 
             <div className="relative flex-1">
               <input
@@ -309,17 +315,19 @@ export default function ElasticVramPolicyControl({
               </div>
             </div>
 
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="secondary"
               disabled={disabled || safeMaxMb >= safeCeilingMb}
-              onClick={(e) => stepMax(1, e)}
+              onClick={(e) => {
+                e.preventDefault();
+                stepMax(1, e);
+              }}
               title="Increase (+1 GB, Shift+click +4 GB)"
-              className="h-7 w-7 !p-0 shrink-0"
+              aria-label="Increase maximum VRAM"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/15 bg-white/5 text-fg transition hover:bg-white/10 active:scale-95 disabled:opacity-35 disabled:pointer-events-none"
             >
               <Plus size={13} />
-            </Button>
+            </button>
           </div>
         </div>
       </div>

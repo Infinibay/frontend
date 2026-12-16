@@ -410,8 +410,9 @@ export function GpuSelectionStep({ id }) {
               maxMb={currentVramMaxMb}
               ceilingMb={selectedCeilingMb}
               onChange={(nextMin, nextMax) => {
-                setFieldValue('gpuVramMinMb', nextMin);
-                setFieldValue('gpuVramMaxMb', nextMax);
+                const { minMb, maxMb } = clampVramPolicy(selectedSharedGpu, nextMin, nextMax);
+                setValue(`${id}.gpuVramMinMb`, minMb);
+                setValue(`${id}.gpuVramMaxMb`, maxMb);
               }}
             />
           </Card>
