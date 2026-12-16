@@ -38,3 +38,20 @@ query globalPendingRecommendations($limit: Int) {
     createdAt
   }
 }
+
+# Fleet-wide optimization & savings summary
+query FleetRecommendationsSummary {
+  fleetRecommendationsSummary {
+    totalPending
+    criticalCount
+    highCount
+    mediumCount
+    lowCount
+    reclaimableRamGB
+    reclaimableCores
+    reclaimableDiskGB
+    unusedAppsCount
+    idleVmsCount
+    affectedVmCount
+  }
+}

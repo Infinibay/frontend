@@ -3,14 +3,20 @@ import {
   Activity,
   AlertTriangle,
   Calendar,
+  Cpu,
   ExternalLink,
+  HardDrive,
   Info,
   List,
+  Moon,
   RefreshCw,
   Search,
   Settings,
   Shield,
+  Sliders,
+  Trash2,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import {
   Alert,
@@ -30,6 +36,7 @@ import { toast } from '@/hooks/use-toast';
 import {
   extractRecommendationMetadata,
   getRecommendationInfo,
+  getRecommendationSubType,
 } from '@/utils/recommendationTypeMapper';
 import useResolveRecommendation from '@/hooks/useResolveRecommendation';
 import RecommendationResolutionBadge from './RecommendationResolutionBadge';
@@ -77,6 +84,18 @@ function renderCompactListRow(item, index, type) {
     if (item.currentVersion && item.newVersion)
       secondary.push(`${item.currentVersion} → ${item.newVersion}`);
     if (item.size) secondary.push(item.size);
+  } else if (type === 'UNUSED_APPLICATION') {
+    primary = item.name || item.appName || String(item);
+    if (item.sizeGB != null) secondary.push(`${item.sizeGB} GB`);
+    else if (item.sizeMB != null) secondary.push(`${item.sizeMB} MB`);
+    else if (item.size) secondary.push(item.size);
+    if (item.daysUnused != null) secondary.push(`Unused ${item.daysUnused}d`);
+    else if (item.lastUsed) secondary.push(`Last used ${new Date(item.lastUsed).toLocaleDateString()}`);
+  } else if (type === 'HIGH_CPU_APP' || type === 'HIGH_RAM_APP') {
+    primary = item.name || item.processName || 'Unknown process';
+    if (item.pid != null) secondary.push(`PID ${item.pid}`);
+    if (item.cpuPercent != null) badges.push(<Badge key="cpu" tone="warning">{item.cpuPercent}% CPU</Badge>);
+    if (item.memoryMB != null) badges.push(<Badge key="ram" tone="info">{Math.round(item.memoryMB)} MB</Badge>);
   } else {
     primary = item.title || item.name;
     if (item.type)
@@ -129,6 +148,11 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
 
   const info = getRecommendationInfo(recommendation.type, recommendation);
   const metadata = extractRecommendationMetadata(recommendation);
+  const subType = getRecommendationSubType(recommendation);
+  const effectiveType =
+    subType && ['UNUSED_APPLICATION', 'IDLE_VM', 'GPU_VRAM_OPTIMIZATION'].includes(subType)
+      ? subType
+      : recommendation.type;
   // The hook exposes `isRunning` = a resolution is in progress (non-terminal).
   // Alias it to `isResolving` so it is never confused with the VM-readiness flag
   // above — mixing the two previously disabled every button whenever the VM was up.
@@ -143,7 +167,7 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
     activeResolution || (resolution && isResolving),
   );
 
-  const getActionConfig = (type, canInstallUpdates) => {
+  const getActionConfig = (type, canRunAgentActions) => {
     const actions = [];
     switch (type) {
       case 'OS_UPDATE_AVAILABLE':
@@ -154,26 +178,29 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
             label: 'Reboot Now',
             variant: 'destructive',
             icon: AlertTriangle,
-          });
-        } else if (metadata?.rebootDays >= 3) {
-          actions.push({
-            action: 'schedule_reboot',
-            label: 'Schedule Reboot',
-            variant: 'default',
-            icon: Calendar,
+            disabled: !vmReady,
+            disabledReason: 'Start the desktop to reboot.',
           });
         }
+        actions.push({
+          action: 'schedule_reboot',
+          label: 'Schedule Reboot',
+          variant: metadata?.rebootDays >= 7 ? 'secondary' : 'default',
+          icon: Calendar,
+          disabled: !vmReady,
+          disabledReason: 'Start the desktop to schedule a reboot.',
+        });
         actions.push({
           action: 'install_updates',
           label: 'Install Updates',
           variant: 'default',
           icon: RefreshCw,
-          disabled: !canInstallUpdates,
+          disabled: !canRunAgentActions,
         });
         actions.push({
           action: 'list',
           label: 'View Updates',
-          variant: 'default',
+          variant: 'secondary',
           icon: List,
         });
         break;
@@ -184,7 +211,7 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
             label: `Install Security Updates (${metadata.securityUpdateCount})`,
             variant: 'destructive',
             icon: Shield,
-            disabled: !canInstallUpdates,
+            disabled: !canRunAgentActions,
           });
         }
         actions.push({
@@ -192,28 +219,28 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
           label: 'Install All Updates',
           variant: 'default',
           icon: RefreshCw,
-          disabled: !canInstallUpdates,
+          disabled: !canRunAgentActions,
         });
         actions.push({
           action: 'list',
           label: `View All (${metadata?.totalUpdateCount || 0})`,
-          variant: 'default',
+          variant: 'secondary',
           icon: List,
         });
         break;
       case 'DEFENDER_THREAT':
         actions.push({
-          action: 'view_threats',
-          label: 'View Threats',
+          action: 'run_quick_scan',
+          label: 'Run Quick Scan',
           variant: metadata?.activeThreats > 0 ? 'destructive' : 'default',
-          icon: AlertTriangle,
+          icon: Shield,
+          disabled: !canRunAgentActions,
         });
         actions.push({
-          action: 'run_full_scan',
-          label: 'Run Full Scan',
-          variant: 'default',
-          icon: Shield,
-          comingSoon: true, // requires RunDefenderFullScan in infiniservice (phase 2)
+          action: 'view_threats',
+          label: 'View Threats',
+          variant: 'secondary',
+          icon: AlertTriangle,
         });
         break;
       case 'PORT_BLOCKED': {
@@ -229,7 +256,7 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         actions.push({
           action: 'firewall',
           label: 'View Firewall Rules',
-          variant: 'default',
+          variant: 'secondary',
           icon: ExternalLink,
         });
         break;
@@ -240,38 +267,128 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
           label: 'Enable Defender',
           variant: 'default',
           icon: Shield,
+          disabled: !canRunAgentActions,
         });
         actions.push({
           label: 'View Details',
           icon: Info,
-          variant: 'default',
-          action: 'info',
-        });
-        break;
-      case 'FIREWALL_DISABLED':
-      case 'ANTIVIRUS_OUTDATED':
-        actions.push({
-          label: 'View Details',
-          icon: Info,
-          variant: 'default',
+          variant: 'secondary',
           action: 'info',
         });
         break;
       case 'HIGH_CPU_APP':
       case 'HIGH_RAM_APP':
         actions.push({
+          action: 'terminate_process',
+          label: 'Terminate Process',
+          variant: 'destructive',
+          icon: XCircle,
+          disabled: !canRunAgentActions,
+        });
+        actions.push({
           label: 'View Processes',
           icon: Activity,
-          variant: 'default',
+          variant: 'secondary',
           action: 'processes',
         });
         break;
       case 'DISK_SPACE_LOW':
+        actions.push({
+          action: 'disk_cleanup',
+          label: 'Run Disk Cleanup',
+          variant: 'default',
+          icon: HardDrive,
+          disabled: !canRunAgentActions,
+        });
+        actions.push({
+          label: 'View Details',
+          icon: Info,
+          variant: 'secondary',
+          action: 'info',
+        });
+        break;
+      case 'OVER_PROVISIONED':
+      case 'UNDER_PROVISIONED':
+        actions.push({
+          action: 'balloon_ram',
+          label: 'Balloon RAM (Live)',
+          variant: 'default',
+          icon: Zap,
+          disabled: !vmReady,
+          disabledReason: 'Start the desktop to balloon RAM live.',
+        });
+        actions.push({
+          action: 'balloon_ram_permanent',
+          label: 'Apply Permanent Resize',
+          variant: 'secondary',
+          icon: Sliders,
+        });
+        actions.push({
+          label: 'View Details',
+          icon: Info,
+          variant: 'ghost',
+          action: 'info',
+        });
+        break;
+      case 'UNUSED_APPLICATION':
+        actions.push({
+          action: 'uninstall_unused_apps',
+          label: 'Uninstall Unused Apps',
+          variant: 'default',
+          icon: Trash2,
+          disabled: !canRunAgentActions,
+        });
+        actions.push(
+          metadata?.unusedApps?.length > 0
+            ? {
+                action: 'list',
+                label: `View Unused (${metadata.unusedApps.length})`,
+                variant: 'secondary',
+                icon: List,
+              }
+            : {
+                action: 'info',
+                label: 'View Details',
+                variant: 'secondary',
+                icon: Info,
+              },
+        );
+        break;
+      case 'IDLE_VM':
+        actions.push({
+          action: 'suspend_vm',
+          label: 'Suspend VM',
+          variant: 'default',
+          icon: Moon,
+          disabled: !vmReady,
+          disabledReason: 'Desktop is not currently running.',
+        });
+        actions.push({
+          label: 'View Details',
+          icon: Info,
+          variant: 'secondary',
+          action: 'info',
+        });
+        break;
+      case 'GPU_VRAM_OPTIMIZATION':
+        actions.push({
+          action: 'adjust_gpu_vram',
+          label: 'Apply Optimal VRAM',
+          variant: 'default',
+          icon: Cpu,
+        });
+        actions.push({
+          label: 'View Details',
+          icon: Info,
+          variant: 'secondary',
+          action: 'info',
+        });
+        break;
+      case 'FIREWALL_DISABLED':
+      case 'ANTIVIRUS_OUTDATED':
       case 'TEMP_FILES_CLEANUP':
       case 'LOG_FILES_LARGE':
       case 'SLOW_DISK_PERFORMANCE':
-      case 'OVER_PROVISIONED':
-      case 'UNDER_PROVISIONED':
       case 'SCHEDULED_RESTART':
       case 'BACKUP_RECOMMENDED':
       case 'MAINTENANCE_WINDOW':
@@ -353,6 +470,11 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         return null;
       case 'PORT_BLOCKED':
         return metadata?.blockedPorts || null;
+      case 'UNUSED_APPLICATION':
+        return metadata?.unusedApps || null;
+      case 'HIGH_CPU_APP':
+      case 'HIGH_RAM_APP':
+        return metadata?.processes?.length > 0 ? metadata.processes : null;
       default:
         return null;
     }
@@ -362,7 +484,8 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
     switch (actionType) {
       case 'reboot':
         setConfirmAction({
-          type: 'reboot',
+          actionKey: 'reboot',
+          params: { confirmed: true },
           title: 'Reboot desktop',
           description: `This desktop urgently requires a reboot (${metadata?.rebootDays} days pending). The reboot will apply ${metadata?.totalUpdates || 0} pending updates and may take 5–10 minutes. Do you want to continue?`,
           confirmLabel: 'Reboot Now',
@@ -370,22 +493,29 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         });
         setShowConfirmDialog(true);
         break;
-      case 'schedule_reboot':
-        setDialogContent({
+      case 'schedule_reboot': {
+        // Default maintenance window: next occurrence of 02:00 local time.
+        const nextWindow = new Date();
+        nextWindow.setHours(2, 0, 0, 0);
+        if (nextWindow <= new Date()) {
+          nextWindow.setDate(nextWindow.getDate() + 1);
+        }
+        const scheduledAt = nextWindow.toISOString();
+        setConfirmAction({
+          actionKey: 'schedule_reboot',
+          params: { scheduledAt, confirmed: true },
           title: 'Schedule Reboot',
-          description: `System waiting for reboot for ${metadata?.rebootDays} days. Schedule a reboot to apply ${metadata?.totalUpdates || 0} updates.`,
-          guidanceSteps: [
-            'Select a convenient date and time',
-            'The reboot will apply all pending updates',
-            'The desktop will be offline for approximately 5–10 minutes',
-            'A notification will be sent before the scheduled reboot',
-          ],
+          description: `Schedule a reboot for ${nextWindow.toLocaleString()} to apply ${metadata?.totalUpdates || 0} pending update(s). The desktop will be offline for approximately 5–10 minutes.`,
+          confirmLabel: 'Schedule Reboot',
+          variant: 'default',
         });
-        setShowInfoDialog(true);
+        setShowConfirmDialog(true);
         break;
+      }
       case 'install_updates':
         setConfirmAction({
-          type: 'install_updates',
+          actionKey: 'install_updates',
+          params: { confirmed: true },
           title: 'Install System Updates',
           description: `${metadata?.totalUpdates || 0} updates will be installed (${metadata?.criticalCount || 0} critical, ${metadata?.securityCount || 0} security). This may require a reboot.`,
           confirmLabel: 'Install',
@@ -395,7 +525,8 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         break;
       case 'install_security_updates':
         setConfirmAction({
-          type: 'install_security_updates',
+          actionKey: 'install_security_updates',
+          params: { confirmed: true, securityOnly: true },
           title: 'Install Security Updates',
           description: `${metadata?.securityUpdateCount} critical security updates will be installed. This will protect the desktop against known vulnerabilities.`,
           confirmLabel: 'Install Now',
@@ -417,20 +548,137 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         setShowListDialog(true);
         break;
       }
-      case 'run_full_scan':
+      case 'run_quick_scan':
         setConfirmAction({
-          type: 'run_full_scan',
-          title: 'Run Full Scan',
+          actionKey: 'run_quick_scan',
+          params: { confirmed: true },
+          title: 'Run Windows Defender Quick Scan',
           description:
-            'Windows Defender will run a full system scan. This may take 30–60 minutes and temporarily affect performance.',
-          confirmLabel: 'Run Scan',
-          variant: 'default',
+            'Windows Defender will run a quick scan to check for active threats and quarantine any detected malware.',
+          confirmLabel: 'Run Quick Scan',
+          variant: metadata?.activeThreats > 0 ? 'destructive' : 'default',
         });
         setShowConfirmDialog(true);
         break;
       case 'enable_defender':
         resolve('enable_defender').catch(() => {});
         break;
+      case 'disk_cleanup':
+        setConfirmAction({
+          actionKey: 'disk_cleanup',
+          params: { confirmed: true },
+          title: 'Run Disk Cleanup',
+          description: metadata?.reclaimableDiskGB
+            ? `Clean up temporary files, caches, and recycle bin items to reclaim approximately ${metadata.reclaimableDiskGB} GB of disk space.`
+            : 'Clean up temporary files, system caches, and recycle bin items to free disk space.',
+          confirmLabel: 'Run Disk Cleanup',
+          variant: 'default',
+        });
+        setShowConfirmDialog(true);
+        break;
+      case 'balloon_ram':
+      case 'balloon_ram_permanent': {
+        const applyPermanent = actionType === 'balloon_ram_permanent';
+        const recommendedGB = metadata?.recommendedGB ?? metadata?.recommendedRAM ?? null;
+        const currentGB = metadata?.currentGB ?? metadata?.allocatedGB ?? metadata?.currentRAM ?? null;
+        const params = {
+          ...(recommendedGB != null ? { targetGB: Number(recommendedGB) } : {}),
+          ...(applyPermanent ? { applyPermanent: true } : {}),
+          confirmed: true,
+        };
+        const rangeText =
+          currentGB != null && recommendedGB != null
+            ? `from ${currentGB} GB to ${recommendedGB} GB`
+            : recommendedGB != null
+              ? `to ${recommendedGB} GB`
+              : 'to the recommended allocation';
+        setConfirmAction({
+          actionKey: 'balloon_ram',
+          params,
+          title: applyPermanent ? 'Apply Permanent RAM Resize' : 'Balloon RAM (Live)',
+          description: applyPermanent
+            ? `Adjust RAM ${rangeText} and persist the new allocation in the VM configuration.`
+            : `Live-adjust RAM ${rangeText} via virtio-balloon without rebooting the desktop.`,
+          confirmLabel: applyPermanent ? 'Apply Permanent Resize' : 'Balloon RAM',
+          variant: 'default',
+        });
+        setShowConfirmDialog(true);
+        break;
+      }
+      case 'terminate_process': {
+        const topProcess = metadata?.topProcess;
+        const procDesc = topProcess?.name
+          ? `${topProcess.name}${topProcess.pid != null ? ` (PID ${topProcess.pid})` : ''}`
+          : 'the top resource-consuming process';
+        const params = {
+          ...(topProcess?.pid != null ? { pid: Number(topProcess.pid) } : {}),
+          ...(topProcess?.name ? { name: topProcess.name } : {}),
+          confirmed: true,
+        };
+        setConfirmAction({
+          actionKey: 'terminate_process',
+          params,
+          title: 'Terminate Process',
+          description: `Force-stop ${procDesc} inside the desktop. Any unsaved work in that application will be lost.`,
+          confirmLabel: 'Terminate Process',
+          variant: 'destructive',
+        });
+        setShowConfirmDialog(true);
+        break;
+      }
+      case 'uninstall_unused_apps': {
+        const count = metadata?.unusedAppsCount || metadata?.unusedApps?.length || 0;
+        const disk = metadata?.reclaimableDiskGB;
+        setConfirmAction({
+          actionKey: 'uninstall_unused_apps',
+          params: { confirmed: true },
+          title: 'Uninstall Unused Applications',
+          description:
+            count > 0
+              ? `Uninstall ${count} unused application${count === 1 ? '' : 's'}${disk ? ` to reclaim approximately ${disk} GB` : ''}.`
+              : 'Uninstall applications flagged as unused to reclaim disk space.',
+          confirmLabel: 'Uninstall Unused Apps',
+          variant: 'default',
+        });
+        setShowConfirmDialog(true);
+        break;
+      }
+      case 'suspend_vm':
+        setConfirmAction({
+          actionKey: 'suspend_vm',
+          params: { confirmed: true },
+          title: 'Suspend Idle Desktop',
+          description: metadata?.reclaimableRamGB
+            ? `Suspend this idle desktop to immediately reclaim ${metadata.reclaimableRamGB} GB of host RAM while preserving the active session.`
+            : 'Suspend this idle desktop to reclaim host RAM and CPU while preserving the active session.',
+          confirmLabel: 'Suspend VM',
+          variant: 'default',
+        });
+        setShowConfirmDialog(true);
+        break;
+      case 'adjust_gpu_vram': {
+        const currentVram = metadata?.currentVramGB;
+        const recVram = metadata?.recommendedVramGB;
+        const params = {
+          ...(metadata?.recommendedVramMB != null
+            ? { targetVramMB: Number(metadata.recommendedVramMB) }
+            : {}),
+          confirmed: true,
+        };
+        setConfirmAction({
+          actionKey: 'adjust_gpu_vram',
+          params,
+          title: 'Apply Optimal GPU VRAM',
+          description:
+            currentVram != null && recVram != null
+              ? `Adjust elastic GPU VRAM reservation from ${currentVram} GB to ${recVram} GB to return unused VRAM to the shared GPU pool.`
+              : 'Apply the recommended elastic GPU VRAM allocation for this desktop.',
+          confirmLabel: 'Apply Optimal VRAM',
+          variant: 'default',
+        });
+        setShowConfirmDialog(true);
+        break;
+      }
       case 'firewall':
         setDialogContent({
           title: 'Firewall Configuration',
@@ -465,7 +713,7 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         break;
       }
       case 'list': {
-        const listItems = getRecommendationItems(recommendation.type);
+        const listItems = getRecommendationItems(effectiveType);
         setDialogContent({
           title: `Item List: ${info.label}`,
           description:
@@ -473,13 +721,25 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
               ? `${listItems.length} items found`
               : 'No structured data available',
           items: listItems || [],
-          type: recommendation.type,
+          type: effectiveType,
         });
         setListFilter('');
         setShowListDialog(true);
         break;
       }
-      case 'processes':
+      case 'processes': {
+        const procItems = getRecommendationItems(effectiveType);
+        if (procItems && procItems.length > 0) {
+          setDialogContent({
+            title: 'Top Processes',
+            description: `${procItems.length} resource-intensive process${procItems.length === 1 ? '' : 'es'} detected`,
+            items: procItems,
+            type: effectiveType,
+          });
+          setListFilter('');
+          setShowListDialog(true);
+          break;
+        }
         // Live per-process data isn't streamed to the console yet, so guide the
         // operator to inspect it inside the VM instead of showing fabricated rows.
         setDialogContent({
@@ -495,6 +755,7 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
         });
         setShowInfoDialog(true);
         break;
+      }
       default:
         toast({
           title: 'Not automated yet',
@@ -508,26 +769,18 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
   const handleConfirm = async () => {
     if (!confirmAction) return;
     setShowConfirmDialog(false);
-    const action = confirmAction.type;
+    const { actionKey, params } = confirmAction;
     setConfirmAction(null);
 
-    const resolvableActions = new Set([
-      'reboot',
-      'install_updates',
-      'install_security_updates',
-    ]);
-
-    if (resolvableActions.has(action)) {
+    if (actionKey) {
       try {
-        await resolve(action, { confirmed: true });
+        await resolve(actionKey, params || { confirmed: true });
       } catch {
         // toast already shown by the hook
       }
       return;
     }
 
-    // Non-auto-resolvable confirmations have no backend automation — be honest
-    // rather than claiming a fake success.
     toast({
       title: 'Not automated yet',
       description:
@@ -555,7 +808,7 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
     });
   }, [dialogContent.items, listFilter]);
 
-  const actionConfig = getActionConfig(recommendation.type, vmReady && agentOnline);
+  const actionConfig = getActionConfig(effectiveType, vmReady && agentOnline);
 
   return (
     <>
@@ -565,10 +818,12 @@ const RecommendationActions = ({ recommendation, vmStatus, vmSetupComplete, agen
             const IconComp = action.icon;
             const busy = isStarting || isResolving || hasActiveResolution;
             const isDisabled = action.comingSoon || action.disabled || busy;
-            // Distinguish WHY a plainly-disabled install action is unavailable.
-            const disabledReason = !vmReady
-              ? 'Start the desktop to run this action.'
-              : 'Agent offline — waiting for connection.';
+            // Distinguish WHY a plainly-disabled action is unavailable.
+            const disabledReason =
+              action.disabledReason ||
+              (!vmReady
+                ? 'Start the desktop to run this action.'
+                : 'Agent offline — waiting for connection.');
             const btn = (
               <Button
                 key={index}

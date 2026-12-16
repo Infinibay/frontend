@@ -31,6 +31,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { StatusChip } from '@/components/common/StatusChip';
 import { OnboardingBanner } from '@/components/overview/OnboardingBanner';
 import { GpuPoolCard } from '@/components/infrastructure/GpuPoolCard';
+import { FleetRecommendationsCard } from '@/components/recommendations/FleetRecommendationsCard';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { formatMemoryPairGB, formatStoragePairGB } from '@/utils/formatMetrics';
 
@@ -410,6 +411,8 @@ export default function OverviewPage() {
             </section>
 
             <GpuPoolCard compact />
+
+            <FleetRecommendationsCard compact />
           </div>
         </ResponsiveStack>
       </ResponsiveStack>

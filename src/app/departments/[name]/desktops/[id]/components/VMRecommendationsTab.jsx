@@ -104,23 +104,24 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
     if (searchTerm.trim()) {
       const needle = searchTerm.toLowerCase();
       list = list.filter((rec) => {
-        const info = getRecommendationInfo(rec.type);
+        const info = getRecommendationInfo(rec.type, rec);
         return (
           (info.label || '').toLowerCase().includes(needle) ||
           (info.description || '').toLowerCase().includes(needle) ||
           (rec.text || '').toLowerCase().includes(needle) ||
-          (info.userFriendlyExplanation || '').toLowerCase().includes(needle)
+          (info.userFriendlyExplanation || '').toLowerCase().includes(needle) ||
+          (info.savingsSummary || '').toLowerCase().includes(needle)
         );
       });
     }
     if (filterPriority !== 'all') {
       list = list.filter(
-        (rec) => getRecommendationInfo(rec.type).priority === filterPriority,
+        (rec) => getRecommendationInfo(rec.type, rec).priority === filterPriority,
       );
     }
     if (filterCategory !== 'all') {
       list = list.filter(
-        (rec) => getRecommendationInfo(rec.type).category === filterCategory,
+        (rec) => getRecommendationInfo(rec.type, rec).category === filterCategory,
       );
     }
     return list;
@@ -134,7 +135,7 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
       [PRIORITY_LEVELS.LOW]: 0,
     };
     recommendations.forEach((rec) => {
-      const p = getRecommendationInfo(rec.type).priority;
+      const p = getRecommendationInfo(rec.type, rec).priority;
       if (counts[p] !== undefined) counts[p] += 1;
     });
     return counts;
@@ -470,6 +471,11 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
                         ? ` · ${metadata.activeThreats} active`
                         : ''}
                     </Badge>
+                  </div>
+                ) : null}
+                {info.savingsSummary ? (
+                  <div style={{ marginTop: 8 }}>
+                    <Badge tone="info">{info.savingsSummary}</Badge>
                   </div>
                 ) : null}
               </Card>

@@ -3,7 +3,19 @@
  * Converts backend RecommendationType enum values to user-friendly display information
  */
 
-import { Shield, Zap, AlertTriangle, HardDrive, Download, Settings, Info, Clock } from 'lucide-react';
+import {
+  Shield,
+  Zap,
+  AlertTriangle,
+  HardDrive,
+  Download,
+  Settings,
+  Info,
+  Clock,
+  Trash2,
+  Moon,
+  Cpu,
+} from 'lucide-react';
 
 // Priority levels
 export const PRIORITY_LEVELS = {
@@ -204,8 +216,21 @@ export const RECOMMENDATION_MAPPINGS = {
     color: 'text-info',
     bgColor: 'bg-info/10',
     borderColor: 'border-info/30',
-    actions: ['Review resource usage', 'Consider reducing CPU/RAM', 'Optimize configuration'],
-    userFriendlyExplanation: 'Your virtual machine has more power than it needs. You can optimize it to save resources.',
+    actions: ['Balloon RAM live', 'Apply permanent resize', 'Review resource usage'],
+    userFriendlyExplanation: (recommendation) => {
+      const metadata = extractRecommendationMetadata(recommendation);
+      const parts = [];
+      if (metadata?.allocatedGB != null && metadata?.recommendedGB != null && metadata.allocatedGB > metadata.recommendedGB) {
+        parts.push(`RAM can be reduced from ${metadata.allocatedGB} GB to ${metadata.recommendedGB} GB`);
+      }
+      if (metadata?.allocatedCores != null && metadata?.recommendedCores != null && metadata.allocatedCores > metadata.recommendedCores) {
+        parts.push(`CPU can be reduced from ${metadata.allocatedCores} to ${metadata.recommendedCores} vCPUs`);
+      }
+      if (parts.length > 0) {
+        return `Your virtual machine has more resources than it needs: ${parts.join(' and ')}.`;
+      }
+      return 'Your virtual machine has more power than it needs. You can optimize it to save resources.';
+    },
     technicalDetails: 'Assigned resources consistently exceed actual usage over extended periods.'
   },
 
@@ -219,9 +244,96 @@ export const RECOMMENDATION_MAPPINGS = {
     color: 'text-warning',
     bgColor: 'bg-warning/10',
     borderColor: 'border-warning/30',
-    actions: ['Increase CPU/RAM', 'Review workload', 'Optimize applications'],
-    userFriendlyExplanation: 'Your virtual machine needs more power to work well. Consider adding more resources.',
+    actions: ['Balloon RAM live', 'Apply permanent resize', 'Review workload'],
+    userFriendlyExplanation: (recommendation) => {
+      const metadata = extractRecommendationMetadata(recommendation);
+      const parts = [];
+      if (metadata?.allocatedGB != null && metadata?.recommendedGB != null && metadata.recommendedGB > metadata.allocatedGB) {
+        parts.push(`RAM should be increased from ${metadata.allocatedGB} GB to ${metadata.recommendedGB} GB`);
+      }
+      if (metadata?.allocatedCores != null && metadata?.recommendedCores != null && metadata.recommendedCores > metadata.allocatedCores) {
+        parts.push(`CPU should be increased from ${metadata.allocatedCores} to ${metadata.recommendedCores} vCPUs`);
+      }
+      if (parts.length > 0) {
+        return `Your virtual machine needs more resources for smooth performance: ${parts.join(' and ')}.`;
+      }
+      return 'Your virtual machine needs more power to work well. Consider adding more resources.';
+    },
     technicalDetails: 'Resources are consistently over-utilized, causing performance degradation.'
+  },
+
+  // Smart optimization subTypes (carried via data.subType / metadata.subType under OTHER or OVER_PROVISIONED)
+  UNUSED_APPLICATION: {
+    label: 'Unused Applications',
+    description: 'Installed applications have not been used recently and are occupying disk space.',
+    detailedDescription: 'Removing unused applications reclaims disk space and reduces the attack surface for unpatched software.',
+    priority: PRIORITY_LEVELS.LOW,
+    category: CATEGORIES.STORAGE,
+    icon: Trash2,
+    color: 'text-info',
+    bgColor: 'bg-info/10',
+    borderColor: 'border-info/30',
+    actions: ['Uninstall unused applications', 'Review installed software'],
+    userFriendlyExplanation: (recommendation) => {
+      const metadata = extractRecommendationMetadata(recommendation);
+      const count = metadata?.unusedAppsCount || 0;
+      const disk = metadata?.reclaimableDiskGB;
+      if (count > 0 && disk != null && disk > 0) {
+        return `${count} unused application${count === 1 ? '' : 's'} can be removed to reclaim ${disk} GB of disk space.`;
+      }
+      if (count > 0) {
+        return `${count} installed application${count === 1 ? '' : 's'} have not been used recently and can be safely uninstalled.`;
+      }
+      return 'Some installed applications have not been used recently and can be removed to free up space.';
+    },
+    technicalDetails: 'Applications with no recorded launch activity within the retention window.'
+  },
+
+  IDLE_VM: {
+    label: 'Idle Virtual Machine',
+    description: 'This desktop has been idle with minimal activity and is holding host RAM/CPU.',
+    detailedDescription: 'Suspending idle desktops immediately frees host RAM and compute capacity for active users while preserving session state.',
+    priority: PRIORITY_LEVELS.MEDIUM,
+    category: CATEGORIES.MAINTENANCE,
+    icon: Moon,
+    color: 'text-info',
+    bgColor: 'bg-info/10',
+    borderColor: 'border-info/30',
+    actions: ['Suspend VM', 'Review idle power policy'],
+    userFriendlyExplanation: (recommendation) => {
+      const metadata = extractRecommendationMetadata(recommendation);
+      const hours = metadata?.idleHours;
+      const ram = metadata?.reclaimableRamGB;
+      if (hours != null && ram != null && ram > 0) {
+        return `This desktop has been idle for ${hours}h. Suspending it will reclaim ${ram} GB of host RAM.`;
+      }
+      if (hours != null) {
+        return `This desktop has been idle for ${hours}h. Suspending it will free host resources.`;
+      }
+      return 'This desktop has been idle for an extended period. Suspend it to reclaim host resources.';
+    },
+    technicalDetails: 'Low CPU, network, and user session activity observed over the idle threshold.'
+  },
+
+  GPU_VRAM_OPTIMIZATION: {
+    label: 'GPU VRAM Optimization',
+    description: 'Allocated GPU VRAM exceeds peak workload usage and can be right-sized.',
+    detailedDescription: 'Adjusting elastic GPU VRAM allocation returns unused VRAM to the shared InfiniGPU pool for other desktops.',
+    priority: PRIORITY_LEVELS.MEDIUM,
+    category: CATEGORIES.PERFORMANCE,
+    icon: Cpu,
+    color: 'text-info',
+    bgColor: 'bg-info/10',
+    borderColor: 'border-info/30',
+    actions: ['Apply optimal VRAM', 'Review GPU pool usage'],
+    userFriendlyExplanation: (recommendation) => {
+      const metadata = extractRecommendationMetadata(recommendation);
+      if (metadata?.currentVramGB != null && metadata?.recommendedVramGB != null) {
+        return `GPU VRAM can be adjusted from ${metadata.currentVramGB} GB to ${metadata.recommendedVramGB} GB to free shared GPU pool capacity.`;
+      }
+      return 'GPU VRAM allocation can be optimized to improve shared GPU pool efficiency.';
+    },
+    technicalDetails: 'Observed peak GPU VRAM usage is consistently below the configured reservation.'
   },
 
   // Network recommendations
@@ -268,14 +380,36 @@ export const RECOMMENDATION_MAPPINGS = {
 RECOMMENDATION_MAPPINGS.SYSTEM_UPDATE_AVAILABLE = RECOMMENDATION_MAPPINGS.OS_UPDATE_AVAILABLE;
 
 /**
+ * Extract smart recommendation subType from recommendation.data or recommendation.metadata.
+ * @param {Object|null} recommendation
+ * @returns {string|null}
+ */
+export const getRecommendationSubType = (recommendation) => {
+  if (!recommendation) return null;
+  if (recommendation.metadata?.subType) return recommendation.metadata.subType;
+  if (!recommendation.data) return null;
+  let data = recommendation.data;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  return data?.subType || data?.subtype || null;
+};
+
+/**
  * Get recommendation display information
  * @param {string} type - Recommendation type
  * @param {Object} recommendation - Optional full recommendation object with data
  * @returns {Object} Display information object
  */
 export const getRecommendationInfo = (type, recommendation = null) => {
-  const mapping = RECOMMENDATION_MAPPINGS[type] || {
-    label: type,
+  const subType = getRecommendationSubType(recommendation);
+  const effectiveType = (subType && RECOMMENDATION_MAPPINGS[subType]) ? subType : type;
+  const mapping = RECOMMENDATION_MAPPINGS[effectiveType] || RECOMMENDATION_MAPPINGS[type] || {
+    label: effectiveType || type,
     description: 'System recommendation',
     priority: PRIORITY_LEVELS.LOW,
     category: CATEGORIES.GENERAL,
@@ -292,7 +426,7 @@ export const getRecommendationInfo = (type, recommendation = null) => {
   // so calling them with null yields the sensible no-metadata fallback. Leaving
   // them unresolved would leak raw functions to consumers that expect plain
   // strings (e.g. `.toLowerCase()` on userFriendlyExplanation, priority compares).
-  const resolved = { ...mapping };
+  const resolved = { ...mapping, subType, effectiveType };
 
   // Resolve dynamic priority
   if (typeof resolved.priority === 'function') {
@@ -318,9 +452,10 @@ export const getRecommendationInfo = (type, recommendation = null) => {
   if (recommendation) {
     const metadata = extractRecommendationMetadata(recommendation);
     if (metadata) {
-      resolved.urgencyBadge = getUrgencyBadge(type, metadata);
-      resolved.dataPreview = getDataPreview(type, metadata);
-      resolved.affectedCount = getAffectedCount(type, metadata);
+      resolved.urgencyBadge = getUrgencyBadge(effectiveType, metadata);
+      resolved.savingsSummary = getSavingsSummary(effectiveType, metadata);
+      resolved.dataPreview = getDataPreview(effectiveType, metadata) || resolved.savingsSummary;
+      resolved.affectedCount = getAffectedCount(effectiveType, metadata);
     }
   }
 
@@ -487,6 +622,10 @@ export const extractRecommendationMetadata = (recommendation) => {
   }
 
   const metadata = {};
+  const subType = data.subType || data.subtype || recommendation.metadata?.subType || null;
+  if (subType) {
+    metadata.subType = subType;
+  }
 
   // OS_UPDATE_AVAILABLE or SYSTEM_UPDATE_AVAILABLE metadata
   if (recommendation.type === 'OS_UPDATE_AVAILABLE' || recommendation.type === 'SYSTEM_UPDATE_AVAILABLE') {
@@ -555,12 +694,125 @@ export const extractRecommendationMetadata = (recommendation) => {
   }
 
   // UNDER_PROVISIONED/OVER_PROVISIONED metadata
+  // Supports allocatedCores/currentCores/recommendedCores, allocatedGB/currentGB/recommendedGB,
+  // and legacy currentCPU/recommendedCPU/currentRAM/recommendedRAM fields.
   if (recommendation.type === 'UNDER_PROVISIONED' || recommendation.type === 'OVER_PROVISIONED') {
-    metadata.currentCPU = data.currentCPU || null;
-    metadata.recommendedCPU = data.recommendedCPU || null;
-    metadata.currentRAM = data.currentRAM || null;
-    metadata.recommendedRAM = data.recommendedRAM || null;
+    const allocatedCores = data.allocatedCores ?? data.currentCores ?? data.currentCPU ?? null;
+    const currentCores = data.currentCores ?? data.allocatedCores ?? data.currentCPU ?? null;
+    const recommendedCores = data.recommendedCores ?? data.recommendedCPU ?? null;
+
+    const allocatedGB = data.allocatedGB ?? data.currentGB ?? data.currentRAM ?? null;
+    const currentGB = data.currentGB ?? data.allocatedGB ?? data.currentRAM ?? null;
+    const recommendedGB = data.recommendedGB ?? data.recommendedRAM ?? null;
+
+    metadata.allocatedCores = allocatedCores;
+    metadata.currentCores = currentCores;
+    metadata.recommendedCores = recommendedCores;
+    metadata.currentCPU = currentCores;
+    metadata.recommendedCPU = recommendedCores;
+
+    metadata.allocatedGB = allocatedGB;
+    metadata.currentGB = currentGB;
+    metadata.recommendedGB = recommendedGB;
+    metadata.currentRAM = currentGB;
+    metadata.recommendedRAM = recommendedGB;
+
+    metadata.reclaimableRamGB =
+      data.reclaimableRamGB ??
+      (allocatedGB != null && recommendedGB != null && Number(allocatedGB) > Number(recommendedGB)
+        ? +(Number(allocatedGB) - Number(recommendedGB)).toFixed(1)
+        : null);
+    metadata.reclaimableCores =
+      data.reclaimableCores ??
+      (allocatedCores != null && recommendedCores != null && Number(allocatedCores) > Number(recommendedCores)
+        ? Number(allocatedCores) - Number(recommendedCores)
+        : null);
     metadata.usagePattern = data.usagePattern || null;
+    metadata.avgCpuPercent = data.avgCpuPercent ?? data.avgCPU ?? null;
+    metadata.avgRamPercent = data.avgRamPercent ?? data.avgRAM ?? null;
+  }
+
+  // DISK_SPACE_LOW metadata
+  if (recommendation.type === 'DISK_SPACE_LOW') {
+    metadata.freeSpaceGB = data.freeSpaceGB ?? data.freeGB ?? null;
+    metadata.totalSpaceGB = data.totalSpaceGB ?? data.totalGB ?? null;
+    metadata.usedPercent = data.usedPercent ?? data.diskUsedPercent ?? null;
+    metadata.reclaimableDiskGB = data.reclaimableDiskGB ?? data.reclaimableGB ?? data.tempSizeGB ?? null;
+  }
+
+  // HIGH_CPU_APP / HIGH_RAM_APP metadata
+  if (recommendation.type === 'HIGH_CPU_APP' || recommendation.type === 'HIGH_RAM_APP') {
+    const rawProcs = Array.isArray(data.processes)
+      ? data.processes
+      : Array.isArray(data.topProcesses)
+        ? data.topProcesses
+        : [];
+    metadata.processes = rawProcs.map((p) => ({
+      pid: p.pid ?? p.processId ?? null,
+      name: p.name || p.processName || 'Unknown',
+      cpuPercent: p.cpuPercent ?? p.cpu ?? null,
+      memoryMB: p.memoryMB ?? p.ramMB ?? null,
+    }));
+    metadata.topProcess =
+      data.topProcess ||
+      metadata.processes[0] ||
+      (data.processName || data.name || data.pid != null
+        ? {
+            pid: data.pid ?? data.processId ?? null,
+            name: data.processName || data.name || 'Unknown',
+            cpuPercent: data.cpuPercent ?? data.cpu ?? null,
+            memoryMB: data.memoryMB ?? data.ramMB ?? null,
+          }
+        : null);
+  }
+
+  // UNUSED_APPLICATION subType metadata
+  if (subType === 'UNUSED_APPLICATION' || recommendation.type === 'UNUSED_APPLICATION') {
+    const rawApps = Array.isArray(data.unusedApps)
+      ? data.unusedApps
+      : Array.isArray(data.apps)
+        ? data.apps
+        : Array.isArray(data.applications)
+          ? data.applications
+          : [];
+    metadata.unusedApps = rawApps;
+    metadata.unusedAppsCount = data.unusedAppsCount ?? data.count ?? rawApps.length;
+    metadata.reclaimableDiskGB =
+      data.reclaimableDiskGB ??
+      data.totalSizeGB ??
+      (data.totalSizeMB != null ? +(Number(data.totalSizeMB) / 1024).toFixed(1) : null);
+    metadata.unusedDaysThreshold = data.unusedDaysThreshold ?? data.daysUnused ?? null;
+  }
+
+  // IDLE_VM subType metadata
+  if (subType === 'IDLE_VM' || recommendation.type === 'IDLE_VM') {
+    metadata.idleHours =
+      data.idleHours ??
+      (data.idleMinutes != null ? +(Number(data.idleMinutes) / 60).toFixed(1) : null);
+    metadata.reclaimableRamGB =
+      data.reclaimableRamGB ?? data.allocatedGB ?? data.currentGB ?? data.currentRAM ?? null;
+    metadata.reclaimableCores =
+      data.reclaimableCores ?? data.allocatedCores ?? data.currentCores ?? null;
+    metadata.lastActiveAt = data.lastActiveAt ?? data.lastActivityAt ?? null;
+  }
+
+  // GPU_VRAM_OPTIMIZATION subType metadata
+  if (subType === 'GPU_VRAM_OPTIMIZATION' || recommendation.type === 'GPU_VRAM_OPTIMIZATION') {
+    const currentVramMB = data.currentVramMB ?? data.allocatedVramMB ?? data.currentVramMb ?? null;
+    const recommendedVramMB = data.recommendedVramMB ?? data.targetVramMB ?? data.recommendedVramMb ?? null;
+    metadata.currentVramMB = currentVramMB;
+    metadata.recommendedVramMB = recommendedVramMB;
+    metadata.currentVramGB =
+      data.currentVramGB ?? (currentVramMB != null ? +(Number(currentVramMB) / 1024).toFixed(1) : null);
+    metadata.recommendedVramGB =
+      data.recommendedVramGB ?? (recommendedVramMB != null ? +(Number(recommendedVramMB) / 1024).toFixed(1) : null);
+    metadata.peakVramMB = data.peakVramMB ?? data.peakVramMb ?? null;
+    metadata.reclaimableVramMB =
+      data.reclaimableVramMB ??
+      (currentVramMB != null && recommendedVramMB != null && Number(currentVramMB) > Number(recommendedVramMB)
+        ? Number(currentVramMB) - Number(recommendedVramMB)
+        : null);
+    metadata.gpuModel = data.gpuModel ?? data.model ?? null;
   }
 
   return metadata;
@@ -592,6 +844,78 @@ const getUrgencyBadge = (type, metadata) => {
 };
 
 /**
+ * Get concise resource/cost savings summary for optimization recommendations
+ * @param {string} type - Effective recommendation type or subType
+ * @param {Object} metadata - Extracted metadata
+ * @returns {string|null} Savings summary or null
+ */
+const getSavingsSummary = (type, metadata) => {
+  if (!metadata) return null;
+
+  if (type === 'OVER_PROVISIONED') {
+    const parts = [];
+    if (metadata.reclaimableRamGB > 0) parts.push(`${metadata.reclaimableRamGB} GB RAM`);
+    if (metadata.reclaimableCores > 0) parts.push(`${metadata.reclaimableCores} vCPU`);
+    if (parts.length > 0) return `Reclaim ${parts.join(' · ')}`;
+  }
+
+  if (type === 'UNDER_PROVISIONED') {
+    if (metadata.allocatedGB != null && metadata.recommendedGB != null && metadata.recommendedGB > metadata.allocatedGB) {
+      return `Scale RAM ${metadata.allocatedGB} GB → ${metadata.recommendedGB} GB`;
+    }
+    if (metadata.allocatedCores != null && metadata.recommendedCores != null && metadata.recommendedCores > metadata.allocatedCores) {
+      return `Scale CPU ${metadata.allocatedCores} → ${metadata.recommendedCores} vCPU`;
+    }
+  }
+
+  if (type === 'UNUSED_APPLICATION') {
+    const count = metadata.unusedAppsCount || 0;
+    const disk = metadata.reclaimableDiskGB;
+    if (count > 0 && disk != null && disk > 0) {
+      return `${count} unused app${count === 1 ? '' : 's'} · ${disk} GB`;
+    }
+    if (count > 0) {
+      return `${count} unused app${count === 1 ? '' : 's'}`;
+    }
+    if (disk != null && disk > 0) {
+      return `Reclaim ${disk} GB`;
+    }
+  }
+
+  if (type === 'IDLE_VM') {
+    const parts = [];
+    if (metadata.idleHours != null) parts.push(`Idle ${metadata.idleHours}h`);
+    if (metadata.reclaimableRamGB != null && metadata.reclaimableRamGB > 0) {
+      parts.push(`Suspend to save ${metadata.reclaimableRamGB} GB RAM`);
+    } else {
+      parts.push('Suspend to save resources');
+    }
+    return parts.join(' · ');
+  }
+
+  if (type === 'GPU_VRAM_OPTIMIZATION') {
+    if (metadata.reclaimableVramMB != null && metadata.reclaimableVramMB > 0) {
+      const gb = +(metadata.reclaimableVramMB / 1024).toFixed(1);
+      return `Reclaim ${gb >= 1 ? `${gb} GB` : `${metadata.reclaimableVramMB} MB`} VRAM`;
+    }
+    if (metadata.recommendedVramGB != null) {
+      return `Optimize VRAM to ${metadata.recommendedVramGB} GB`;
+    }
+  }
+
+  if (type === 'DISK_SPACE_LOW') {
+    if (metadata.reclaimableDiskGB != null && metadata.reclaimableDiskGB > 0) {
+      return `Clean up ~${metadata.reclaimableDiskGB} GB`;
+    }
+    if (metadata.freeSpaceGB != null) {
+      return `${metadata.freeSpaceGB} GB free`;
+    }
+  }
+
+  return null;
+};
+
+/**
  * Get data preview text for a recommendation
  * @param {string} type - Recommendation type
  * @param {Object} metadata - Extracted metadata
@@ -610,7 +934,7 @@ const getDataPreview = (type, metadata) => {
   if (type === 'PORT_BLOCKED' && metadata.blockedPorts?.length > 0) {
     return `Port ${metadata.blockedPorts[0].port} blocked`;
   }
-  return null;
+  return getSavingsSummary(type, metadata);
 };
 
 /**
@@ -631,6 +955,9 @@ const getAffectedCount = (type, metadata) => {
   }
   if (type === 'PORT_BLOCKED') {
     return metadata.blockedPorts?.length || null;
+  }
+  if (type === 'UNUSED_APPLICATION') {
+    return metadata.unusedAppsCount || null;
   }
   return null;
 };
