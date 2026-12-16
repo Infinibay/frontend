@@ -19,6 +19,7 @@ import { fetchGraphics } from '@/state/slices/system';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { createDebugger } from '@/utils/debug';
 import { Cpu, Gauge, Lock, MonitorOff, Zap } from 'lucide-react';
+import ElasticVramPolicyControl from '@/components/gpu/ElasticVramPolicyControl';
 
 const debug = createDebugger('frontend:components:gpu-selection-step');
 
@@ -404,77 +405,15 @@ export function GpuSelectionStep({ id }) {
             title="Elastic VRAM Policy"
             description={`Configure guaranteed floor and dynamic burst ceiling for ${selectedSharedGpu.model} (up to ${formatVramMb(selectedCeilingMb)} usable).`}
           >
-            <ResponsiveStack direction="col" gap={4}>
-              <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={4}>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">Minimum VRAM (guaranteed floor)</span>
-                    <Badge tone="sky">{formatVramMb(currentVramMinMb)}</Badge>
-                  </div>
-                  <p className="text-xs text-fg-muted m-0">
-                    Guaranteed reservation — never reclaimed by the host.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {MIN_VRAM_PRESETS.map((preset) => {
-                      const disabled = preset.mb > selectedCeilingMb;
-                      const active = currentVramMinMb === preset.mb;
-                      return (
-                        <Button
-                          key={preset.mb}
-                          type="button"
-                          size="sm"
-                          variant={active ? 'primary' : 'secondary'}
-                          disabled={disabled}
-                          onClick={() => updateVramMin(selectedSharedGpu, preset.mb)}
-                        >
-                          {preset.label}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">Maximum VRAM (dynamic burst ceiling)</span>
-                    <Badge tone="purple">{formatVramMb(currentVramMaxMb)}</Badge>
-                  </div>
-                  <p className="text-xs text-fg-muted m-0">
-                    Upper burst limit (kept between Min VRAM and {formatVramMb(selectedCeilingMb)}).
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {MAX_VRAM_PRESETS.map((preset) => {
-                      const disabled = preset.mb > selectedCeilingMb || preset.mb < currentVramMinMb;
-                      const active = currentVramMaxMb === preset.mb;
-                      return (
-                        <Button
-                          key={preset.mb}
-                          type="button"
-                          size="sm"
-                          variant={active ? 'primary' : 'secondary'}
-                          disabled={disabled}
-                          onClick={() => updateVramMax(selectedSharedGpu, preset.mb)}
-                        >
-                          {preset.label}
-                        </Button>
-                      );
-                    })}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={currentVramMaxMb === selectedCeilingMb ? 'primary' : 'secondary'}
-                      onClick={() => updateVramMax(selectedSharedGpu, selectedCeilingMb)}
-                    >
-                      Max ({formatVramMb(selectedCeilingMb)})
-                    </Button>
-                  </div>
-                </div>
-              </ResponsiveGrid>
-
-              <p className="text-xs text-fg-muted m-0 pt-2 border-t border-white/10">
-                The host dynamically grants up to Max VRAM on demand and cooperatively reclaims excess memory above Min VRAM when other VMs need GPU memory.
-              </p>
-            </ResponsiveStack>
+            <ElasticVramPolicyControl
+              minMb={currentVramMinMb}
+              maxMb={currentVramMaxMb}
+              ceilingMb={selectedCeilingMb}
+              onChange={(nextMin, nextMax) => {
+                setFieldValue('gpuVramMinMb', nextMin);
+                setFieldValue('gpuVramMaxMb', nextMax);
+              }}
+            />
           </Card>
         )}
       </ResponsiveStack>

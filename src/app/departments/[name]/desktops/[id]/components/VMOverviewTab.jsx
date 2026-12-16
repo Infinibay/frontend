@@ -8,6 +8,8 @@ import {
   selectVMHealthError,
 } from '@/state/slices/health';
 import ChangeOwnerDialog from './ChangeOwnerDialog';
+import EditVramPolicyDialog from './EditVramPolicyDialog';
+import { formatVramGb } from '@/components/gpu/ElasticVramPolicyControl';
 import {
   Alert,
   Badge,
@@ -23,6 +25,7 @@ import {
 import {
   AlertTriangle,
   Cpu,
+  Gauge,
   HardDrive,
   Heart,
   Info,
@@ -38,6 +41,15 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
   const currentUser = useSelector((state) => state.auth.user);
   const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN';
   const [ownerDialogOpen, setOwnerDialogOpen] = useState(false);
+  const [vramDialogOpen, setVramDialogOpen] = useState(false);
+
+  const isSharedGpu =
+    vm?.configuration?.gpuMode === 'shared' ||
+    vm?.configuration?.graphicProtocol === 'infinigpu' ||
+    (typeof vm?.configuration?.graphic === 'string' &&
+      vm.configuration.graphic.startsWith('infinigpu://'));
+  const gpuVramMinMb = vm?.configuration?.gpuVramMinMb ?? 2048;
+  const gpuVramMaxMb = vm?.configuration?.gpuVramMaxMb ?? 8192;
 
   // Read from the slice's real key. The health snapshot (fetchVMHealthSnapshot)
   // populates vmHealthData[vmId]; there is no `machines` map — the previous
@@ -117,9 +129,15 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
       { key: 'cores', section: 'Hardware', label: 'vCPU cores', value: vm?.cpuCores ?? '—' },
       { key: 'ram', section: 'Hardware', label: 'RAM', value: vm?.ramGB ? `${vm.ramGB} GB` : '—' },
       { key: 'disk', section: 'Hardware', label: 'Disk', value: vm?.template?.storage ? `${vm.template.storage} GB` : '—' },
-      // Show the assigned passthrough PCI address, or "None" so users understand
-      // no GPU is assigned by design (vs an unknown "—").
-      { key: 'gpu', section: 'Hardware', label: 'GPU passthrough', value: vm?.gpuPciAddress || 'None' },
+      // Show InfiniGPU Shared elastic VRAM policy, VFIO passthrough PCI address, or None.
+      {
+        key: 'gpu',
+        section: 'Hardware',
+        label: isSharedGpu ? 'GPU (InfiniGPU Shared)' : 'GPU passthrough',
+        value: isSharedGpu
+          ? `${formatVramGb(gpuVramMinMb)} min · ${formatVramGb(gpuVramMaxMb)} max`
+          : vm?.gpuPciAddress || 'None',
+      },
       { key: 'os', section: 'Hardware', label: 'OS', value: vm?.os || '—' },
       { key: 'template', section: 'Hardware', label: 'Blueprint', value: vm?.template?.name || '—' },
       // Local IP is populated by infiniservice telemetry once the guest agent is
@@ -148,7 +166,7 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
       },
       { key: 'id', section: 'Identity', label: 'VM ID', value: vm?.id || '—', copyable: !!vm?.id },
     ],
-    [vm, hostNodeName],
+    [vm, hostNodeName, isSharedGpu, gpuVramMinMb, gpuVramMaxMb],
   );
 
   const totalProblems =
@@ -353,7 +371,17 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
           title="Details"
           footer={
             isAdmin ? (
-              <ResponsiveStack direction="row" justify="end">
+              <ResponsiveStack direction="row" justify="end" gap={2}>
+                {isSharedGpu ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Gauge size={14} />}
+                    onClick={() => setVramDialogOpen(true)}
+                  >
+                    Edit VRAM Policy
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   variant="secondary"
@@ -384,12 +412,24 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
         ) : null}
 
         {isAdmin ? (
-          <ChangeOwnerDialog
-            open={ownerDialogOpen}
-            onClose={() => setOwnerDialogOpen(false)}
-            vmId={vmId}
-            currentUser={vm?.user}
-          />
+          <>
+            <ChangeOwnerDialog
+              open={ownerDialogOpen}
+              onClose={() => setOwnerDialogOpen(false)}
+              vmId={vmId}
+              currentUser={vm?.user}
+            />
+            {isSharedGpu ? (
+              <EditVramPolicyDialog
+                open={vramDialogOpen}
+                onClose={() => setVramDialogOpen(false)}
+                vmId={vmId}
+                vmName={vm?.name}
+                currentMinMb={gpuVramMinMb}
+                currentMaxMb={gpuVramMaxMb}
+              />
+            ) : null}
+          </>
         ) : null}
     </Page>
   );
