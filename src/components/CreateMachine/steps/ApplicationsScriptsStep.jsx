@@ -7,17 +7,13 @@ import {
   Button,
   Card,
   Dialog,
-  DialogTitle,
   DialogBody,
   DialogButtons,
+  DialogTitle,
   EmptyState,
   FormField,
-  IconTile,
-  ResponsiveGrid,
   ResponsiveStack,
-  SearchField,
   Skeleton,
-  ToggleGroup,
 } from '@infinibay/harbor';
 import { useWizardContext } from '../wizard/wizard';
 import { useFormError } from '../wizard/form-error-provider';
@@ -32,15 +28,131 @@ import {
 } from '@/gql/hooks';
 import {
   AlertTriangle,
+  Briefcase,
   Check,
+  ChevronDown,
+  Code2,
+  Eye,
+  EyeOff,
   FileCode,
+  Globe,
+  MessageSquare,
   Package,
+  Palette,
   Play,
+  Search,
+  Settings2,
+  Shield,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { ScriptInputRenderer } from '@/components/ScriptInput/ScriptInputRenderer';
 import { createSanitizedSVGMarkup } from '@/utils/svg-sanitizer';
 
 const debug = createDebugger('frontend:components:applications-scripts-step');
+
+const INITIAL_VISIBLE_APPS = 18;
+
+const CATEGORY_META = {
+  Browsers: { icon: Globe, accent: 'bg-sky-500/15 text-sky-300 border-sky-400/25' },
+  Communication: { icon: MessageSquare, accent: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25' },
+  Development: { icon: Code2, accent: 'bg-violet-500/15 text-violet-300 border-violet-400/25' },
+  Productivity: { icon: Briefcase, accent: 'bg-amber-500/15 text-amber-300 border-amber-400/25' },
+  'Design & Media': { icon: Palette, accent: 'bg-pink-500/15 text-pink-300 border-pink-400/25' },
+  Security: { icon: Shield, accent: 'bg-rose-500/15 text-rose-300 border-rose-400/25' },
+  Utilities: { icon: Wrench, accent: 'bg-slate-500/15 text-slate-300 border-slate-400/25' },
+};
+
+const CATEGORY_RULES = [
+  {
+    category: 'Browsers',
+    pattern: /\b(chrome|chromium|firefox|edge|brave|opera|vivaldi|tor browser|safari|arc|zen)\b/i,
+  },
+  {
+    category: 'Communication',
+    pattern: /\b(slack|zoom|teams|discord|whatsapp|telegram|signal|skype|thunderbird|element|mattermost|webex|meet)\b/i,
+  },
+  {
+    category: 'Development',
+    pattern: /\b(visual studio|vscode|vs code|git|github|gitlab|docker|podman|node|python|java|jdk|go\b|rust|jetbrains|intellij|pycharm|webstorm|datagrip|rider|postman|insomnia|dbeaver|sublime|neovim|vim|cursor|warp|putty|winscp|filezilla|cmake|terraform|kubectl|helm|wireshark|android studio|xcode)\b/i,
+  },
+  {
+    category: 'Productivity',
+    pattern: /\b(office|word|excel|powerpoint|libreoffice|onlyoffice|notion|obsidian|evernote|trello|asana|acrobat|pdf|foxit|notepad\+\+|onenote|calibre|todoist|anki)\b/i,
+  },
+  {
+    category: 'Design & Media',
+    pattern: /\b(blender|gimp|inkscape|figma|vlc|spotify|obs|audacity|krita|handbrake|davinci|photoshop|illustrator|premiere|ffmpeg|mpv|kdenlive|canva|steam|lutris)\b/i,
+  },
+  {
+    category: 'Security',
+    pattern: /\b(1password|bitwarden|keepass|lastpass|wireguard|openvpn|tailscale|nordvpn|proton|clamav|veracrypt|gpg|authy|yubico)\b/i,
+  },
+];
+
+function inferAppCategory(app) {
+  const raw = (app.category || '').trim();
+  if (raw && raw.toLowerCase() !== 'other' && raw.toLowerCase() !== 'uncategorized') {
+    return raw;
+  }
+  const haystack = `${app.name || ''} ${app.description || ''}`;
+  for (const rule of CATEGORY_RULES) {
+    if (rule.pattern.test(haystack)) {
+      return rule.category;
+    }
+  }
+  return 'Utilities';
+}
+
+function getInitials(name) {
+  const words = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'AP';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
+function AppAvatar({ app }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const meta = CATEGORY_META[app.category] || CATEGORY_META.Utilities;
+  const FallbackIcon = meta.icon;
+
+  if (app.icon && !imgFailed) {
+    if (app.iconType === 'svg') {
+      return (
+        <div
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${meta.accent} [&>span>svg]:h-5 [&>span>svg]:w-5`}
+        >
+          <span dangerouslySetInnerHTML={createSanitizedSVGMarkup(app.icon)} />
+        </div>
+      );
+    }
+    return (
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-white/[0.04]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={app.icon}
+          alt=""
+          width={22}
+          height={22}
+          className="h-5 w-5 object-contain"
+          onError={() => setImgFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-xs font-semibold tracking-tight ${meta.accent}`}
+      title={app.category}
+    >
+      {app.name ? getInitials(app.name) : <FallbackIcon size={16} />}
+    </div>
+  );
+}
 
 export function ApplicationsScriptsStep({ id }) {
   const { setValue, values } = useWizardContext();
@@ -48,12 +160,9 @@ export function ApplicationsScriptsStep({ id }) {
   const stepValues = values[id] || {};
 
   const departmentId = values.basicInfo?.departmentId;
-
   const [selectedScripts, setSelectedScripts] = useState(stepValues.scripts || []);
 
-  // Sync local script state with wizard values (e.g. when a blueprint pre-fills them)
   useEffect(() => {
-     
     setSelectedScripts(stepValues.scripts || []);
   }, [stepValues.scripts]);
 
@@ -62,6 +171,8 @@ export function ApplicationsScriptsStep({ id }) {
   const [currentInputValues, setCurrentInputValues] = useState({});
   const [appSearch, setAppSearch] = useState('');
   const [appCategory, setAppCategory] = useState('all');
+  const [hideIncompatible, setHideIncompatible] = useState(true);
+  const [showAllApps, setShowAllApps] = useState(false);
 
   const {
     data: applications,
@@ -93,9 +204,6 @@ export function ApplicationsScriptsStep({ id }) {
   });
 
   const selectedAppIds = stepValues.applications || [];
-
-  // The OS chosen in the Blueprint step. Applications/scripts that declare an
-  // incompatible OS must not be installable on this VM.
   const selectedOs = values.blueprint?.os;
 
   const osFamily = (os) => {
@@ -103,8 +211,8 @@ export function ApplicationsScriptsStep({ id }) {
     if (v.startsWith('WIN')) return 'WINDOWS';
     if (
       v.startsWith('LIN') ||
-      ['UBUNTU', 'DEBIAN', 'FEDORA', 'CENTOS', 'RHEL', 'REDHAT', 'LINUX'].some(
-        (x) => v.includes(x),
+      ['UBUNTU', 'DEBIAN', 'FEDORA', 'CENTOS', 'RHEL', 'REDHAT', 'LINUX'].some((x) =>
+        v.includes(x),
       )
     ) {
       return 'LINUX';
@@ -112,10 +220,6 @@ export function ApplicationsScriptsStep({ id }) {
     return v;
   };
 
-  // Compatible when there is no target OS yet, the item declares no OS
-  // constraint, or one of its declared OSes matches the target exactly or by
-  // family. Items with an unknown/unmatched OS stay enabled (fail-open on data
-  // gaps) — we only ever disable items that explicitly declare a different OS.
   const isOsCompatible = (osList) => {
     if (!selectedOs) return true;
     if (!Array.isArray(osList) || osList.length === 0) return true;
@@ -131,8 +235,7 @@ export function ApplicationsScriptsStep({ id }) {
     if (!firewallData?.getDepartmentFirewallRules?.rules) return false;
     return firewallData.getDepartmentFirewallRules.rules.some((rule) => {
       const isOutbound =
-        rule.direction === RuleDirection.Out ||
-        rule.direction === RuleDirection.Inout;
+        rule.direction === RuleDirection.Out || rule.direction === RuleDirection.Inout;
       const isAccept = rule.action === RuleAction.Accept;
       const protocol = rule.protocol?.toLowerCase();
       const protocolMatches = !protocol || protocol === 'all' || protocol === 'tcp';
@@ -157,58 +260,100 @@ export function ApplicationsScriptsStep({ id }) {
     hasError: !!error,
     hasData,
     departmentId,
-    firewallLoading,
-    hasHttpsEnabled,
-    hasHttpEnabled,
     canInstallApps,
   });
 
   const allApps = useMemo(
     () =>
-      (applications || []).map((app) => ({
-        id: app.id,
-        name: app.name,
-        description: app.description || `Add ${app.name} to your machine`,
-        category: app.category || 'Other',
-        os: Array.isArray(app.os) ? app.os : [],
-        icon: app.icon || null,
-        iconType:
-          app.iconType ||
-          (app.icon && app.icon.startsWith('<svg') ? 'svg' : 'image'),
-      })),
-    [applications],
+      (applications || []).map((app) => {
+        const os = Array.isArray(app.os) ? app.os : [];
+        return {
+          id: app.id,
+          name: app.name,
+          description: app.description || `Install ${app.name} on first boot`,
+          category: inferAppCategory(app),
+          os,
+          compatible: isOsCompatible(os),
+          icon: app.icon || null,
+          iconType:
+            app.iconType || (app.icon && app.icon.startsWith('<svg') ? 'svg' : 'image'),
+        };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [applications, selectedOs],
   );
 
-  const appCategoryItems = useMemo(() => {
-    const counts = allApps.reduce((acc, app) => {
+  const incompatibleCount = useMemo(
+    () => allApps.filter((a) => !a.compatible).length,
+    [allApps],
+  );
+
+  const visiblePool = useMemo(
+    () => (hideIncompatible && selectedOs ? allApps.filter((a) => a.compatible) : allApps),
+    [allApps, hideIncompatible, selectedOs],
+  );
+
+  const categoryTabs = useMemo(() => {
+    const counts = visiblePool.reduce((acc, app) => {
       acc[app.category] = (acc[app.category] || 0) + 1;
       return acc;
     }, {});
-    const base = [
-      { value: 'all', label: `All (${allApps.length})` },
+    const tabs = [{ value: 'all', label: 'All', count: visiblePool.length }];
+    if (selectedAppIds.length > 0) {
+      tabs.push({ value: '__selected__', label: 'Selected', count: selectedAppIds.length });
+    }
+    const order = [
+      'Browsers',
+      'Communication',
+      'Development',
+      'Productivity',
+      'Design & Media',
+      'Security',
+      'Utilities',
     ];
-    return base.concat(
-      Object.entries(counts)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([cat, count]) => ({ value: cat, label: `${cat} (${count})` })),
-    );
-  }, [allApps]);
+    Object.entries(counts)
+      .sort(([a], [b]) => {
+        const ia = order.indexOf(a);
+        const ib = order.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+      })
+      .forEach(([cat, count]) => tabs.push({ value: cat, label: cat, count }));
+    return tabs;
+  }, [visiblePool, selectedAppIds.length]);
 
   const filteredApps = useMemo(() => {
     const term = appSearch.trim().toLowerCase();
-    return allApps.filter((app) => {
-      const matchesCat = appCategory === 'all' || app.category === appCategory;
-      if (!matchesCat) return false;
-      if (!term) return true;
-      return (
-        app.name.toLowerCase().includes(term) ||
-        (app.description && app.description.toLowerCase().includes(term))
-      );
-    });
-  }, [allApps, appSearch, appCategory]);
+    return visiblePool
+      .filter((app) => {
+        if (appCategory === '__selected__') {
+          if (!selectedAppIds.includes(app.id)) return false;
+        } else if (appCategory !== 'all' && app.category !== appCategory) {
+          return false;
+        }
+        if (!term) return true;
+        return (
+          app.name.toLowerCase().includes(term) ||
+          app.category.toLowerCase().includes(term) ||
+          (app.description && app.description.toLowerCase().includes(term))
+        );
+      })
+      .sort((a, b) => {
+        // Compatible first, then alphabetical
+        if (a.compatible !== b.compatible) return a.compatible ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+  }, [visiblePool, appSearch, appCategory, selectedAppIds]);
+
+  const displayedApps =
+    showAllApps || appSearch.trim().length > 0 || appCategory !== 'all'
+      ? filteredApps
+      : filteredApps.slice(0, INITIAL_VISIBLE_APPS);
+  const remainingCount = Math.max(0, filteredApps.length - displayedApps.length);
 
   const handleSelectionChange = (appId, isSelected) => {
-    debug.info('Application selection changed:', { appId, isSelected });
     const currentApps = stepValues.applications || [];
     if (isSelected) {
       if (!currentApps.includes(appId)) {
@@ -222,10 +367,9 @@ export function ApplicationsScriptsStep({ id }) {
     }
   };
 
-  const toggleApp = (appId) => {
-    const app = allApps.find((a) => a.id === appId);
-    if (app && !isOsCompatible(app.os)) return;
-    handleSelectionChange(appId, !selectedAppIds.includes(appId));
+  const toggleApp = (app) => {
+    if (!app.compatible) return;
+    handleSelectionChange(app.id, !selectedAppIds.includes(app.id));
   };
 
   const handleAddScript = (script) => {
@@ -254,9 +398,7 @@ export function ApplicationsScriptsStep({ id }) {
 
   const handleSaveConfiguration = () => {
     const updated = selectedScripts.map((s) =>
-      s.scriptId === currentScript.id
-        ? { ...s, inputValues: currentInputValues }
-        : s,
+      s.scriptId === currentScript.id ? { ...s, inputValues: currentInputValues } : s,
     );
     setSelectedScripts(updated);
     setValue(`${id}.scripts`, updated);
@@ -275,33 +417,6 @@ export function ApplicationsScriptsStep({ id }) {
 
   const selectedApps = allApps.filter((app) => selectedAppIds.includes(app.id));
 
-  const renderAppIcon = (app) => {
-    if (!app.icon) {
-      return <IconTile icon={<Package size={18} />} tone="purple" size="md" />;
-    }
-    if (app.iconType === 'svg') {
-      return (
-        <IconTile
-          icon={<span dangerouslySetInnerHTML={createSanitizedSVGMarkup(app.icon)} />}
-          tone="purple"
-          size="md"
-        />
-      );
-    }
-    return (
-      <IconTile
-        icon={
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={app.icon} alt="" width={20} height={20} />
-          </>
-        }
-        tone="purple"
-        size="md"
-      />
-    );
-  };
-
   return (
     <>
       <ResponsiveStack direction="col" gap={6}>
@@ -311,9 +426,9 @@ export function ApplicationsScriptsStep({ id }) {
             icon={<AlertTriangle size={14} />}
             title="Couldn't verify firewall rules"
           >
-            We couldn&apos;t check the department&apos;s firewall configuration,
-            so application-installation availability is unknown. Applications may
-            fail to download if ports 443/80 are blocked.
+            We couldn&apos;t check the department&apos;s firewall configuration, so
+            application-installation availability is unknown. Applications may fail to
+            download if ports 443/80 are blocked.
           </Alert>
         )}
 
@@ -325,19 +440,10 @@ export function ApplicationsScriptsStep({ id }) {
           >
             <ResponsiveStack direction="col" gap={2}>
               <span>
-                Due to the department&apos;s firewall configuration, applications
-                cannot be automatically installed. The selected department does not
-                allow outbound traffic on ports 443 (HTTPS) and 80 (HTTP), which are
-                required for downloading and installing applications.
+                The selected department blocks outbound ports 443 (HTTPS) / 80 (HTTP),
+                which are required to download applications automatically.
               </span>
-              <span>
-                To enable application installation, configure the department&apos;s
-                firewall rules to allow outbound traffic on ports 443 and 80 before
-                creating this desktop.
-              </span>
-              {missingPortsMessage && (
-                <Badge tone="warning">{missingPortsMessage}</Badge>
-              )}
+              {missingPortsMessage && <Badge tone="warning">{missingPortsMessage}</Badge>}
             </ResponsiveStack>
           </Alert>
         )}
@@ -346,25 +452,26 @@ export function ApplicationsScriptsStep({ id }) {
           variant="default"
           spotlight={false}
           glow={false}
-          title="Applications to add"
-          description="Applications will be automatically added to the installation list during machine creation."
+          title="Applications to install"
+          description="Pick software to auto-install on first boot. Click any app to toggle."
           leadingIcon={<Package size={18} />}
           leadingIconTone="purple"
         >
           {loading ? (
-            <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {[...Array(6)].map((_, index) => (
-                <Card key={index} variant="default" spotlight={false} glow={false}>
-                  <ResponsiveStack direction="row" gap={3} align="center">
-                    <Skeleton />
-                    <ResponsiveStack direction="col" gap={2}>
-                      <Skeleton />
-                      <Skeleton />
-                    </ResponsiveStack>
-                  </ResponsiveStack>
-                </Card>
+                <div
+                  key={index}
+                  className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3"
+                >
+                  <Skeleton width={36} height={36} />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton width="55%" height={14} />
+                    <Skeleton width="85%" height={12} />
+                  </div>
+                </div>
               ))}
-            </ResponsiveGrid>
+            </div>
           ) : error ? (
             <Alert tone="danger" title="Error loading applications">
               {error?.message || 'Failed to load available applications'}
@@ -377,123 +484,199 @@ export function ApplicationsScriptsStep({ id }) {
               description="There are no applications available to install."
             />
           ) : (
-            <ResponsiveStack direction="col" gap={4}>
-              <ResponsiveStack direction="col" gap={3}>
-                <SearchField
-                  placeholder="Search applications…"
-                  onSearch={(q) => {
-                    setAppSearch(q);
-                    const term = q.trim().toLowerCase();
-                    if (!term) return [];
-                    return allApps
-                      .filter(
-                        (app) =>
-                          isOsCompatible(app.os) &&
-                          (app.name.toLowerCase().includes(term) ||
-                            (app.description &&
-                              app.description.toLowerCase().includes(term)))
-                      )
-                      .map((app) => ({
-                        id: app.id,
-                        title: app.name,
-                        subtitle: app.description,
-                        icon: renderAppIcon(app),
-                      }));
-                  }}
-                  onPick={(r) => toggleApp(r.id)}
-                />
-                {appCategoryItems.length > 1 && (
-                  <ToggleGroup
-                    value={appCategory}
-                    onChange={setAppCategory}
-                    items={appCategoryItems}
+            <div className="space-y-4">
+              {/* Search + OS compatibility filter bar */}
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fg-muted"
                   />
-                )}
-              </ResponsiveStack>
-
-              {selectedApps.length > 0 && (
-                <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                  <Badge tone="purple" icon={<Check size={12} />}>
-                    {selectedApps.length} selected
-                  </Badge>
-                  {selectedApps.map((app) => (
+                  <input
+                    type="text"
+                    value={appSearch}
+                    onChange={(e) => setAppSearch(e.target.value)}
+                    placeholder={`Search ${visiblePool.length} applications by name or category…`}
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.03] py-2 pl-9 pr-8 text-sm text-fg placeholder:text-fg-muted focus:border-purple-400/60 focus:outline-none focus:ring-1 focus:ring-purple-400/30"
+                  />
+                  {appSearch && (
                     <button
-                      key={app.id}
                       type="button"
-                      onClick={() => handleSelectionChange(app.id, false)}
+                      onClick={() => setAppSearch('')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg-muted hover:bg-white/10 hover:text-fg"
                     >
-                      <Badge tone="neutral">
-                        {app.name} ×
-                      </Badge>
+                      <X size={14} />
                     </button>
-                  ))}
-                </ResponsiveStack>
+                  )}
+                </div>
+
+                {selectedOs && incompatibleCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHideIncompatible((prev) => !prev)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap transition ${
+                      hideIncompatible
+                        ? 'border-purple-400/35 bg-purple-500/15 text-purple-200'
+                        : 'border-white/10 bg-white/[0.03] text-fg-muted hover:text-fg'
+                    }`}
+                  >
+                    {hideIncompatible ? <EyeOff size={13} /> : <Eye size={13} />}
+                    {hideIncompatible
+                      ? `${selectedOs} only (${incompatibleCount} hidden)`
+                      : `Showing all OSes`}
+                  </button>
+                )}
+              </div>
+
+              {/* Category filter pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {categoryTabs.map((tab) => {
+                  const active = appCategory === tab.value;
+                  return (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      onClick={() => setAppCategory(tab.value)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition ${
+                        active
+                          ? 'border-purple-400/60 bg-purple-500/20 text-white shadow-sm'
+                          : 'border-white/10 bg-white/[0.03] text-fg-muted hover:border-white/20 hover:text-fg'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                          active ? 'bg-purple-400/30 text-purple-100' : 'bg-white/10 text-fg-muted'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected summary tray */}
+              {selectedApps.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-400/25 bg-purple-500/[0.07] px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-purple-200 mr-1">
+                      <Check size={13} />
+                      {selectedApps.length} selected:
+                    </span>
+                    {selectedApps.map((app) => (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() => handleSelectionChange(app.id, false)}
+                        className="inline-flex items-center gap-1 rounded-full border border-purple-400/30 bg-purple-500/20 px-2.5 py-0.5 text-xs text-purple-100 hover:bg-purple-500/30 transition"
+                        title={`Remove ${app.name}`}
+                      >
+                        <span>{app.name}</span>
+                        <X size={11} />
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setValue(`${id}.applications`, [])}
+                    className="text-xs text-fg-muted hover:text-fg underline-offset-2 hover:underline shrink-0"
+                  >
+                    Clear all
+                  </button>
+                </div>
               )}
 
-              {filteredApps.length === 0 ? (
+              {/* Compact 2-column application cards */}
+              {displayedApps.length === 0 ? (
                 <EmptyState
                   variant="inline"
                   icon={<Package size={14} />}
-                  title="No apps match your filters"
+                  title="No applications match your filters"
                 />
               ) : (
-                <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
-                  {filteredApps.map((app) => {
-                    const isSelected = selectedAppIds.includes(app.id);
-                    const compatible = isOsCompatible(app.os);
-                    return (
-                      <Card
-                        key={app.id}
-                        variant="default"
-                        spotlight={false}
-                        glow={false}
-                        interactive={compatible}
-                        disabled={!compatible}
-                        selected={isSelected}
-                        fullHeight
-                        leadingIcon={renderAppIcon(app)}
-                        title={app.name}
-                        description={app.description}
-                        onClick={() => compatible && toggleApp(app.id)}
-                        footer={
-                          <ResponsiveStack
-                            direction="row"
-                            gap={2}
-                            align="center"
-                            justify="between"
-                          >
-                            <Badge tone="neutral">{app.category}</Badge>
-                            {isSelected ? (
-                              <Badge tone="success" icon={<Check size={12} />}>
-                                Selected
-                              </Badge>
-                            ) : null}
-                          </ResponsiveStack>
-                        }
-                      >
-                        {(app.os.length > 0 || !compatible) && (
-                          <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                            {app.os.map((os) => (
-                              <Badge key={os} tone="neutral">
-                                {os}
-                              </Badge>
-                            ))}
-                            {!compatible && (
-                              <Badge
-                                tone="warning"
-                                icon={<AlertTriangle size={12} />}
+                <>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {displayedApps.map((app) => {
+                      const isSelected = selectedAppIds.includes(app.id);
+                      return (
+                        <button
+                          key={app.id}
+                          type="button"
+                          disabled={!app.compatible}
+                          onClick={() => toggleApp(app)}
+                          className={`group relative flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
+                            !app.compatible
+                              ? 'cursor-not-allowed border-white/5 bg-white/[0.01] opacity-45'
+                              : isSelected
+                                ? 'border-purple-400/70 bg-purple-500/[0.12] shadow-[0_0_0_1px_rgba(192,132,252,0.25)]'
+                                : 'border-white/10 bg-white/[0.025] hover:border-white/25 hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <AppAvatar app={app} />
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-sm font-medium text-fg">
+                                {app.name}
+                              </span>
+                              <span
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                                  isSelected
+                                    ? 'border-purple-400 bg-purple-500 text-white'
+                                    : 'border-white/20 bg-white/[0.03] text-transparent group-hover:border-white/40'
+                                }`}
                               >
-                                Not compatible with {selectedOs}
-                              </Badge>
-                            )}
-                          </ResponsiveStack>
-                        )}
-                      </Card>
-                    );
-                  })}
-                </ResponsiveGrid>
+                                <Check size={12} strokeWidth={3} />
+                              </span>
+                            </div>
+
+                            <p className="m-0 line-clamp-2 text-xs leading-relaxed text-fg-muted">
+                              {app.description}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
+                                {app.category}
+                              </span>
+                              {app.os.map((os) => (
+                                <span
+                                  key={os}
+                                  className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-fg-muted"
+                                >
+                                  {os}
+                                </span>
+                              ))}
+                              {!app.compatible && (
+                                <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                                  <AlertTriangle size={10} />
+                                  Not for {selectedOs}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {remainingCount > 0 && (
+                    <div className="flex justify-center pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        icon={<ChevronDown size={14} />}
+                        onClick={() => setShowAllApps(true)}
+                      >
+                        Show all {filteredApps.length} applications (+{remainingCount} more)
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
-            </ResponsiveStack>
+            </div>
           )}
         </Card>
 
@@ -502,7 +685,7 @@ export function ApplicationsScriptsStep({ id }) {
           spotlight={false}
           glow={false}
           title="Scripts to run on first boot"
-          description="Scripts will be executed on first boot after the operating system is installed and InfiniService is running."
+          description="Executed automatically once the OS finishes installing and InfiniService connects."
           leadingIcon={<FileCode size={18} />}
           leadingIconTone="sky"
         >
@@ -513,11 +696,7 @@ export function ApplicationsScriptsStep({ id }) {
               tone="danger"
               title="Error loading scripts"
               actions={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => refetchScripts()}
-                >
+                <Button size="sm" variant="secondary" onClick={() => refetchScripts()}>
                   Retry
                 </Button>
               }
@@ -525,76 +704,101 @@ export function ApplicationsScriptsStep({ id }) {
               {scriptsError.message || 'Failed to load first-boot scripts.'}
             </Alert>
           ) : scriptsData?.departmentScripts?.length ? (
-            <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {scriptsData.departmentScripts.map((script) => {
-                const isSelected = selectedScripts.some(
-                  (s) => s.scriptId === script.id,
-                );
+                const isSelected = selectedScripts.some((s) => s.scriptId === script.id);
                 const scriptCompatible = isOsCompatible(script.os);
                 return (
-                  <Card
+                  <div
                     key={script.id}
-                    variant="default"
-                    spotlight={false}
-                    glow={false}
-                    selected={isSelected}
-                    fullHeight
-                    leadingIcon={<FileCode size={18} />}
-                    leadingIconTone={isSelected ? 'green' : 'purple'}
-                    title={script.name}
-                    description={script.description}
-                    footer={
-                      isSelected ? (
-                        <ResponsiveStack direction="row" gap={2}>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => handleRemoveScript(script.id)}
-                          >
-                            Remove
-                          </Button>
+                    className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition ${
+                      !scriptCompatible
+                        ? 'border-white/5 bg-white/[0.01] opacity-45'
+                        : isSelected
+                          ? 'border-emerald-400/50 bg-emerald-500/[0.07]'
+                          : 'border-white/10 bg-white/[0.025]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                          isSelected
+                            ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                            : 'border-sky-400/25 bg-sky-500/15 text-sky-300'
+                        }`}
+                      >
+                        <FileCode size={16} />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="truncate text-sm font-medium text-fg">
+                          {script.name}
+                        </div>
+                        {script.description && (
+                          <p className="m-0 line-clamp-2 text-xs text-fg-muted">
+                            {script.description}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {script.os?.map((os) => (
+                            <span
+                              key={os}
+                              className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-fg-muted"
+                            >
+                              {os}
+                            </span>
+                          ))}
+                          {script.hasInputs && (
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
+                              {script.inputCount} inputs
+                            </span>
+                          )}
+                          {!scriptCompatible && (
+                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                              <AlertTriangle size={10} />
+                              Not for {selectedOs}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/5">
+                      {isSelected ? (
+                        <>
                           {script.hasInputs && (
                             <Button
                               size="sm"
-                              variant="primary"
+                              variant="secondary"
+                              icon={<Settings2 size={13} />}
                               onClick={() => handleConfigureScript(script)}
                             >
                               Configure
                             </Button>
                           )}
-                        </ResponsiveStack>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleRemoveScript(script.id)}
+                          >
+                            Remove
+                          </Button>
+                        </>
                       ) : (
                         <Button
                           size="sm"
                           variant="primary"
-                          icon={<Play size={14} />}
+                          icon={<Play size={13} />}
                           disabled={!scriptCompatible}
                           onClick={() => handleAddScript(script)}
                         >
-                          Add
+                          Add script
                         </Button>
-                      )
-                    }
-                  >
-                    <ResponsiveStack direction="row" gap={2} wrap>
-                      {script.os?.map((os) => (
-                        <Badge key={os} tone="neutral">
-                          {os}
-                        </Badge>
-                      ))}
-                      {script.hasInputs && (
-                        <Badge tone="info">{script.inputCount} inputs</Badge>
                       )}
-                      {!scriptCompatible && (
-                        <Badge tone="warning" icon={<AlertTriangle size={12} />}>
-                          Not compatible with {selectedOs}
-                        </Badge>
-                      )}
-                    </ResponsiveStack>
-                  </Card>
+                    </div>
+                  </div>
                 );
               })}
-            </ResponsiveGrid>
+            </div>
           ) : (
             <EmptyState
               variant="dashed"
@@ -617,7 +821,9 @@ export function ApplicationsScriptsStep({ id }) {
         onClose={() => setConfigureDialogOpen(false)}
         size="lg"
       >
-        <DialogTitle>{currentScript ? `Configure Script: ${currentScript.name}` : 'Configure Script'}</DialogTitle>
+        <DialogTitle>
+          {currentScript ? `Configure Script: ${currentScript.name}` : 'Configure Script'}
+        </DialogTitle>
         <DialogBody>
           {currentScript && (
             <ResponsiveStack direction="col" gap={4}>
@@ -638,10 +844,7 @@ export function ApplicationsScriptsStep({ id }) {
           )}
         </DialogBody>
         <DialogButtons align="end">
-          <Button
-            variant="secondary"
-            onClick={() => setConfigureDialogOpen(false)}
-          >
+          <Button variant="secondary" onClick={() => setConfigureDialogOpen(false)}>
             Cancel
           </Button>
           <Button variant="primary" onClick={handleSaveConfiguration}>
