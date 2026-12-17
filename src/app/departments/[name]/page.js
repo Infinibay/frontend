@@ -1,30 +1,36 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import { useSelector } from 'react-redux';
+import { useMutation } from '@apollo/client/react';
 import {
   AlertCircle,
   ArrowLeft,
   Building2,
   FileCode,
+  HardDrive,
+  KeyRound,
+  Layers,
   LayoutDashboard,
   Monitor,
+  Moon,
   Network,
   Plus,
   Shield,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   Alert,
+  Badge,
   Button,
   Dialog,
   DialogTitle,
   DialogDescription,
   DialogBody,
   DialogButtons,
-  EmptyState,
   LoadingOverlay,
   Page,
   ResponsiveGrid,
@@ -36,15 +42,35 @@ import {
   Tabs,
   Tooltip,
 } from '@infinibay/harbor';
+import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
-import { DesktopListView } from '@/components/common/DesktopListView';
-import { StatusChip } from '@/components/common/StatusChip';
 
 import { useDepartmentPage } from './hooks/useDepartmentPage';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { useGetNodeInventoryQuery } from '@/gql/hooks';
+import { STOP_IDLE_DESKTOPS_M } from './components/departmentGql';
 
+const DepartmentOverviewTab = dynamic(
+  () => import('./components/DepartmentOverviewTab.jsx'),
+  { ssr: false, loading: () => <LoadingOverlay label="Loading overview…" /> },
+);
+const DepartmentDesktopsTab = dynamic(
+  () => import('./components/DepartmentDesktopsTab.jsx'),
+  { ssr: false, loading: () => <LoadingOverlay label="Loading desktops…" /> },
+);
+const DepartmentPoolsTab = dynamic(
+  () => import('./components/DepartmentPoolsTab.jsx'),
+  { ssr: false, loading: () => <LoadingOverlay label="Loading pools…" /> },
+);
+const DepartmentTeamQuotasTab = dynamic(
+  () => import('./components/DepartmentTeamQuotasTab.jsx'),
+  { ssr: false, loading: () => <LoadingOverlay label="Loading team & quotas…" /> },
+);
+const DepartmentSharedStorageTab = dynamic(
+  () => import('./components/DepartmentSharedStorageTab.jsx'),
+  { ssr: false, loading: () => <LoadingOverlay label="Loading shared storage…" /> },
+);
 const SecuritySection = dynamic(() => import('./components/SecuritySection.jsx'), {
   ssr: false,
   loading: () => <LoadingOverlay label="Loading security…" />,
@@ -57,7 +83,7 @@ const DepartmentNetworkTab = dynamic(
   () => import('./components/DepartmentNetworkTab.jsx'),
   {
     ssr: false,
-    loading: () => <LoadingOverlay label="Loading network diagnostics…" />,
+    loading: () => <LoadingOverlay label="Loading network…" />,
   },
 );
 
@@ -128,6 +154,23 @@ const DepartmentPage = () => {
   } = useDepartmentPage(departmentName);
 
   const pendingActions = useSelector((state) => state.vms?.pendingActions || {});
+  const [openVpnOnNetwork, setOpenVpnOnNetwork] = useState(false);
+  const [stopIdleDesktops, { loading: stoppingIdle }] = useMutation(STOP_IDLE_DESKTOPS_M);
+
+  const handleStopIdleHeader = async () => {
+    if (!department?.id) return;
+    try {
+      const res = await stopIdleDesktops({ variables: { departmentId: department.id } });
+      const r = res.data?.stopIdleDepartmentDesktops;
+      if (r?.affectedCount > 0) {
+        toast.success(r.message || `Suspended ${r.affectedCount} idle desktop(s)`);
+      } else {
+        toast.info(r?.message || 'No idle desktops to suspend');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Could not suspend idle desktops');
+    }
+  };
   const { data: nodeData, refetch: refetchNodes } = useGetNodeInventoryQuery({
     fetchPolicy: 'cache-and-network',
   });
@@ -227,14 +270,16 @@ const DepartmentPage = () => {
     const running = machines.filter(
       (m) => (m.status || '').toLowerCase() === 'running',
     ).length;
-    const stopped = machines.filter(
-      (m) =>
-        !['running', 'paused', 'suspended', 'starting', 'provisioning', 'moving'].includes(
-          (m.status || '').toLowerCase(),
-        ),
+    const paused = machines.filter((m) =>
+      ['paused', 'suspended'].includes((m.status || '').toLowerCase()),
     ).length;
-    const busy = total - running - stopped;
-    return { total, running, stopped, busy };
+    const busy = machines.filter((m) =>
+      ['starting', 'provisioning', 'moving', 'stopping', 'updating_hardware', 'powering_off_update'].includes(
+        (m.status || '').toLowerCase(),
+      ),
+    ).length;
+    const stopped = Math.max(0, total - running - paused - busy);
+    return { total, running, paused, stopped, busy };
   }, [machines]);
 
   if (isLoading) {
@@ -324,27 +369,61 @@ const DepartmentPage = () => {
     <>
       <Page>
         <PageHeader
-          title={department?.name || 'Department'}
+          title={
+            <span className="inline-flex items-center gap-2.5 flex-wrap">
+              <span>{department?.name || 'Department'}</span>
+              {department?.ipSubnet ? (
+                <Badge tone="neutral">{department.ipSubnet}</Badge>
+              ) : null}
+            </span>
+          }
           count={countText}
           primary={
-            <Tooltip content="New Desktop">
-              <span>
+            <ResponsiveStack direction="row" gap={2} align="center" wrap>
+              {stats.running > 0 ? (
                 <Button
                   size="sm"
-                  variant="primary"
-                  icon={<Plus size={14} />}
-                  onClick={() => router.push(newComputerHref)}
+                  variant="secondary"
+                  icon={<Moon size={14} />}
+                  loading={stoppingIdle}
+                  onClick={handleStopIdleHeader}
                 >
-                  New Desktop
+                  Stop Idle
                 </Button>
-              </span>
-            </Tooltip>
+              ) : null}
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<KeyRound size={14} />}
+                onClick={() => {
+                  setOpenVpnOnNetwork(true);
+                  setActiveTab('network');
+                }}
+              >
+                VPN Access
+              </Button>
+              <Tooltip content="New Desktop">
+                <span>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Plus size={14} />}
+                    onClick={() => router.push(newComputerHref)}
+                  >
+                    New Desktop
+                  </Button>
+                </span>
+              </Tooltip>
+            </ResponsiveStack>
           }
         />
 
         <Tabs
           value={activeTab || 'overview'}
-          onValueChange={setActiveTab}
+          onValueChange={(val) => {
+            if (val !== 'network') setOpenVpnOnNetwork(false);
+            setActiveTab(val);
+          }}
           variant="pill"
         >
           <TabList>
@@ -352,7 +431,13 @@ const DepartmentPage = () => {
               Overview
             </Tab>
             <Tab value="computers" icon={<Monitor size={14} />}>
-              Desktops
+              Desktops{machines.length > 0 ? ` (${machines.length})` : ''}
+            </Tab>
+            <Tab value="pools" icon={<Layers size={14} />}>
+              Pools
+            </Tab>
+            <Tab value="team" icon={<Users size={14} />}>
+              Team & Quotas
             </Tab>
             <Tab value="security" icon={<Shield size={14} />}>
               Firewall
@@ -360,141 +445,47 @@ const DepartmentPage = () => {
             <Tab value="scripts" icon={<FileCode size={14} />}>
               Scripts
             </Tab>
+            <Tab value="storage" icon={<HardDrive size={14} />}>
+              Shared Storage
+            </Tab>
             <Tab value="network" icon={<Network size={14} />}>
               Network
             </Tab>
           </TabList>
 
           <TabPanel value="overview">
-            <ResponsiveStack direction="col" gap={5}>
-              {stats.total > 0 ? (
-                <ResponsiveStack direction="row" gap={2} wrap>
-                  {stats.running > 0 ? (
-                    <StatusChip status="online" label={`${stats.running} running`} />
-                  ) : null}
-                  {stats.busy > 0 ? (
-                    <StatusChip status="provisioning" label={`${stats.busy} busy`} />
-                  ) : null}
-                  {stats.stopped > 0 ? (
-                    <StatusChip status="offline" label={`${stats.stopped} stopped`} />
-                  ) : null}
-                </ResponsiveStack>
-              ) : null}
-
-              {department?.ipSubnet || department?.gatewayIP || department?.dnsServers ? (
-                <section className="flex flex-col gap-2">
-                  <div className="pb-2 border-b border-[color:var(--harbor-border-subtle)]">
-                    <h2 className="text-base font-semibold m-0">Network</h2>
-                  </div>
-                  <div className="flex flex-col gap-1 py-2">
-                    {department?.ipSubnet ? (
-                      <div className="flex gap-3">
-                        <span className="text-fg-muted text-sm w-24">Subnet</span>
-                        <span className="font-mono text-sm">{department.ipSubnet}</span>
-                      </div>
-                    ) : null}
-                    {department?.gatewayIP ? (
-                      <div className="flex gap-3">
-                        <span className="text-fg-muted text-sm w-24">Gateway</span>
-                        <span className="font-mono text-sm">{department.gatewayIP}</span>
-                      </div>
-                    ) : null}
-                    {department?.dnsServers?.length ? (
-                      <div className="flex gap-3">
-                        <span className="text-fg-muted text-sm w-24">DNS</span>
-                        <span className="font-mono text-sm">
-                          {Array.isArray(department.dnsServers)
-                            ? department.dnsServers.join(', ')
-                            : department.dnsServers}
-                        </span>
-                      </div>
-                    ) : null}
-                  </div>
-                </section>
-              ) : null}
-
-              {stats.total === 0 ? (
-                <EmptyState
-                  icon={<Monitor size={18} />}
-                  title={`${department?.name || 'This department'} has no desktops yet`}
-                  description="Create one with a blueprint to start populating it."
-                  actions={
-                    <Tooltip content="New Desktop">
-                      <span>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          icon={<Plus size={14} />}
-                          onClick={() => router.push(newComputerHref)}
-                        >
-                          New Desktop
-                        </Button>
-                      </span>
-                    </Tooltip>
-                  }
-                />
-              ) : (
-                <section className="flex flex-col gap-2">
-                  <div className="pb-2 border-b border-[color:var(--harbor-border-subtle)]">
-                    <h2 className="text-base font-semibold m-0">
-                      Recent desktops
-                      <span className="text-fg-muted text-xs font-normal ml-2">
-                        · {Math.min(5, hosts.length)} of {hosts.length}
-                      </span>
-                    </h2>
-                  </div>
-                  <DesktopListView
-                    hosts={hosts.slice(0, 5)}
-                    pendingActions={pendingActions}
-                    view="table"
-                    showDepartment={false}
-                    nodeNameById={nodeNameById}
-                    onOpen={handlePcSelect}
-                    onPlay={handlePlayAction}
-                    onPause={handlePauseAction}
-                    onStop={handleStopAction}
-                    onDelete={handleDeleteAction}
-                  />
-                </section>
-              )}
-            </ResponsiveStack>
+            <DepartmentOverviewTab
+              department={department}
+              machines={machines}
+              stats={stats}
+              onNewDesktop={() => router.push(newComputerHref)}
+              onOpenDesktop={handlePcSelect}
+              onPlay={handlePlayAction}
+              onStop={handleStopAction}
+              onNavigateTab={setActiveTab}
+            />
           </TabPanel>
 
           <TabPanel value="computers">
-            {hosts.length === 0 ? (
-              <EmptyState
-                icon={<Monitor size={18} />}
-                title="No desktops in this department yet"
-                description="Create your first desktop to start populating this department."
-                actions={
-                  <Tooltip content="New Desktop">
-                    <span>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={<Plus size={14} />}
-                        onClick={() => router.push(newComputerHref)}
-                      >
-                        New Desktop
-                      </Button>
-                    </span>
-                  </Tooltip>
-                }
-              />
-            ) : (
-              <DesktopListView
-                hosts={hosts}
-                pendingActions={pendingActions}
-                view="table"
-                showDepartment={false}
-                nodeNameById={nodeNameById}
-                onOpen={handlePcSelect}
-                onPlay={handlePlayAction}
-                onPause={handlePauseAction}
-                onStop={handleStopAction}
-                onDelete={handleDeleteAction}
-              />
-            )}
+            <DepartmentDesktopsTab
+              department={department}
+              machines={machines}
+              nodeNameById={nodeNameById}
+              onOpenDesktop={handlePcSelect}
+              onNewDesktop={() => router.push(newComputerHref)}
+              onPlay={handlePlayAction}
+              onPause={handlePauseAction}
+              onStop={handleStopAction}
+              onDelete={handleDeleteAction}
+            />
+          </TabPanel>
+
+          <TabPanel value="pools">
+            <DepartmentPoolsTab department={department} />
+          </TabPanel>
+
+          <TabPanel value="team">
+            <DepartmentTeamQuotasTab department={department} />
           </TabPanel>
 
           <TabPanel value="security">
@@ -502,14 +493,18 @@ const DepartmentPage = () => {
           </TabPanel>
 
           <TabPanel value="scripts">
-            {/* embedded: render the scripts content WITHOUT its own <Page>
-                wrapper/header, since this tab already lives inside this page's
-                <Page> and PageHeader. */}
             <DepartmentScriptsPage embedded />
           </TabPanel>
 
+          <TabPanel value="storage">
+            <DepartmentSharedStorageTab department={department} />
+          </TabPanel>
+
           <TabPanel value="network">
-            <DepartmentNetworkTab departmentId={department?.id} />
+            <DepartmentNetworkTab
+              departmentId={department?.id}
+              initialOpenVpn={openVpnOnNetwork}
+            />
           </TabPanel>
         </Tabs>
       </Page>

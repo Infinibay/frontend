@@ -25,6 +25,8 @@ import {
 import {
   AlertTriangle,
   Cpu,
+  Database,
+  FileCode,
   Gauge,
   HardDrive,
   Heart,
@@ -32,11 +34,36 @@ import {
   MemoryStick,
   Network,
   RefreshCw,
+  ScrollText,
+  Shield,
   UserCog,
 } from 'lucide-react';
 import useVMProblems from '@/hooks/useVMProblems';
 
-const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
+function formatFriendlyHealthError(rawError, isPaused, isRunning) {
+  if (isPaused) {
+    return 'This desktop is currently paused. Resume it to check its health.';
+  }
+  if (!isRunning) {
+    return 'This desktop is turned off. Start it to run a health check.';
+  }
+  const msg = String(rawError || '').toLowerCase();
+  if (msg.includes('timed out') || msg.includes('timeout') || msg.includes('aborted')) {
+    return 'The desktop did not respond in time. It may still be starting up or busy — try again in a moment.';
+  }
+  if (
+    msg.includes('not connected') ||
+    msg.includes('not running') ||
+    msg.includes('offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('econnrefused')
+  ) {
+    return 'The guest service inside this desktop is not reachable yet. Give it a moment after startup and try again.';
+  }
+  return 'We could not reach this desktop to check its health right now. Please try again in a moment.';
+}
+
+const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) => {
   const dispatch = useDispatch();
   const currentUser = useSelector((state) => state.auth.user);
   const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN';
@@ -74,8 +101,11 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
   // surfaced a raw "Cannot read properties of undefined (reading 'getVMHealthStatus')"
   // on the card, so gate every health fetch on the VM being running AND set up.
   const setupComplete = vm?.setupComplete ?? false;
-  const isInstalling = vm?.status === 'running' && !setupComplete;
-  const healthCheckReady = vm?.status === 'running' && setupComplete;
+  const rawStatus = (vm?.status || '').toLowerCase();
+  const isRunning = rawStatus === 'running';
+  const isPaused = rawStatus === 'paused' || rawStatus === 'suspended';
+  const isInstalling = isRunning && !setupComplete;
+  const healthCheckReady = isRunning && setupComplete;
 
   // Fetch a health snapshot on mount so the Problems panel is populated.
   // A plain useEffect (not useEnsureData) because the health slice's lastUpdated
@@ -118,11 +148,9 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
         : 'success';
 
   const healthLabel =
-    healthLevel === 'critical'
-      ? 'Needs attention'
-      : healthLevel === 'degraded'
-        ? 'Running with warnings'
-        : 'Operating normally';
+    healthLevel === 'critical' || healthLevel === 'degraded'
+      ? 'Needs Attention'
+      : 'Healthy';
 
   const propertyItems = useMemo(
     () => [
@@ -135,7 +163,7 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
         section: 'Hardware',
         label: isSharedGpu ? 'GPU (InfiniGPU Shared)' : 'GPU passthrough',
         value: isSharedGpu
-          ? `${formatVramGb(gpuVramMinMb)} min · ${formatVramGb(gpuVramMaxMb)} max`
+          ? `${formatVramGb(gpuVramMinMb)} Guaranteed minimum · ${formatVramGb(gpuVramMaxMb)} Burst maximum`
           : vm?.gpuPciAddress || 'None',
       },
       { key: 'os', section: 'Hardware', label: 'OS', value: vm?.os || '—' },
@@ -175,47 +203,93 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
   // The health snapshot could not be resolved at all (fetch failed and we have
   // no prior data to fall back on) — surface this instead of a green badge.
   const healthUnresolved = !!healthError && !hasSnapshot;
+  const notCheckedYet = !isInstalling && !snapshotLoading && !hasSnapshot && !healthUnresolved;
 
   const snapshotBadgeTone = isInstalling
-    ? 'neutral'
+    ? 'info'
     : snapshotLoading
       ? 'neutral'
       : healthUnresolved
         ? 'warning'
-        : healthTone;
+        : notCheckedYet
+          ? 'neutral'
+          : healthTone;
   const snapshotBadgeLabel = isInstalling
     ? 'Installing…'
     : snapshotLoading
       ? 'Checking…'
-      : healthUnresolved
-        ? 'Health unavailable'
+      : healthUnresolved || notCheckedYet
+        ? 'Not checked yet'
         : healthLabel;
   const snapshotBadgePulse =
-    !isInstalling && !snapshotLoading && !healthUnresolved && healthLevel !== 'healthy';
+    !isInstalling && !snapshotLoading && !healthUnresolved && !notCheckedYet && healthLevel !== 'healthy';
 
   const snapshotDescription = isInstalling
-    ? 'Health checks start once the OS install finishes and the guest agent connects.'
+    ? 'Health checks will start automatically once the OS finishes installing.'
     : snapshotLoading
-      ? 'Running health checks…'
+      ? 'Checking desktop health…'
       : healthUnresolved
-        ? 'The latest health snapshot could not be loaded.'
-        : totalProblems === 0
-          ? 'No detected issues for this VM.'
-          : `${totalProblems} detected issue${totalProblems !== 1 ? 's' : ''}.`;
+        ? 'We could not complete the latest health check.'
+        : notCheckedYet
+          ? isPaused
+            ? 'This desktop is paused. Resume it to run a health check.'
+            : !isRunning
+              ? 'This desktop is turned off. Start it to run a health check.'
+              : 'Run a quick check to inspect system health and detect issues.'
+          : totalProblems === 0
+            ? 'Everything looks good — no issues detected.'
+            : `${totalProblems} detected issue${totalProblems !== 1 ? 's' : ''} to review.`;
+
+  const friendlyHealthError = formatFriendlyHealthError(healthError, isPaused, isRunning);
 
   const retryHealthSnapshot = () => {
     if (vmId && healthCheckReady) dispatch(fetchVMHealthSnapshot({ vmId }));
   };
 
+  const quickActions = [
+    { id: 'scripts', label: 'Apply Tweaks', icon: <FileCode size={14} /> },
+    { id: 'firewall', label: 'Firewall', icon: <Shield size={14} /> },
+    { id: 'backups', label: 'Backups', icon: <Database size={14} /> },
+    { id: 'install-logs', label: 'Install Logs', icon: <ScrollText size={14} /> },
+  ];
+
   return (
     <Page>
+        {onNavigateTab ? (
+          <Card variant="default" spotlight={false} glow={false}>
+            <ResponsiveStack
+              direction={{ base: 'col', sm: 'row' }}
+              gap={3}
+              align={{ base: 'start', sm: 'center' }}
+              justify="between"
+            >
+              <span className="text-xs font-medium uppercase tracking-wider text-fg-muted">
+                Quick actions
+              </span>
+              <ResponsiveStack direction="row" gap={2} align="center" wrap>
+                {quickActions.map((item) => (
+                  <Button
+                    key={item.id}
+                    size="sm"
+                    variant="secondary"
+                    icon={item.icon}
+                    onClick={() => onNavigateTab(item.id)}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </ResponsiveStack>
+            </ResponsiveStack>
+          </Card>
+        ) : null}
+
         <Card
           variant="default"
           spotlight={false}
           glow={false}
           leadingIcon={<Heart size={18} />}
           leadingIconTone={
-            snapshotLoading || healthUnresolved
+            isInstalling || snapshotLoading || healthUnresolved || notCheckedYet
               ? 'neutral'
               : healthLevel === 'healthy' ? 'green' : healthLevel === 'degraded' ? 'amber' : 'rose'
           }
@@ -226,13 +300,27 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
                 {snapshotBadgeLabel}
               </Badge>
               {lastCheckTime ? (
-                <span>
-                  last check {new Date(lastCheckTime).toLocaleTimeString()}
+                <span className="text-xs font-normal text-fg-muted">
+                  Checked {new Date(lastCheckTime).toLocaleTimeString()}
                 </span>
               ) : null}
             </ResponsiveStack>
           }
           description={snapshotDescription}
+          actions={
+            healthCheckReady ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<RefreshCw size={14} />}
+                onClick={retryHealthSnapshot}
+                loading={healthLoading}
+                disabled={healthLoading}
+              >
+                {healthUnresolved ? 'Retry' : 'Run Health Check'}
+              </Button>
+            ) : undefined
+          }
         >
           {snapshotLoading ? (
             <ResponsiveStack direction="col" gap={2}>
@@ -241,22 +329,26 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
             </ResponsiveStack>
           ) : healthUnresolved ? (
             <Alert
-              tone="danger"
+              tone="warning"
               size="sm"
               icon={<AlertTriangle size={14} />}
-              title="Couldn't load the health snapshot"
+              title="Health check didn't complete"
               actions={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<RefreshCw size={14} />}
-                  onClick={retryHealthSnapshot}
-                >
-                  Retry
-                </Button>
+                healthCheckReady ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<RefreshCw size={14} />}
+                    onClick={retryHealthSnapshot}
+                    loading={healthLoading}
+                    disabled={healthLoading}
+                  >
+                    Retry
+                  </Button>
+                ) : undefined
               }
             >
-              {healthError}
+              {friendlyHealthError}
             </Alert>
           ) : totalProblems > 0 ? (
             <ResponsiveStack direction="row" gap={2} wrap>
@@ -307,8 +399,14 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
           title="Live resources"
           description={
             hasMetrics
-              ? 'Instant readings from the running VM.'
-              : 'The VM is not reporting live metrics right now.'
+              ? 'Instant readings from the running desktop.'
+              : isInstalling
+                ? 'Waiting for operating system installation to finish.'
+                : healthCheckReady
+                  ? 'Waiting for the next telemetry update from this desktop.'
+                  : isPaused
+                    ? 'Metrics are paused while this desktop is suspended.'
+                    : 'Start this desktop to view live resource usage.'
           }
         >
           {hasMetrics ? (
@@ -356,8 +454,24 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
             <EmptyState
               variant="inline"
               icon={<Cpu size={14} />}
-              title="No live metrics"
-              description="Start the desktop and install InfiniService to see CPU, memory, disk and network usage here."
+              title={
+                isInstalling
+                  ? 'Installing operating system…'
+                  : healthCheckReady
+                    ? 'Waiting for live telemetry…'
+                    : isPaused
+                      ? 'Desktop is paused'
+                      : 'Desktop is turned off'
+              }
+              description={
+                isInstalling
+                  ? 'Live CPU, memory, disk and network metrics will appear automatically once setup finishes.'
+                  : healthCheckReady
+                    ? 'The desktop is running. Live CPU, memory, disk and network metrics appear once InfiniService reports its next heartbeat.'
+                    : isPaused
+                      ? 'Resume the desktop to see real-time CPU, memory, disk and network usage here.'
+                      : 'Start the desktop to see live CPU, memory, disk and network usage here.'
+              }
             />
           )}
         </Card>

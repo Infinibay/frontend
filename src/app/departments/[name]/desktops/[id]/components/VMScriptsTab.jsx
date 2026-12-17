@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Card,
+  Checkbox,
   CodeBlock,
   Dialog,
   DialogTitle,
@@ -30,11 +31,14 @@ import {
   FileCode,
   Play,
   RefreshCw,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import {
   useDepartmentScriptsQuery,
+  useScriptsQuery,
   useExecuteScriptMutation,
+  useScheduleScriptMutation,
   useScriptExecutionsQuery,
   useScriptQuery,
   useVmUsersQuery,
@@ -44,6 +48,12 @@ import { getSocketService } from '@/services/socketService';
 import { toast } from 'sonner';
 import { validateScriptInput } from '@/utils/validateScriptInput';
 import { parseScriptError } from '@/utils/parseScriptError';
+import {
+  getTweakMeta,
+  normalizeVmDistro,
+  scriptMatchesVmOs,
+  TWEAK_PACKS,
+} from '@/utils/tweakCatalog';
 
 const statusToTone = (status) => {
   switch (status) {
@@ -79,9 +89,11 @@ const StatusIcon = ({ status }) => {
   }
 };
 
-export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departmentId }) {
-  const isReady = vmStatus === 'running' && !!vmSetupComplete;
+export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, vmOs, departmentId }) {
+  const isReady = (vmStatus || '').toLowerCase() === 'running' && !!vmSetupComplete;
   const [selectedScript, setSelectedScript] = useState(null);
+  const [selectedTweakIds, setSelectedTweakIds] = useState([]);
+  const [batchApplying, setBatchApplying] = useState(false);
   const [inputValues, setInputValues] = useState({});
   const [showExecuteDialog, setShowExecuteDialog] = useState(false);
   const [showLogsDialog, setShowLogsDialog] = useState(false);
@@ -90,14 +102,28 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
   const [validationErrors, setValidationErrors] = useState({});
 
   const {
-    data: scriptsData,
-    loading: scriptsLoading,
-    error: scriptsError,
-    refetch: refetchScripts,
+    data: deptScriptsData,
+    loading: deptLoading,
+    error: deptError,
+    refetch: refetchDeptScripts,
   } = useDepartmentScriptsQuery({
     variables: { departmentId },
     skip: !departmentId,
   });
+
+  const {
+    data: allScriptsData,
+    loading: allLoading,
+    error: allError,
+    refetch: refetchAllScripts,
+  } = useScriptsQuery();
+
+  const scriptsLoading = deptLoading || allLoading;
+  const scriptsError = deptError || allError;
+  const refetchScripts = () => {
+    if (departmentId) refetchDeptScripts();
+    refetchAllScripts();
+  };
 
   const {
     data: executionsData,
@@ -119,14 +145,10 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
   });
 
   const [executeScript, { loading: executing }] = useExecuteScriptMutation();
+  const [scheduleScript] = useScheduleScriptMutation();
 
   useEffect(() => {
     const socketService = getSocketService();
-    // The backend (ScriptsEventManager) emits `scripts:execution_started|
-    // execution_completed|execution_cancelled` — NOT `script_execution_*`. The
-    // events/page.js, ExecutionLogsTab and ScheduleTab all use the `execution_*`
-    // names; using anything else means this tab never receives realtime updates.
-    // The execution payload's data carries machineId (but no scriptName).
     const unsubscribe = socketService.subscribeToAllResourceEvents(
       'scripts',
       (action, data) => {
@@ -134,13 +156,13 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
           refetchExecutions();
           switch (action) {
             case 'execution_started':
-              toast.info('Script execution started');
+              toast.info('Tweak / script started');
               break;
             case 'execution_completed':
               if (data.data.status === 'SUCCESS') {
-                toast.success('Script completed successfully');
+                toast.success('Tweak / script completed successfully');
               } else {
-                toast.error('Script execution failed');
+                toast.error('Tweak / script execution failed');
               }
               break;
             case 'execution_cancelled':
@@ -149,14 +171,30 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
           }
         }
       },
-      [
-        'execution_started',
-        'execution_completed',
-        'execution_cancelled',
-      ],
+      ['execution_started', 'execution_completed', 'execution_cancelled']
     );
     return () => unsubscribe();
   }, [vmId, refetchExecutions]);
+
+  // Merge built-in system tweaks + department-assigned custom scripts, filtered to this VM's OS
+  const scripts = useMemo(() => {
+    const map = new Map();
+    (allScriptsData?.scripts || []).forEach((s) => {
+      if (s.isSystem && !getTweakMeta(s).comingSoon) map.set(s.id, s);
+    });
+    (deptScriptsData?.departmentScripts || []).forEach((s) => {
+      if (!getTweakMeta(s).comingSoon) map.set(s.id, s);
+    });
+    return Array.from(map.values()).filter((s) => scriptMatchesVmOs(s, vmOs));
+  }, [allScriptsData, deptScriptsData, vmOs]);
+
+  const vmDistro = normalizeVmDistro(vmOs);
+  const starterPack = useMemo(() => {
+    const pack = TWEAK_PACKS.find((p) => p.distro === vmDistro);
+    if (!pack) return null;
+    const matched = scripts.filter((s) => pack.keys.includes(getTweakMeta(s).key));
+    return matched.length > 0 ? { ...pack, scripts: matched } : null;
+  }, [vmDistro, scripts]);
 
   const validateInputs = () => {
     const errors = {};
@@ -173,8 +211,6 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
 
   useEffect(() => {
     if (showExecuteDialog && scriptData?.script?.parsedInputs) {
-      // Intentional: live validation while the dialog is open.
-       
       validateInputs();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,31 +224,109 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
     setShowExecuteDialog(true);
   };
 
+  const runBatchScripts = async (targetScripts) => {
+    if (!targetScripts.length) return;
+    setBatchApplying(true);
+    let ok = 0;
+    let failed = 0;
+    try {
+      for (const script of targetScripts) {
+        try {
+          if (isReady) {
+            const res = await executeScript({
+              variables: {
+                input: {
+                  scriptId: script.id,
+                  machineId: vmId,
+                  inputValues: {},
+                },
+              },
+            });
+            if (res.data?.executeScript?.success === false) {
+              failed += 1;
+            } else {
+              ok += 1;
+            }
+          } else {
+            const res = await scheduleScript({
+              variables: {
+                input: {
+                  scriptId: script.id,
+                  machineIds: [vmId],
+                  inputValues: {},
+                  scheduleType: 'IMMEDIATE',
+                },
+              },
+            });
+            if (res.data?.scheduleScript?.success === false) {
+              failed += 1;
+            } else {
+              ok += 1;
+            }
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      if (failed === 0) {
+        toast.success(
+          isReady
+            ? `Applied ${ok} tweak${ok === 1 ? '' : 's'} unattended`
+            : `Queued ${ok} tweak${ok === 1 ? '' : 's'} — will run automatically when this desktop starts`
+        );
+        setSelectedTweakIds([]);
+      } else if (ok > 0) {
+        toast.warning(`${ok} succeeded, ${failed} failed`);
+      } else {
+        toast.error('Failed to apply selected tweaks');
+      }
+      refetchExecutions();
+    } finally {
+      setBatchApplying(false);
+    }
+  };
+
   const handleExecute = async () => {
     if (!validateInputs()) {
       toast.error('Please fix validation errors before executing');
       return;
     }
     try {
-      const res = await executeScript({
-        variables: {
-          input: {
-            scriptId: selectedScript.id,
-            machineId: vmId,
-            inputValues,
-            runAs: runAsUser,
+      if (isReady) {
+        const res = await executeScript({
+          variables: {
+            input: {
+              scriptId: selectedScript.id,
+              machineId: vmId,
+              inputValues,
+              runAs: runAsUser,
+            },
           },
-        },
-      });
-      // ExecuteScript resolves HTTP 200 with { success, message, error } even on a
-      // resolver-level failure (Apollo does not throw). Treat success:false as an
-      // error: keep the dialog open and surface the server message.
-      const r = res.data?.executeScript;
-      if (r && r.success === false) {
-        toast.error(r.error || r.message || 'Script execution failed');
-        return;
+        });
+        const r = res.data?.executeScript;
+        if (r && r.success === false) {
+          toast.error(r.error || r.message || 'Script execution failed');
+          return;
+        }
+        toast.success('Tweak / script execution started');
+      } else {
+        const res = await scheduleScript({
+          variables: {
+            input: {
+              scriptId: selectedScript.id,
+              machineIds: [vmId],
+              inputValues,
+              scheduleType: 'IMMEDIATE',
+            },
+          },
+        });
+        const r = res.data?.scheduleScript;
+        if (r && r.success === false) {
+          toast.error(r.error || 'Could not queue script');
+          return;
+        }
+        toast.success('Queued — will run automatically once this desktop is running');
       }
-      toast.success('Script execution started');
       setShowExecuteDialog(false);
       setInputValues({});
       refetchExecutions();
@@ -221,11 +335,17 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
     }
   };
 
-  const runAsOptions = (usersData?.vmUsers || ['system', 'administrator']).map(
-    (u) => ({ value: u, label: u }),
-  );
+  const toggleSelect = (id) => {
+    setSelectedTweakIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
 
-  const scripts = scriptsData?.departmentScripts || [];
+  const runAsOptions = (usersData?.vmUsers || ['system', 'administrator']).map((u) => ({
+    value: u,
+    label: u,
+  }));
+
   const executions = executionsData?.scriptExecutions || [];
 
   const timelineEvents = executions.map((exec) => {
@@ -236,7 +356,7 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
       id: exec.id,
       title: (
         <ResponsiveStack direction="row" gap={2} align="center" wrap>
-          <span>{exec.script.name}</span>
+          <span>{getTweakMeta(exec.script).friendlyName}</span>
           <Badge tone={statusToTone(exec.status)}>{exec.status}</Badge>
         </ResponsiveStack>
       ),
@@ -269,126 +389,207 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
   return (
     <>
       <Page>
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<FileCode size={18} />}
-          leadingIconTone="purple"
-          title="Available scripts"
-          description={`${scripts.length} script${scripts.length === 1 ? '' : 's'}`}
-        >
-          {scriptsLoading && !scriptsData ? (
-            <LoadingOverlay label="Loading scripts…" />
-          ) : scriptsError && !scriptsData ? (
-            <Alert
-              tone="danger"
-              icon={<AlertCircle size={14} />}
-              title="Could not load scripts"
-              actions={
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<RefreshCw size={14} />}
-                  onClick={() => refetchScripts()}
-                >
-                  Retry
-                </Button>
-              }
-            >
-              {scriptsError.message}
+        <ResponsiveStack direction="col" gap={5}>
+          {!isReady ? (
+            <Alert tone="info" title="Desktop is not currently running">
+              Any tweak you apply right now will be queued automatically and executed via InfiniService as soon as this desktop starts.
             </Alert>
-          ) : !departmentId ? (
-            <EmptyState
-              variant="dashed"
-              icon={<FileCode size={18} />}
-              title="This desktop is not assigned to a department"
-              description="Scripts are published per department. Assign this desktop to a department to run scripts here."
-            />
-          ) : scripts.length === 0 ? (
-            <EmptyState
-              variant="dashed"
-              icon={<FileCode size={18} />}
-              title="No scripts available for this department"
-              description="Ask an admin to publish a script to your department to run it here."
-            />
-          ) : (
-            <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
-              {scripts.map((script) => (
-                <Card
-                  key={script.id}
-                  variant="default"
-                  spotlight={false}
-                  glow={false}
-                  fullHeight
-                  leadingIcon={<FileCode size={18} />}
-                  leadingIconTone="sky"
-                  title={script.name}
-                  description={script.description || 'No description'}
-                  footer={
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Play size={12} />}
-                      onClick={() => openExecute(script)}
-                      disabled={!isReady}
-                    >
-                      Run
-                    </Button>
-                  }
-                >
-                  <ResponsiveStack direction="row" gap={2} wrap>
-                    {script.os.map((os) => (
-                      <Badge key={os} tone="neutral">
-                        {os}
-                      </Badge>
-                    ))}
-                  </ResponsiveStack>
-                </Card>
-              ))}
-            </ResponsiveGrid>
-          )}
-        </Card>
+          ) : null}
 
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Clock size={18} />}
-          leadingIconTone="neutral"
-          title="Execution history"
-        >
-          {executionsLoading && !executionsData ? (
-            <LoadingOverlay label="Loading history…" />
-          ) : executionsError && !executionsData ? (
-            <Alert
-              tone="danger"
-              icon={<AlertCircle size={14} />}
-              title="Could not load execution history"
-              actions={
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<RefreshCw size={14} />}
-                  onClick={() => refetchExecutions()}
-                >
-                  Retry
-                </Button>
-              }
-            >
-              {executionsError.message}
-            </Alert>
-          ) : executions.length === 0 ? (
-            <EmptyState
-              variant="dashed"
-              icon={<Clock size={18} />}
-              title="No script executions yet"
-              description="Run a script from the list above to see its history here."
-            />
-          ) : (
-            <Timeline events={timelineEvents} />
-          )}
-        </Card>
+          {starterPack ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent/[0.08] p-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={15} className="text-accent" />
+                  <span className="text-sm font-semibold text-fg">
+                    1-Click Pack: {starterPack.title}
+                  </span>
+                  <Badge tone="success">Recommended</Badge>
+                </div>
+                <p className="text-xs text-fg-muted m-0">{starterPack.description}</p>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Play size={13} />}
+                loading={batchApplying}
+                onClick={() => runBatchScripts(starterPack.scripts)}
+              >
+                {isReady
+                  ? `Apply pack (${starterPack.scripts.length})`
+                  : `Queue pack for next boot (${starterPack.scripts.length})`}
+              </Button>
+            </div>
+          ) : null}
+
+          <Card
+            variant="default"
+            spotlight={false}
+            glow={false}
+            leadingIcon={<Sparkles size={18} />}
+            leadingIconTone="purple"
+            title="Tweaks & scripts for this desktop"
+            description={`${scripts.length} compatible ${scripts.length === 1 ? 'option' : 'options'} — runs unattended via InfiniService`}
+            footer={
+              selectedTweakIds.length > 0 ? (
+                <ResponsiveStack direction="row" gap={2} align="center">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Play size={13} />}
+                    loading={batchApplying}
+                    onClick={() =>
+                      runBatchScripts(scripts.filter((s) => selectedTweakIds.includes(s.id)))
+                    }
+                  >
+                    {isReady
+                      ? `Apply ${selectedTweakIds.length} selected`
+                      : `Queue ${selectedTweakIds.length} selected`}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelectedTweakIds([])}
+                  >
+                    Clear
+                  </Button>
+                </ResponsiveStack>
+              ) : null
+            }
+          >
+            {scriptsLoading && !allScriptsData ? (
+              <LoadingOverlay label="Loading tweaks & scripts…" />
+            ) : scriptsError && !allScriptsData ? (
+              <Alert
+                tone="danger"
+                icon={<AlertCircle size={14} />}
+                title="Could not load scripts"
+                actions={
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<RefreshCw size={14} />}
+                    onClick={() => refetchScripts()}
+                  >
+                    Retry
+                  </Button>
+                }
+              >
+                {scriptsError.message}
+              </Alert>
+            ) : scripts.length === 0 ? (
+              <EmptyState
+                variant="dashed"
+                icon={<FileCode size={18} />}
+                title="No compatible tweaks or scripts"
+                description="Create a custom script in Tweaks & Scripts to run it on this desktop."
+              />
+            ) : (
+              <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
+                {scripts.map((script) => {
+                  const meta = getTweakMeta(script);
+                  const checked = selectedTweakIds.includes(script.id);
+                  const canMultiSelect = !script.hasInputs;
+                  return (
+                    <div
+                      key={script.id}
+                      className={`flex flex-col justify-between gap-3 rounded-xl border p-4 transition ${
+                        checked
+                          ? 'border-accent bg-accent/[0.08]'
+                          : 'border-white/10 bg-surface-1 hover:border-white/20'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start gap-2.5">
+                          {canMultiSelect ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleSelect(script.id)}
+                              className="mt-0.5"
+                              aria-label={`Select ${meta.friendlyName}`}
+                            >
+                              <Checkbox checked={checked} onChange={() => {}} />
+                            </button>
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-fg leading-snug">
+                              {meta.friendlyName}
+                            </div>
+                            <p className="text-xs text-fg-muted mt-1 m-0 leading-relaxed">
+                              {meta.summary}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {meta.badges.map((b) => (
+                            <Badge key={b.label} tone={b.tone}>
+                              {b.label}
+                            </Badge>
+                          ))}
+                          {script.hasInputs ? (
+                            <Badge tone="info">{script.inputCount} input{script.inputCount === 1 ? '' : 's'}</Badge>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end pt-2 border-t border-white/5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<Play size={12} />}
+                          onClick={() => openExecute(script)}
+                        >
+                          {isReady ? 'Apply' : 'Queue'}
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </ResponsiveGrid>
+            )}
+          </Card>
+
+          <Card
+            variant="default"
+            spotlight={false}
+            glow={false}
+            leadingIcon={<Clock size={18} />}
+            leadingIconTone="neutral"
+            title="Execution history"
+          >
+            {executionsLoading && !executionsData ? (
+              <LoadingOverlay label="Loading history…" />
+            ) : executionsError && !executionsData ? (
+              <Alert
+                tone="danger"
+                icon={<AlertCircle size={14} />}
+                title="Could not load execution history"
+                actions={
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<RefreshCw size={14} />}
+                    onClick={() => refetchExecutions()}
+                  >
+                    Retry
+                  </Button>
+                }
+              >
+                {executionsError.message}
+              </Alert>
+            ) : executions.length === 0 ? (
+              <EmptyState
+                variant="dashed"
+                icon={<Clock size={18} />}
+                title="No tweaks or scripts run yet"
+                description="Apply any tweak above to see its status and logs here."
+              />
+            ) : (
+              <Timeline events={timelineEvents} />
+            )}
+          </Card>
+        </ResponsiveStack>
       </Page>
 
       <Dialog
@@ -397,62 +598,61 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
         size="lg"
       >
         <DialogTitle>
-          {selectedScript ? `Execute: ${selectedScript.name}` : 'Execute script'}
+          {selectedScript ? `Apply: ${getTweakMeta(selectedScript).friendlyName}` : 'Apply tweak'}
         </DialogTitle>
-        <DialogDescription>{selectedScript?.description}</DialogDescription>
+        <DialogDescription>
+          {selectedScript ? getTweakMeta(selectedScript).summary : ''}
+        </DialogDescription>
         <DialogBody>
-        <ResponsiveStack direction="col" gap={4}>
-          {scriptLoading ? (
-            <ResponsiveStack direction="row" gap={3} align="center" justify="center">
-              <Spinner />
-              <span>Loading script details…</span>
-            </ResponsiveStack>
-          ) : scriptData?.script?.parsedInputs?.length > 0 ? (
-            <ResponsiveStack direction="col" gap={4}>
-              {scriptData.script.parsedInputs.map((input) => (
-                <ScriptInputRenderer
-                  key={input.name}
-                  input={input}
-                  value={inputValues[input.name] ?? input.default ?? ''}
-                  onChange={(value) =>
-                    setInputValues((prev) => ({ ...prev, [input.name]: value }))
-                  }
-                  error={validationErrors[input.name]}
+          <ResponsiveStack direction="col" gap={4}>
+            {scriptLoading ? (
+              <ResponsiveStack direction="row" gap={3} align="center" justify="center">
+                <Spinner />
+                <span>Loading details…</span>
+              </ResponsiveStack>
+            ) : scriptData?.script?.parsedInputs?.length > 0 ? (
+              <ResponsiveStack direction="col" gap={4}>
+                {scriptData.script.parsedInputs.map((input) => (
+                  <ScriptInputRenderer
+                    key={input.name}
+                    input={input}
+                    value={inputValues[input.name] ?? input.default ?? ''}
+                    onChange={(value) =>
+                      setInputValues((prev) => ({ ...prev, [input.name]: value }))
+                    }
+                    error={validationErrors[input.name]}
+                  />
+                ))}
+              </ResponsiveStack>
+            ) : (
+              <Alert tone="info">
+                No extra configuration required — ready to run unattended.
+              </Alert>
+            )}
+
+            {Object.keys(validationErrors).length > 0 ? (
+              <Alert tone="warning">
+                Please fix the errors above before applying.
+              </Alert>
+            ) : null}
+
+            {isReady ? (
+              <FormField
+                label="Run as"
+                helper="Administrator / System runs with elevated privileges automatically."
+              >
+                <Select
+                  value={runAsUser}
+                  onChange={setRunAsUser}
+                  options={runAsOptions}
+                  placeholder="Select user"
                 />
-              ))}
-            </ResponsiveStack>
-          ) : (
-            <EmptyState
-              variant="inline"
-              icon={<FileCode size={14} />}
-              title="This script has no input parameters."
-            />
-          )}
-
-          {Object.keys(validationErrors).length > 0 ? (
-            <Alert tone="warning">
-              Please fix the errors above before executing.
-            </Alert>
-          ) : null}
-
-          <FormField
-            label="Run as"
-            helper="On Windows, selecting Administrator or System runs with elevated privileges. Linux Run As support coming in a future update."
-          >
-            <Select
-              value={runAsUser}
-              onChange={setRunAsUser}
-              options={runAsOptions}
-              placeholder="Select user"
-            />
-          </FormField>
-        </ResponsiveStack>
+              </FormField>
+            ) : null}
+          </ResponsiveStack>
         </DialogBody>
         <DialogButtons align="end">
-          <Button
-            variant="secondary"
-            onClick={() => setShowExecuteDialog(false)}
-          >
+          <Button variant="secondary" onClick={() => setShowExecuteDialog(false)}>
             Cancel
           </Button>
           <Button
@@ -465,7 +665,7 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
               Object.keys(validationErrors).length > 0
             }
           >
-            {executing ? 'Executing…' : 'Execute'}
+            {executing ? 'Applying…' : isReady ? 'Apply now' : 'Queue for next boot'}
           </Button>
         </DialogButtons>
       </Dialog>
@@ -478,37 +678,37 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, departme
         <DialogTitle>Execution logs</DialogTitle>
         <DialogDescription>{selectedExecution?.script?.name}</DialogDescription>
         <DialogBody>
-        <ResponsiveStack direction="col" gap={4}>
-          {selectedExecution?.stdout ? (
-            <Card
-              variant="default"
-              spotlight={false}
-              glow={false}
-              title="Standard output"
-            >
-              <CodeBlock lang="bash" code={selectedExecution.stdout} />
-            </Card>
-          ) : null}
-          {selectedExecution?.stderr ? (
-            <Card
-              variant="default"
-              spotlight={false}
-              glow={false}
-              leadingIcon={<XCircle size={18} />}
-              leadingIconTone="rose"
-              title="Standard error"
-            >
-              <CodeBlock lang="bash" code={selectedExecution.stderr} />
-            </Card>
-          ) : null}
-          {!selectedExecution?.stdout && !selectedExecution?.stderr ? (
-            <EmptyState
-              variant="inline"
-              icon={<FileCode size={14} />}
-              title="No logs available for this execution."
-            />
-          ) : null}
-        </ResponsiveStack>
+          <ResponsiveStack direction="col" gap={4}>
+            {selectedExecution?.stdout ? (
+              <Card
+                variant="default"
+                spotlight={false}
+                glow={false}
+                title="Output"
+              >
+                <CodeBlock lang="bash" code={selectedExecution.stdout} />
+              </Card>
+            ) : null}
+            {selectedExecution?.stderr ? (
+              <Card
+                variant="default"
+                spotlight={false}
+                glow={false}
+                leadingIcon={<XCircle size={18} />}
+                leadingIconTone="rose"
+                title="Errors"
+              >
+                <CodeBlock lang="bash" code={selectedExecution.stderr} />
+              </Card>
+            ) : null}
+            {!selectedExecution?.stdout && !selectedExecution?.stderr ? (
+              <EmptyState
+                variant="inline"
+                icon={<FileCode size={14} />}
+                title="No output was logged for this execution."
+              />
+            ) : null}
+          </ResponsiveStack>
         </DialogBody>
         <DialogButtons align="end">
           <Button variant="primary" onClick={() => setShowLogsDialog(false)}>

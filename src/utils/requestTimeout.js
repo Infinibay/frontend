@@ -9,6 +9,7 @@
 // generous bound instead.
 
 export const QUERY_TIMEOUT_MS = 30_000;
+export const LONG_QUERY_TIMEOUT_MS = 120_000; // 2 min — covers live guest health snapshots
 export const MUTATION_TIMEOUT_MS = 300_000; // 5 min — covers slow VM lifecycle ops
 
 /**
@@ -30,7 +31,13 @@ export function timeoutForRequestBody(body) {
       // "mutation" doesn't match.
       return typeof q === 'string' && /^[^\S\n]*mutation[\s({]/m.test(q);
     });
-    return anyMutation ? MUTATION_TIMEOUT_MS : QUERY_TIMEOUT_MS;
+    if (anyMutation) return MUTATION_TIMEOUT_MS;
+    const anyLongQuery = ops.some((op) => {
+      const name = op?.operationName;
+      const q = op?.query;
+      return name === 'GetVmHealthStatus' || (typeof q === 'string' && q.includes('getVMHealthStatus'));
+    });
+    return anyLongQuery ? LONG_QUERY_TIMEOUT_MS : QUERY_TIMEOUT_MS;
   } catch {
     return QUERY_TIMEOUT_MS;
   }

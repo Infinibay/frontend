@@ -19,9 +19,9 @@ import { fetchTemplateCategories } from '@/state/slices/templateCategories';
 const EMPTY = {
   name: '',
   description: '',
-  cores: '',
-  ram: '',
-  storage: '',
+  cores: 4,
+  ram: 8,
+  storage: 50,
   categoryId: '',
   osType: '',
   applicationIds: [],

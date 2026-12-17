@@ -26,7 +26,7 @@ import { fetchVms } from '@/state/slices/vms';
 import { fetchDepartments } from '@/state/slices/departments';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
-import { useGetSystemResourcesQuery } from '@/gql/hooks';
+import { useGetSystemResourcesQuery, useGetNodeInventoryQuery } from '@/gql/hooks';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusChip } from '@/components/common/StatusChip';
 import { OnboardingBanner } from '@/components/overview/OnboardingBanner';
@@ -134,6 +134,11 @@ export default function OverviewPage() {
   } = useGetSystemResourcesQuery({
     fetchPolicy: 'cache-and-network'
   });
+
+  const { data: nodeSummaryData } = useGetNodeInventoryQuery({
+    fetchPolicy: 'cache-and-network'
+  });
+  const staleNodes = nodeSummaryData?.nodeInventorySummary?.staleNodes ?? 0;
 
   // No polling: host CPU/RAM/disk changes as VMs are created/removed/powered,
   // so refetch on 'vms' events over the websocket instead of every 15s.
@@ -255,7 +260,7 @@ export default function OverviewPage() {
     []
   );
 
-  // Weighted attention banner: green muted strip on OK, red on alerts.
+  // Weighted attention banner: red on load errors, amber on degraded/stale nodes, green when healthy.
   const attentionBanner = anyError ?
   <div className="flex items-start gap-3 rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2">
       <AlertCircle size={18} className="text-danger shrink-0 mt-0.5" />
@@ -276,6 +281,29 @@ export default function OverviewPage() {
         Retry
       </Button>
     </div> :
+  staleNodes > 0 ?
+  <div className="flex items-center gap-3 rounded-md border-l-2 border-warning bg-warning/10 px-3 py-2">
+      <AlertCircle size={16} className="text-warning shrink-0" />
+      <div className="flex-1 text-sm">
+        <span className="text-fg font-medium">
+          {staleNodes} infrastructure {staleNodes === 1 ? 'node needs' : 'nodes need'} attention
+        </span>
+        {stats.total > 0 ?
+      <span className="text-fg-muted">
+            {' '}· {stats.running} of {stats.total} desktops running
+            {stats.departments > 0 ? ` across ${stats.departments} department${stats.departments !== 1 ? 's' : ''}` : ''}
+          </span> :
+      null}
+      </div>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<ArrowUpRight size={14} />}
+        onClick={() => router.push('/infrastructure')}
+        className="shrink-0">
+        Inspect nodes
+      </Button>
+    </div> :
 
   <div className="flex items-center gap-3 rounded-md border-l-2 border-success/40 bg-success/5 px-3 py-2">
       <CheckCircle2 size={16} className="text-success shrink-0" />
@@ -288,6 +316,14 @@ export default function OverviewPage() {
           </span> :
       null}
       </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<Plus size={14} />}
+        onClick={() => router.push('/desktops/new')}
+        className="shrink-0">
+        New Desktop
+      </Button>
     </div>;
 
 

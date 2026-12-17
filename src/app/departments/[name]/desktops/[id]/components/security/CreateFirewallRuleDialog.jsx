@@ -65,26 +65,41 @@ const EMPTY_FORM = {
   overridesDept: false,
 };
 
+const POPULAR_CHIPS = [
+  { id: 'https', label: 'HTTPS (443)' },
+  { id: 'http', label: 'HTTP (80)' },
+  { id: 'ssh', label: 'SSH (22)' },
+  { id: 'rdp', label: 'RDP (3389)' },
+  { id: 'postgresql', label: 'PostgreSQL (5432)' },
+  { id: 'mysql', label: 'MySQL (3306)' },
+];
+
 const ACTION_OPTIONS = [
   { value: 'ACCEPT', label: '✓ Allow traffic' },
   { value: 'DROP', label: '✗ Block traffic' },
 ];
 const DIRECTION_OPTIONS = [
-  { value: 'IN', label: '↓ Inbound' },
-  { value: 'OUT', label: '↑ Outbound' },
-  { value: 'INOUT', label: '↔ Bidirectional' },
+  { value: 'IN', label: '↓ Incoming (to this desktop)' },
+  { value: 'OUT', label: '↑ Outgoing (from this desktop)' },
+  { value: 'INOUT', label: '⇅ Both directions' },
 ];
 const PROTOCOL_OPTIONS = [
-  { value: 'TCP', label: 'TCP' },
-  { value: 'UDP', label: 'UDP' },
-  { value: 'ICMP', label: 'ICMP' },
+  { value: 'TCP', label: 'TCP (most apps & web)' },
+  { value: 'UDP', label: 'UDP (DNS, streaming, games)' },
+  { value: 'ICMP', label: 'ICMP (ping)' },
 ];
 const PRIORITY_OPTIONS = [
-  { value: 'HIGH', label: '● High (200)' },
-  { value: 'MEDIUM', label: '● Medium (500)' },
-  { value: 'LOW', label: '● Low (800)' },
-  { value: 'CUSTOM', label: '⚙ Custom' },
+  { value: 'HIGH', label: '● High (200) — checked first' },
+  { value: 'MEDIUM', label: '● Medium (500) — default' },
+  { value: 'LOW', label: '● Low (800) — checked later' },
+  { value: 'CUSTOM', label: '⚙ Custom number' },
 ];
+
+const directionSummary = (dir) => {
+  if (dir === 'IN') return '↓ Incoming';
+  if (dir === 'OUT') return '↑ Outgoing';
+  return '⇅ Both directions';
+};
 
 const CreateFirewallRuleDialog = ({
   vmId,
@@ -103,7 +118,7 @@ const CreateFirewallRuleDialog = ({
 
   const presetOptions = useMemo(
     () => [
-      { value: '', label: '— select a service —' },
+      { value: '', label: '— choose a service —' },
       ...SERVICE_PRESETS.map((p) => ({
         value: p.id,
         label: `${p.icon ? p.icon + ' ' : ''}${p.displayName} · ${p.category}`,
@@ -126,6 +141,10 @@ const CreateFirewallRuleDialog = ({
 
   const handlePresetChange = (presetId) => {
     setSelectedPreset(presetId);
+    if (presetId) {
+      clearFieldError('preset');
+      clearFieldError('name');
+    }
     if (!presetId) return;
     const preset = SERVICE_PRESETS.find((p) => p.id === presetId);
     if (!preset || !preset.rules.length) return;
@@ -150,22 +169,22 @@ const CreateFirewallRuleDialog = ({
 
   const validateForm = () => {
     const next = {};
-    if (!form.name.trim()) next.name = 'Rule name is required';
+    if (!form.name.trim()) next.name = 'Give this rule a short name';
     if (mode === 'simple' && !selectedPreset)
-      next.preset = 'Pick a service first';
+      next.preset = 'Pick a popular service chip or choose one from the list';
     if (mode === 'advanced') {
       const ds = Number(form.dstPortStart);
       const de = Number(form.dstPortEnd);
       if (form.dstPortStart && (isNaN(ds) || ds < 1 || ds > 65535))
-        next.dstPortStart = 'Port must be 1–65535';
+        next.dstPortStart = 'Port must be between 1 and 65535';
       if (form.dstPortEnd && (isNaN(de) || de < 1 || de > 65535))
-        next.dstPortEnd = 'Port must be 1–65535';
+        next.dstPortEnd = 'Port must be between 1 and 65535';
       if (form.dstPortStart && form.dstPortEnd && ds > de)
-        next.dstPortEnd = 'End ≥ start';
+        next.dstPortEnd = 'End port must be greater than or equal to start port';
       if (form.priorityLabel === 'CUSTOM') {
         const p = Number(form.customPriority);
         if (!form.customPriority || isNaN(p) || p < 1 || p > 1000)
-          next.customPriority = '1–1000';
+          next.customPriority = 'Enter a number between 1 and 1000';
       }
     }
     setErrors(next);
@@ -190,7 +209,7 @@ const CreateFirewallRuleDialog = ({
   // resubmit the OLD form and hit the same conflict.
   const handleSubmit = async (overridePatch = null) => {
     if (!validateForm()) {
-      toast.error('Please fix the errors above');
+      toast.error('Please fix the highlighted fields');
       return;
     }
     const effectiveForm =
@@ -261,7 +280,7 @@ const CreateFirewallRuleDialog = ({
       title={
         <ResponsiveStack direction="row" gap={2} align="center">
           <Shield size={14} />
-          <span>New firewall rule</span>
+          <span>New desktop rule</span>
         </ResponsiveStack>
       }
       footer={
@@ -281,10 +300,10 @@ const CreateFirewallRuleDialog = ({
       }
     >
       <ResponsiveStack direction="col" gap={5}>
-        <span>
-          Control network traffic for this VM. Rules here apply on top of the
-          department defaults.
-        </span>
+        <Alert tone="info" icon={<Shield size={14} />}>
+          Rules created here apply only to <strong>this desktop</strong>, on top
+          of your department&apos;s baseline rules.
+        </Alert>
 
         {validationErrors.length > 0 ? (
           <Alert
@@ -331,14 +350,36 @@ const CreateFirewallRuleDialog = ({
 
           <TabPanel value="simple">
             <ResponsiveStack direction="col" gap={4}>
+              <div className="space-y-2">
+                <span className="text-xs font-medium text-fg-muted">
+                  Popular services (click to fill)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {POPULAR_CHIPS.map((chip) => {
+                    const active = selectedPreset === chip.id;
+                    return (
+                      <Button
+                        key={chip.id}
+                        type="button"
+                        size="sm"
+                        variant={active ? 'primary' : 'secondary'}
+                        onClick={() => handlePresetChange(chip.id)}
+                      >
+                        {chip.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <FormField
-                label="Service"
+                label="Or choose another service"
                 error={errors.preset}
                 helper={
                   selectedPreset
                     ? SERVICE_PRESETS.find((p) => p.id === selectedPreset)
                         ?.description
-                    : undefined
+                    : 'Picking a service fills in the port and protocol automatically.'
                 }
               >
                 <Select
@@ -349,9 +390,31 @@ const CreateFirewallRuleDialog = ({
                 />
               </FormField>
 
-              <FormField label="Rule name" error={errors.name}>
+              {selectedPreset && form.dstPortStart ? (
+                <div className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 text-xs text-fg-muted flex items-center justify-between gap-2">
+                  <span>
+                    <strong className="text-fg">
+                      {form.action === 'ACCEPT' ? 'Allow' : 'Block'}
+                    </strong>{' '}
+                    · {directionSummary(form.direction)} ·{' '}
+                    <span className="font-mono uppercase">{form.protocol}</span>
+                  </span>
+                  <Badge tone="purple">
+                    Port {form.dstPortStart}
+                    {form.dstPortEnd && form.dstPortEnd !== form.dstPortStart
+                      ? `–${form.dstPortEnd}`
+                      : ''}
+                  </Badge>
+                </div>
+              ) : null}
+
+              <FormField
+                label="Rule name"
+                error={errors.name}
+                helper="A clear label so you remember what this rule is for."
+              >
                 <TextField
-                  placeholder="e.g. Allow HTTPS"
+                  placeholder="e.g. Allow Web Traffic"
                   value={form.name}
                   onChange={(e) => {
                     update({ name: e.target.value });
@@ -360,7 +423,10 @@ const CreateFirewallRuleDialog = ({
                 />
               </FormField>
 
-              <FormField label="Action">
+              <FormField
+                label="Action"
+                helper="Choose whether to allow or block connections for this service."
+              >
                 <Select
                   value={form.action}
                   onChange={(v) => update({ action: v })}
@@ -371,7 +437,7 @@ const CreateFirewallRuleDialog = ({
               <Checkbox
                 checked={form.overridesDept}
                 onChange={(e) => update({ overridesDept: e.target.checked })}
-                label="Override department rules (admin only)"
+                label="Override matching department rules (admin only)"
               />
             </ResponsiveStack>
           </TabPanel>
@@ -382,7 +448,7 @@ const CreateFirewallRuleDialog = ({
                 <BentoItem>
                   <FormField label="Rule name" required error={errors.name}>
                     <TextField
-                      placeholder="e.g. Allow custom app"
+                      placeholder="e.g. Allow Web Traffic"
                       value={form.name}
                       onChange={(e) => {
                         update({ name: e.target.value });
@@ -406,14 +472,14 @@ const CreateFirewallRuleDialog = ({
                 <Textarea
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
-                  placeholder="What does this rule do?"
+                  placeholder="Optional note explaining why this rule exists"
                   rows={2}
                 />
               </FormField>
 
               <Bento columns={{ base: 1, md: 2 }} gap={12}>
                 <BentoItem>
-                  <FormField label="Direction">
+                  <FormField label="Direction" helper="Which way traffic flows.">
                     <Select
                       value={form.direction}
                       onChange={(v) => update({ direction: v })}
@@ -422,7 +488,7 @@ const CreateFirewallRuleDialog = ({
                   </FormField>
                 </BentoItem>
                 <BentoItem>
-                  <FormField label="Protocol">
+                  <FormField label="Protocol" helper="Use TCP if you are unsure.">
                     <Select
                       value={form.protocol}
                       onChange={(v) => update({ protocol: v })}
@@ -433,13 +499,13 @@ const CreateFirewallRuleDialog = ({
               </Bento>
 
               <FormField
-                label="Destination ports"
-                helper="Leave end empty for a single port."
+                label="Port or port range"
+                helper="Leave the second box empty for a single port (for example, 443)."
               >
                 <Bento columns={{ base: 1, md: 2 }} gap={8}>
                   <BentoItem>
                     <TextField
-                      placeholder="Start"
+                      placeholder="Port (e.g. 443)"
                       value={form.dstPortStart}
                       onChange={(e) => {
                         update({ dstPortStart: e.target.value });
@@ -450,8 +516,8 @@ const CreateFirewallRuleDialog = ({
                   </BentoItem>
                   <BentoItem>
                     <TextField
-                      aria-label="Destination port end (optional)"
-                      placeholder="End (optional)"
+                      aria-label="End port (optional)"
+                      placeholder="End port (optional)"
                       value={form.dstPortEnd}
                       onChange={(e) => {
                         update({ dstPortEnd: e.target.value });
@@ -465,7 +531,7 @@ const CreateFirewallRuleDialog = ({
 
               <FormField
                 label="Priority"
-                helper="Lower numbers evaluate first."
+                helper="Lower numbers are checked first. Leave as Medium unless this rule should override others."
               >
                 <Bento columns={{ base: 1, md: 2 }} gap={8}>
                   <BentoItem>
@@ -496,7 +562,7 @@ const CreateFirewallRuleDialog = ({
               <Checkbox
                 checked={form.overridesDept}
                 onChange={(e) => update({ overridesDept: e.target.checked })}
-                label="Override department rules (admin only)"
+                label="Override matching department rules (admin only)"
               />
 
               {form.overridesDept ? (
@@ -511,7 +577,7 @@ const CreateFirewallRuleDialog = ({
 
         {vmOs ? (
           <ResponsiveStack direction="row" gap={2} align="center">
-            <span>Target OS:</span>
+            <span className="text-xs text-fg-muted">Target OS:</span>
             <Badge tone="neutral">{vmOs}</Badge>
           </ResponsiveStack>
         ) : null}

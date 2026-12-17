@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { gql } from '@apollo/client';
+import { useMutation } from '@apollo/client/react';
 import {
   Alert,
   Badge,
@@ -18,12 +20,14 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
+import { toast } from '@/hooks/use-toast';
 
 import useVMRecommendations from '@/hooks/useVMRecommendations';
 import useVmAgentConnection from '@/hooks/useVmAgentConnection';
 import useActiveResolutions from '@/hooks/useActiveResolutions';
-import { RecommendationsGeneralHelp } from './RecommendationHelp';
 import RecommendationActions from './RecommendationActions';
 import RecommendationActivityPanel from './RecommendationActivityPanel';
 import {
@@ -33,8 +37,63 @@ import {
   extractRecommendationMetadata,
   getCategoryInfo,
   getRecommendationInfo,
+  getRecommendationSubType,
   isFallbackType,
 } from '@/utils/recommendationTypeMapper';
+
+const RESOLVE_RECOMMENDATION_MUTATION = gql`
+  mutation resolveRecommendationQuick(
+    $id: ID!
+    $actionKey: String!
+    $params: ResolveRecommendationParamsInput
+  ) {
+    resolveRecommendation(id: $id, actionKey: $actionKey, params: $params) {
+      id
+      status
+    }
+  }
+`;
+
+const getSafeAutoFix = (rec, vmReady, agentOnline) => {
+  const metadata = extractRecommendationMetadata(rec);
+  const subType = getRecommendationSubType(rec);
+  const effectiveType =
+    subType && ['UNUSED_APPLICATION', 'IDLE_VM', 'GPU_VRAM_OPTIMIZATION'].includes(subType)
+      ? subType
+      : rec.type;
+
+  switch (effectiveType) {
+    case 'GPU_VRAM_OPTIMIZATION':
+      return {
+        actionKey: 'adjust_gpu_vram',
+        zeroDowntime: true,
+        params: {
+          ...(metadata?.recommendedVramMB != null
+            ? { targetVramMB: Number(metadata.recommendedVramMB) }
+            : {}),
+          confirmed: true,
+        },
+      };
+    case 'OVER_PROVISIONED':
+      if (!vmReady) return null;
+      return {
+        actionKey: 'balloon_ram',
+        zeroDowntime: true,
+        params: {
+          ...(metadata?.recommendedGB != null ? { targetGB: Number(metadata.recommendedGB) } : {}),
+          confirmed: true,
+        },
+      };
+    case 'DISK_SPACE_LOW':
+      if (!vmReady || !agentOnline) return null;
+      return { actionKey: 'disk_cleanup', zeroDowntime: true, params: { confirmed: true } };
+    case 'DEFENDER_DISABLED':
+      if (!vmReady || !agentOnline) return null;
+      return { actionKey: 'enable_defender', zeroDowntime: true, params: { confirmed: true } };
+    default:
+      return null;
+  }
+};
 
 const priorityToBadgeTone = (priority) => {
   switch (priority) {
@@ -78,6 +137,10 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterPriority, setFilterPriority] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [isApplyingAll, setIsApplyingAll] = useState(false);
+
+  const [resolveRec] = useMutation(RESOLVE_RECOMMENDATION_MUTATION);
+  const vmReady = (vmStatus === 'running' && !!vmSetupComplete) || vmStatus === 'poweredOn';
 
   const {
     recommendations = [],
@@ -178,16 +241,55 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
     return opts;
   }, [categoryStats]);
 
+  const safeFixable = useMemo(
+    () =>
+      recommendations
+        .filter((rec) => !activeByRecommendation.get(rec.id))
+        .map((rec) => ({ rec, fix: getSafeAutoFix(rec, vmReady, agentOnline) }))
+        .filter((item) => item.fix !== null),
+    [recommendations, activeByRecommendation, vmReady, agentOnline],
+  );
+
+  const handleApplyAllSafe = async () => {
+    if (safeFixable.length === 0) return;
+    setIsApplyingAll(true);
+    let started = 0;
+    let failed = 0;
+    for (const { rec, fix } of safeFixable) {
+      try {
+        await resolveRec({
+          variables: { id: rec.id, actionKey: fix.actionKey, params: fix.params },
+        });
+        started += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setIsApplyingAll(false);
+    if (started > 0) {
+      toast({
+        title: `Applied ${started} safe optimization${started === 1 ? '' : 's'}`,
+        description: failed > 0 ? `${failed} could not be applied automatically.` : 'Zero-downtime fixes are running.',
+      });
+    } else if (failed > 0) {
+      toast({
+        title: 'Could not apply safe fixes',
+        description: 'Check individual recommendations for details.',
+        variant: 'destructive',
+      });
+    }
+  };
+
   const renderHeader = () => (
     <Card
       variant="default"
       spotlight={false}
       glow={false}
-      leadingIcon={<Lightbulb size={18} />}
+      leadingIcon={<Sparkles size={18} />}
       leadingIconTone="amber"
       title={
         <ResponsiveStack direction="row" gap={2} align="center" wrap>
-          <span>Recommendations</span>
+          <span>Smart Recommendations</span>
           {requiresImmediateAttention ? (
             <Badge tone="danger" pulse icon={<AlertTriangle size={12} />}>
               Needs attention
@@ -197,40 +299,54 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
       }
       description={
         <ResponsiveStack direction="row" gap={3} wrap align="center">
-          <span>{summary?.total ?? recommendations.length} from last scan</span>
+          <span>
+            {summary?.total ?? recommendations.length} optimization
+            {(summary?.total ?? recommendations.length) === 1 ? '' : 's'} ready
+          </span>
+          {safeFixable.length > 0 ? (
+            <Badge tone="success" icon={<Zap size={11} />}>
+              {safeFixable.length} safe 1-click fix{safeFixable.length === 1 ? '' : 'es'}
+            </Badge>
+          ) : null}
           {summary?.urgent > 0 ? (
             <Badge tone="danger" pulse>
               {summary.urgent} urgent
             </Badge>
           ) : null}
-          {summary?.rebootPending > 0 ? (
-            <Badge tone="warning">{summary.rebootPending} reboot pending</Badge>
-          ) : null}
           {summary?.securityUpdates > 0 ? (
             <Badge tone="warning" icon={<Shield size={12} />}>
-              {summary.securityUpdates} security updates
-            </Badge>
-          ) : null}
-          {summary?.activeThreats > 0 ? (
-            <Badge tone="danger" pulse>
-              {summary.activeThreats} active threats
+              {summary.securityUpdates} security
             </Badge>
           ) : null}
           {lastUpdateTime ? (
-            <span style={{ opacity: 0.7 }}>
-              updated {new Date(lastUpdateTime).toLocaleTimeString('en-US')}
+            <span style={{ opacity: 0.65, fontSize: 12 }}>
+              scanned {new Date(lastUpdateTime).toLocaleTimeString('en-US')}
             </span>
           ) : null}
         </ResponsiveStack>
       }
       footer={
         <ResponsiveStack direction="row" gap={2} align="center" wrap>
+          {safeFixable.length > 0 ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Sparkles size={14} />}
+              onClick={handleApplyAllSafe}
+              loading={isApplyingAll}
+              disabled={isApplyingAll || isRefreshing}
+            >
+              {isApplyingAll
+                ? 'Applying fixes…'
+                : `Apply ${safeFixable.length} safe fix${safeFixable.length === 1 ? '' : 'es'}`}
+            </Button>
+          ) : null}
           <Button
             size="sm"
-            variant="primary"
+            variant={safeFixable.length > 0 ? 'secondary' : 'primary'}
             icon={<RefreshCw size={14} />}
             onClick={refreshRecommendations}
-            disabled={isRefreshing}
+            disabled={isRefreshing || isApplyingAll}
             loading={isRefreshing}
           >
             {isRefreshing ? 'Scanning…' : 'Scan now'}
@@ -240,14 +356,9 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
     />
   );
 
-  // Block with the overlay ONLY on the genuine first load (no data yet). The 60s
-  // poll and scan-completed socket refetch keep the query's raw loading flipping,
-  // but isInitialLoading stays false once data has arrived — so the list updates
-  // in place and the "Scanning…" button (isRefreshing) is the only moving part.
   if (isInitialLoading) {
     return (
       <Page>
-        <RecommendationsGeneralHelp />
         <Card variant="default" spotlight={false} glow={false}>
           <LoadingOverlay label="Loading recommendations from last scan…" />
         </Card>
@@ -258,7 +369,6 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
   if (error && recommendations.length === 0) {
     return (
       <Page>
-        <RecommendationsGeneralHelp />
         <Alert
           tone="danger"
           icon={<AlertTriangle size={14} />}
@@ -284,12 +394,11 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
   if (recommendations.length === 0) {
     return (
       <Page>
-        <RecommendationsGeneralHelp />
         <RecommendationActivityPanel vmId={vmId} />
         <Alert
           tone="success"
           icon={<CheckCircle size={14} />}
-          title="Excellent — your desktop is optimised"
+          title="Everything looks optimal"
           actions={
             <Button
               size="sm"
@@ -303,8 +412,7 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
             </Button>
           }
         >
-          No improvement recommendations at this time. Your desktop is running
-          optimally.
+          No pending optimizations for this desktop. Resources and health checks look great.
         </Alert>
       </Page>
     );
@@ -312,52 +420,52 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
 
   return (
     <Page>
-      <RecommendationsGeneralHelp />
-
       {renderHeader()}
 
       <RecommendationActivityPanel vmId={vmId} />
 
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 8,
-          alignItems: 'center',
-          background: 'rgb(var(--harbor-bg-elev-1))',
-          border: '1px solid var(--harbor-border-subtle)',
-          borderRadius: 12,
-          padding: 10,
-        }}
-      >
-        <div style={{ flex: '1 1 220px', minWidth: 200, maxWidth: 360 }}>
-          <TextField
-            placeholder="Search recommendations…"
-            icon={<Search size={14} />}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div style={{ minWidth: 180 }}>
-          <Select
-            options={priorityOptions}
-            value={filterPriority}
-            onChange={setFilterPriority}
-          />
-        </div>
-        {categoryOptions.length > 1 ? (
-          <div style={{ minWidth: 180 }}>
-            <Select
-              options={categoryOptions}
-              value={filterCategory}
-              onChange={setFilterCategory}
+      {recommendations.length > 3 ? (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            alignItems: 'center',
+            background: 'rgb(var(--harbor-bg-elev-1))',
+            border: '1px solid var(--harbor-border-subtle)',
+            borderRadius: 12,
+            padding: 10,
+          }}
+        >
+          <div style={{ flex: '1 1 220px', minWidth: 200, maxWidth: 360 }}>
+            <TextField
+              placeholder="Search recommendations…"
+              icon={<Search size={14} />}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
-        ) : null}
-        <div style={{ marginLeft: 'auto', opacity: 0.7, fontSize: 12 }}>
-          {filtered.length} of {recommendations.length}
+          <div style={{ minWidth: 180 }}>
+            <Select
+              options={priorityOptions}
+              value={filterPriority}
+              onChange={setFilterPriority}
+            />
+          </div>
+          {categoryOptions.length > 1 ? (
+            <div style={{ minWidth: 180 }}>
+              <Select
+                options={categoryOptions}
+                value={filterCategory}
+                onChange={setFilterCategory}
+              />
+            </div>
+          ) : null}
+          <div style={{ marginLeft: 'auto', opacity: 0.7, fontSize: 12 }}>
+            {filtered.length} of {recommendations.length}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <ResponsiveStack direction="col" gap={3}>
         {filtered.length === 0 ? (

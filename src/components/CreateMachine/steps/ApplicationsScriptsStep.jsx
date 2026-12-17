@@ -23,9 +23,16 @@ import { createDebugger } from '@/utils/debug';
 import {
   useGetDepartmentFirewallRulesQuery,
   useDepartmentScriptsQuery,
+  useScriptsQuery,
   RuleAction,
   RuleDirection,
 } from '@/gql/hooks';
+import {
+  getTweakMeta,
+  scriptMatchesVmOs,
+  TWEAK_PACKS,
+  normalizeVmDistro,
+} from '@/utils/tweakCatalog';
 import {
   AlertTriangle,
   Briefcase,
@@ -195,13 +202,27 @@ export function ApplicationsScriptsStep({ id }) {
 
   const {
     data: scriptsData,
-    loading: scriptsLoading,
-    error: scriptsError,
-    refetch: refetchScripts,
+    loading: deptScriptsLoading,
+    error: deptScriptsError,
+    refetch: refetchDeptScripts,
   } = useDepartmentScriptsQuery({
     variables: { departmentId: departmentId || '' },
     skip: !departmentId,
   });
+
+  const {
+    data: allScriptsData,
+    loading: allScriptsLoading,
+    error: allScriptsError,
+    refetch: refetchAllScripts,
+  } = useScriptsQuery();
+
+  const scriptsLoading = deptScriptsLoading || allScriptsLoading;
+  const scriptsError = deptScriptsError || allScriptsError;
+  const refetchScripts = () => {
+    refetchDeptScripts();
+    refetchAllScripts();
+  };
 
   const selectedAppIds = stepValues.applications || [];
   const selectedOs = values.blueprint?.os;
@@ -684,129 +705,179 @@ export function ApplicationsScriptsStep({ id }) {
           variant="default"
           spotlight={false}
           glow={false}
-          title="Scripts to run on first boot"
-          description="Executed automatically once the OS finishes installing and InfiniService connects."
+          title="Tweaks & scripts on first boot"
+          description="Applied automatically once the OS finishes installing and InfiniService connects — no manual login required."
           leadingIcon={<FileCode size={18} />}
           leadingIconTone="sky"
         >
-          {scriptsLoading ? (
-            <EmptyState variant="inline" title="Loading scripts…" />
-          ) : scriptsError ? (
-            <Alert
-              tone="danger"
-              title="Error loading scripts"
-              actions={
-                <Button size="sm" variant="secondary" onClick={() => refetchScripts()}>
-                  Retry
-                </Button>
-              }
-            >
-              {scriptsError.message || 'Failed to load first-boot scripts.'}
-            </Alert>
-          ) : scriptsData?.departmentScripts?.length ? (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {scriptsData.departmentScripts.map((script) => {
-                const isSelected = selectedScripts.some((s) => s.scriptId === script.id);
-                const scriptCompatible = isOsCompatible(script.os);
-                return (
-                  <div
-                    key={script.id}
-                    className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition ${
-                      !scriptCompatible
-                        ? 'border-white/5 bg-white/[0.01] opacity-45'
-                        : isSelected
-                          ? 'border-emerald-400/50 bg-emerald-500/[0.07]'
-                          : 'border-white/10 bg-white/[0.025]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
+          {(() => {
+            const mergedMap = new Map();
+            (allScriptsData?.scripts || []).forEach((s) => {
+              if (s.isSystem && !getTweakMeta(s).comingSoon) mergedMap.set(s.id, s);
+            });
+            (scriptsData?.departmentScripts || []).forEach((s) => {
+              if (!getTweakMeta(s).comingSoon) mergedMap.set(s.id, s);
+            });
+            const availableScripts = Array.from(mergedMap.values()).filter((s) =>
+              scriptMatchesVmOs(s, selectedOs)
+            );
+            const distro = normalizeVmDistro(selectedOs);
+            const recommendedPack = TWEAK_PACKS.find((p) => p.distro === distro);
+            const packScripts = recommendedPack
+              ? availableScripts.filter((s) => recommendedPack.keys.includes(getTweakMeta(s).key))
+              : [];
+
+            if (scriptsLoading) {
+              return <EmptyState variant="inline" title="Loading tweaks & scripts…" />;
+            }
+            if (scriptsError) {
+              return (
+                <Alert
+                  tone="danger"
+                  title="Error loading scripts"
+                  actions={
+                    <Button size="sm" variant="secondary" onClick={() => refetchScripts()}>
+                      Retry
+                    </Button>
+                  }
+                >
+                  {scriptsError.message || 'Failed to load first-boot scripts.'}
+                </Alert>
+              );
+            }
+            if (!availableScripts.length) {
+              return (
+                <EmptyState
+                  variant="dashed"
+                  icon={<FileCode />}
+                  title="No tweaks available for this OS"
+                  description="You can add custom scripts anytime from Tweaks & Scripts."
+                />
+              );
+            }
+            return (
+              <div className="space-y-3">
+                {recommendedPack && packScripts.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/[0.07] px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-fg">
+                        Recommended Pack: {recommendedPack.title}
+                      </div>
+                      <div className="text-[11px] text-fg-muted mt-0.5">
+                        {recommendedPack.description}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        const existingIds = new Set(selectedScripts.map((x) => x.scriptId));
+                        const next = [...selectedScripts];
+                        packScripts.forEach((s) => {
+                          if (!existingIds.has(s.id)) {
+                            next.push({ scriptId: s.id, inputValues: {}, order: next.length });
+                          }
+                        });
+                        setSelectedScripts(next);
+                        setValue(id, { ...stepValues, scripts: next });
+                      }}
+                    >
+                      Select pack ({packScripts.length})
+                    </Button>
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {availableScripts.map((script) => {
+                    const meta = getTweakMeta(script);
+                    const isSelected = selectedScripts.some((s) => s.scriptId === script.id);
+                    const scriptCompatible = isOsCompatible(script.os);
+                    return (
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
-                          isSelected
-                            ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
-                            : 'border-sky-400/25 bg-sky-500/15 text-sky-300'
+                        key={script.id}
+                        className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition ${
+                          !scriptCompatible
+                            ? 'border-white/5 bg-white/[0.01] opacity-45'
+                            : isSelected
+                              ? 'border-emerald-400/50 bg-emerald-500/[0.07]'
+                              : 'border-white/10 bg-white/[0.025]'
                         }`}
                       >
-                        <FileCode size={16} />
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="truncate text-sm font-medium text-fg">
-                          {script.name}
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                              isSelected
+                                ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                                : 'border-sky-400/25 bg-sky-500/15 text-sky-300'
+                            }`}
+                          >
+                            <FileCode size={16} />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="truncate text-sm font-medium text-fg">
+                              {meta.friendlyName}
+                            </div>
+                            <p className="m-0 line-clamp-2 text-xs text-fg-muted">
+                              {meta.summary}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {meta.badges.map((b) => (
+                                <span
+                                  key={b.label}
+                                  className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-fg-muted"
+                                >
+                                  {b.label}
+                                </span>
+                              ))}
+                              {script.hasInputs && (
+                                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
+                                  {script.inputCount} inputs
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        {script.description && (
-                          <p className="m-0 line-clamp-2 text-xs text-fg-muted">
-                            {script.description}
-                          </p>
-                        )}
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          {script.os?.map((os) => (
-                            <span
-                              key={os}
-                              className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-fg-muted"
-                            >
-                              {os}
-                            </span>
-                          ))}
-                          {script.hasInputs && (
-                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
-                              {script.inputCount} inputs
-                            </span>
-                          )}
-                          {!scriptCompatible && (
-                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                              <AlertTriangle size={10} />
-                              Not for {selectedOs}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/5">
-                      {isSelected ? (
-                        <>
-                          {script.hasInputs && (
+                        <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/5">
+                          {isSelected ? (
+                            <>
+                              {script.hasInputs && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={<Settings2 size={13} />}
+                                  onClick={() => handleConfigureScript(script)}
+                                >
+                                  Configure
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRemoveScript(script.id)}
+                              >
+                                Remove
+                              </Button>
+                            </>
+                          ) : (
                             <Button
                               size="sm"
-                              variant="secondary"
-                              icon={<Settings2 size={13} />}
-                              onClick={() => handleConfigureScript(script)}
+                              variant="primary"
+                              icon={<Play size={13} />}
+                              disabled={!scriptCompatible}
+                              onClick={() => handleAddScript(script)}
                             >
-                              Configure
+                              Add
                             </Button>
                           )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleRemoveScript(script.id)}
-                          >
-                            Remove
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          icon={<Play size={13} />}
-                          disabled={!scriptCompatible}
-                          onClick={() => handleAddScript(script)}
-                        >
-                          Add script
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState
-              variant="dashed"
-              icon={<FileCode />}
-              title="No scripts available"
-              description="This department has no first-boot scripts configured."
-            />
-          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </Card>
 
         {getError('applications') && (

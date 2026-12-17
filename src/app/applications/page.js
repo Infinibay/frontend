@@ -40,6 +40,7 @@ import useEnsureData, { LOADING_STRATEGIES } from "@/hooks/useEnsureData";
 import { usePageHeader } from "@/hooks/usePageHeader";
 import { toast } from "@/hooks/use-toast";
 import { createDebugger } from "@/utils/debug";
+import { createSanitizedSVGMarkup } from "@/utils/svg-sanitizer";
 
 const debug = createDebugger("frontend:pages:applications");
 
@@ -174,29 +175,41 @@ const ApplicationsPage = () => {
       id: "name",
       header: "Application",
       sortable: true,
-      cell: ({ row }) =>
-      <div className="flex items-center gap-3 min-w-0">
-            {row.icon ?
-        <span className="inline-flex w-6 h-6 rounded bg-white/5 border border-white/10 items-center justify-center overflow-hidden shrink-0">
+      minWidth: 180,
+      cell: ({ row }) => {
+        const iconStr = typeof row.icon === "string" ? row.icon.trim() : "";
+        const isInlineSvg = iconStr.startsWith("<svg");
+        const isImageUrl = iconStr && !isInlineSvg && /^(https?:\/\/|\/|data:image\/)/i.test(iconStr);
+        return (
+          <div className="flex items-center gap-3 min-w-0">
+            {isInlineSvg ? (
+              <span
+                className="inline-flex w-6 h-6 rounded bg-white/5 border border-white/10 items-center justify-center overflow-hidden shrink-0 [&>svg]:w-4 [&>svg]:h-4"
+                dangerouslySetInnerHTML={createSanitizedSVGMarkup(iconStr)}
+              />
+            ) : isImageUrl ? (
+              <span className="inline-flex w-6 h-6 rounded bg-white/5 border border-white/10 items-center justify-center overflow-hidden shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-            src={row.icon}
-            alt=""
-            width={16}
-            height={16}
-            style={{ display: "block", objectFit: "contain" }} />
-          
-              </span> :
-
-        <IconTile icon={<AppWindow size={14} />} tone="purple" size="sm" />
-        }
+                  src={iconStr}
+                  alt=""
+                  width={16}
+                  height={16}
+                  style={{ display: "block", objectFit: "contain" }}
+                />
+              </span>
+            ) : (
+              <IconTile icon={<AppWindow size={14} />} tone="purple" size="sm" />
+            )}
             <span className="font-medium truncate">{row.name}</span>
           </div>
-
+        );
+      }
     },
     {
       id: "description",
       header: "Description",
+      minWidth: 200,
       cell: ({ row }) =>
       <span className="text-fg-muted text-xs line-clamp-1">
             {row.description || "—"}
@@ -206,12 +219,13 @@ const ApplicationsPage = () => {
     {
       id: "os",
       header: "OS",
+      width: 220,
       cell: ({ row }) => {
         const oss = row.os || [];
         if (!oss.length)
         return <span className="text-fg-subtle">—</span>;
         return (
-          <div className="flex items-center gap-1 flex-nowrap">
+          <div className="flex items-center gap-1 flex-wrap">
               {oss.map((o) =>
             <OsBadge key={o} os={o} />
             )}
@@ -222,7 +236,7 @@ const ApplicationsPage = () => {
     {
       id: "params",
       header: "Params",
-      width: 80,
+      width: 96,
       align: "right",
       cell: ({ row }) => {
         const n = Object.keys(row.parameters || {}).length;

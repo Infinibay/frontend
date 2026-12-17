@@ -263,19 +263,21 @@ export default function ScriptsSection({ embedded = false, className = "" }) {
                     {relativeTime(script.updatedAt)}
                   </span>
                 )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<Trash2 className="h-3.5 w-3.5" />}
-                  aria-label="Delete script"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeleteTarget({ id: script.id, name: script.name });
-                  }}
-                  className="opacity-60 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
-                >
-                  {""}
-                </Button>
+                {script.createdBy && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<Trash2 className="h-3.5 w-3.5" />}
+                    aria-label="Delete script"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteTarget({ id: script.id, name: script.name });
+                    }}
+                    className="opacity-60 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                  >
+                    {""}
+                  </Button>
+                )}
               </div>
             );
           })}

@@ -31,13 +31,17 @@ const operatingSystems = {
   WINDOWS11: 'Windows 11 Pro',
 };
 
-const formatMemory = (memory) => {
+const formatMemory = (memory, vramTotalMb) => {
+  if (vramTotalMb != null && !Number.isNaN(Number(vramTotalMb)) && Number(vramTotalMb) > 0) {
+    return `${formatVramMb(vramTotalMb)} VRAM`;
+  }
   if (!memory) return '';
   if (memory < 1) {
     const mbValue = Math.round(memory * 1024);
-    return `${mbValue}MB VRAM`;
+    return `${mbValue} MB VRAM`;
   }
-  return `${Math.round(memory)}GB VRAM`;
+  const num = Number(memory);
+  return `${Number.isInteger(num) ? num : num.toFixed(1)} GB VRAM`;
 };
 
 const formatVramMb = (mb) => {
@@ -110,7 +114,13 @@ export function ReviewStep() {
       key: 'gpu',
       label: 'Graphics',
       value: values.gpu?.gpuInfo
-        ? `${values.gpu.gpuInfo.model} · ${formatMemory(values.gpu.gpuInfo.memory)}${values.gpu?.gpuMode === 'shared' ? ' (InfiniGPU Shared)' : ' (VFIO)'}`
+        ? (() => {
+            const memStr = formatMemory(values.gpu.gpuInfo.memory, values.gpu.gpuInfo.vramTotalMb);
+            const modeStr = values.gpu?.gpuMode === 'shared' ? 'InfiniGPU Shared' : 'VFIO';
+            return memStr
+              ? `${values.gpu.gpuInfo.model} · ${memStr} (${modeStr})`
+              : `${values.gpu.gpuInfo.model} (${modeStr})`;
+          })()
         : 'No GPU',
     },
     values.gpu?.gpuInfo && values.gpu?.gpuMode === 'shared' && {

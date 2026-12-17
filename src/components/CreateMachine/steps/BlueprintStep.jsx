@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { gql } from '@apollo/client';
+import { useQuery } from '@apollo/client/react';
 import {
   Alert,
   Badge,
@@ -105,6 +107,24 @@ function progressTone(score) {
   return 'purple';
 }
 
+const DEPARTMENT_QUOTA_OVERVIEW_Q = gql`
+  query DepartmentQuotaOverview($departmentId: String!) {
+    departmentOverview(departmentId: $departmentId) {
+      departmentId
+      totalDesktops
+      allocatedVcpus
+      allocatedRamGB
+      allocatedStorageGB
+      reservedVramMaxGB
+      maxDesktops
+      maxVcpus
+      maxRamGB
+      maxStorageGB
+      maxVramGB
+    }
+  }
+`;
+
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 export function BlueprintStep({ id }) {
@@ -129,6 +149,14 @@ export function BlueprintStep({ id }) {
   const cpuLimit = systemResources?.getSystemResources?.cpu?.available || 64;
   const memoryLimit = systemResources?.getSystemResources?.memory?.available || 512;
   const diskAvailable = systemResources?.getSystemResources?.disk?.available || 800;
+
+  const selectedDepartmentId = values.basicInfo?.departmentId || null;
+  const { data: deptQuotaData } = useQuery(DEPARTMENT_QUOTA_OVERVIEW_Q, {
+    variables: { departmentId: selectedDepartmentId },
+    skip: !selectedDepartmentId,
+    fetchPolicy: 'cache-and-network',
+  });
+  const deptQuota = deptQuotaData?.departmentOverview || null;
 
   const { isOSAvailable, loading: osLoading, isReady } = useSystemStatus({ checkOnMount: true });
 
@@ -284,6 +312,71 @@ export function BlueprintStep({ id }) {
   const selectedOs = stepValues.os;
   const isWindows = typeof selectedOs === 'string' && selectedOs.startsWith('WINDOWS');
 
+  // Pre-flight department quota check against currently selected hardware
+  const quotaWarnings = useMemo(() => {
+    if (!deptQuota) return [];
+
+    const selectedTemplate =
+      mode === 'blueprint' && selectedTemplateId
+        ? templates.find((t) => String(t.id) === String(selectedTemplateId))
+        : null;
+
+    const reqCores =
+      mode === 'custom'
+        ? Number(customHardware.cores) || 0
+        : Number(selectedTemplate?.cores) || 0;
+    const reqRam =
+      mode === 'custom'
+        ? Number(customHardware.ram) || 0
+        : Number(selectedTemplate?.ram) || 0;
+    const reqStorage =
+      mode === 'custom'
+        ? Number(customHardware.storage) || 0
+        : Number(selectedTemplate?.storage) || 0;
+    const reqVram =
+      values.gpu?.gpuMode === 'shared'
+        ? Math.ceil((Number(values.gpu?.gpuVramMaxMb) || 8192) / 1024)
+        : 0;
+
+    const warnings = [];
+    if (deptQuota.maxDesktops > 0 && deptQuota.totalDesktops + 1 > deptQuota.maxDesktops) {
+      warnings.push(
+        `Desktops: ${deptQuota.totalDesktops} + 1 = ${deptQuota.totalDesktops + 1} (quota max ${deptQuota.maxDesktops})`,
+      );
+    }
+    if (deptQuota.maxVcpus > 0 && reqCores > 0 && deptQuota.allocatedVcpus + reqCores > deptQuota.maxVcpus) {
+      warnings.push(
+        `vCPUs: ${deptQuota.allocatedVcpus} + ${reqCores} = ${deptQuota.allocatedVcpus + reqCores} (quota max ${deptQuota.maxVcpus})`,
+      );
+    }
+    if (deptQuota.maxRamGB > 0 && reqRam > 0 && deptQuota.allocatedRamGB + reqRam > deptQuota.maxRamGB) {
+      warnings.push(
+        `RAM: ${deptQuota.allocatedRamGB} + ${reqRam} = ${deptQuota.allocatedRamGB + reqRam} GB (quota max ${deptQuota.maxRamGB} GB)`,
+      );
+    }
+    if (
+      deptQuota.maxStorageGB > 0 &&
+      reqStorage > 0 &&
+      deptQuota.allocatedStorageGB + reqStorage > deptQuota.maxStorageGB
+    ) {
+      warnings.push(
+        `Storage: ${deptQuota.allocatedStorageGB} + ${reqStorage} = ${deptQuota.allocatedStorageGB + reqStorage} GB (quota max ${deptQuota.maxStorageGB} GB)`,
+      );
+    }
+    if (
+      deptQuota.maxVramGB > 0 &&
+      reqVram > 0 &&
+      (deptQuota.reservedVramMaxGB || 0) + reqVram > deptQuota.maxVramGB
+    ) {
+      const usedVram = Math.round((deptQuota.reservedVramMaxGB || 0) * 10) / 10;
+      warnings.push(
+        `GPU VRAM: ${usedVram} + ${reqVram} = ${usedVram + reqVram} GB (quota max ${deptQuota.maxVramGB} GB)`,
+      );
+    }
+
+    return warnings;
+  }, [deptQuota, mode, selectedTemplateId, templates, customHardware, values.gpu]);
+
   // Templates whose categoryId doesn't match any known category would otherwise
   // be silently dropped from the blueprint grid — surface them under "Other".
   const knownCategoryIds = useMemo(
@@ -419,6 +512,26 @@ export function BlueprintStep({ id }) {
           { value: 'custom', label: 'Custom OS & hardware', icon: <Settings2 size={14} /> },
         ]}
       />
+
+      {quotaWarnings.length > 0 && (
+        <Alert
+          tone="warning"
+          icon={<AlertTriangle size={14} />}
+          title="Department resource quota exceeded"
+        >
+          <div className="space-y-1 text-xs">
+            <p>
+              This configuration exceeds the selected department&apos;s quota limits and will be
+              blocked on submission unless you reduce hardware specs or raise the quota:
+            </p>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono">
+              {quotaWarnings.map((msg) => (
+                <li key={msg}>{msg}</li>
+              ))}
+            </ul>
+          </div>
+        </Alert>
+      )}
 
       {/* ─── Blueprint mode ─── */}
       {mode === 'blueprint' && (

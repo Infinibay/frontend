@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Alert,
   Button,
@@ -172,9 +173,21 @@ export function DeleteBackupDialog({ target, onClose, onConfirm, loading }) {
   );
 }
 
+const SIMPLE_CRON_PRESETS = [
+  { label: 'Daily at 02:00', cron: '0 2 * * *' },
+  { label: 'Weekly (Sun 02:00)', cron: '0 2 * * 0' },
+  { label: 'Every 6 hours', cron: '0 */6 * * *' },
+  { label: 'Monthly (1st 03:00)', cron: '0 3 1 * *' },
+];
+
 export function ScheduleDialog({ dialog, setDialog, onSave, loading }) {
-  const closeDialog = () =>
+  const [showCustomCron, setShowCustomCron] = useState(false);
+  const closeDialog = () => {
+    setShowCustomCron(false);
     setDialog({ open: false, mode: 'create', form: emptyScheduleForm });
+  };
+  const isPresetCron = SIMPLE_CRON_PRESETS.some((p) => p.cron === dialog.form.cronExpression);
+  const activePresets = SCHEDULE_PRESETS.filter((p) => !p.disabled);
 
   return (
     <Dialog open={dialog.open} onClose={closeDialog} size="md">
@@ -182,7 +195,7 @@ export function ScheduleDialog({ dialog, setDialog, onSave, loading }) {
         {dialog.mode === 'create' ? 'New backup schedule' : 'Edit schedule'}
       </DialogTitle>
       <DialogDescription>
-        Backups will run automatically on the given cron expression.
+        Choose how often this desktop should be backed up automatically.
       </DialogDescription>
       <DialogBody>
         <ResponsiveStack direction="col" gap={3}>
@@ -195,10 +208,10 @@ export function ScheduleDialog({ dialog, setDialog, onSave, loading }) {
                 form: { ...d.form, label: e.target.value }
               }))
             }
-            placeholder="e.g. nightly"
+            placeholder="e.g. Nightly backup"
           />
           <BackupPresetPicker
-            presets={SCHEDULE_PRESETS}
+            presets={activePresets}
             value={dialog.form.presetId}
             onChange={(id) =>
               setDialog((d) => ({
@@ -207,18 +220,53 @@ export function ScheduleDialog({ dialog, setDialog, onSave, loading }) {
               }))
             }
           />
-          <TextField
-            label="Cron expression"
-            value={dialog.form.cronExpression}
-            onChange={(e) =>
-              setDialog((d) => ({
-                ...d,
-                form: { ...d.form, cronExpression: e.target.value }
-              }))
-            }
-            placeholder="0 2 * * *"
-            hint="Minute Hour Day Month Weekday — e.g. `0 2 * * *` = daily at 02:00"
-          />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-fg">Frequency</span>
+              <button
+                type="button"
+                className="text-xs text-accent hover:underline"
+                onClick={() => setShowCustomCron((v) => !v)}
+              >
+                {showCustomCron || !isPresetCron ? 'Hide custom cron' : 'Custom cron…'}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {SIMPLE_CRON_PRESETS.map((preset) => {
+                const selected = dialog.form.cronExpression === preset.cron;
+                return (
+                  <Button
+                    key={preset.cron}
+                    type="button"
+                    size="sm"
+                    variant={selected ? 'primary' : 'secondary'}
+                    onClick={() =>
+                      setDialog((d) => ({
+                        ...d,
+                        form: { ...d.form, cronExpression: preset.cron }
+                      }))
+                    }
+                  >
+                    {preset.label}
+                  </Button>
+                );
+              })}
+            </div>
+            {(showCustomCron || !isPresetCron) ? (
+              <TextField
+                label="Custom cron expression"
+                value={dialog.form.cronExpression}
+                onChange={(e) =>
+                  setDialog((d) => ({
+                    ...d,
+                    form: { ...d.form, cronExpression: e.target.value }
+                  }))
+                }
+                placeholder="0 2 * * *"
+                hint="Minute Hour Day Month Weekday — e.g. 0 2 * * * = daily at 02:00"
+              />
+            ) : null}
+          </div>
           <NumberField
             label="Retention (keep last N)"
             value={dialog.form.retentionCount}

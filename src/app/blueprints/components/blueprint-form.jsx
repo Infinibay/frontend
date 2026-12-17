@@ -353,7 +353,7 @@ export function BlueprintForm({ form, onChange, errors = {}, categories = [], on
           <FieldRow template="1fr 1fr">
             <FormField label="Name" required error={errors.name}>
               <TextField
-                placeholder="e.g. Win11 Contabilidad"
+                placeholder="e.g. Win11 Accounting Workstation"
                 value={form.name ?? ''}
                 onChange={(e) => onChange({ name: e.target.value })}
                 onKeyDown={(e) => {
@@ -393,31 +393,37 @@ export function BlueprintForm({ form, onChange, errors = {}, categories = [], on
           </FormField>
 
           <FieldRow template="1fr 1fr 1fr">
-            <FormField label="vCPU" error={errors.cores}>
+            <FormField label="vCPU" required error={errors.cores}>
               <TextField
                 type="number"
                 min={1}
                 max={128}
+                placeholder="4"
+                required
                 icon={<Cpu size={14} />}
                 value={form.cores ?? ''}
                 onChange={(e) => onChange({ cores: e.target.value })}
               />
             </FormField>
-            <FormField label="RAM (GB)" error={errors.ram}>
+            <FormField label="RAM (GB)" required error={errors.ram}>
               <TextField
                 type="number"
                 min={1}
                 max={512}
+                placeholder="8"
+                required
                 icon={<MemoryStick size={14} />}
                 value={form.ram ?? ''}
                 onChange={(e) => onChange({ ram: e.target.value })}
               />
             </FormField>
-            <FormField label="Disk (GB)" error={errors.storage}>
+            <FormField label="Disk (GB)" required error={errors.storage}>
               <TextField
                 type="number"
                 min={1}
                 max={10000}
+                placeholder="50"
+                required
                 icon={<HardDrive size={14} />}
                 value={form.storage ?? ''}
                 onChange={(e) => onChange({ storage: e.target.value })}

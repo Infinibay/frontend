@@ -10,6 +10,7 @@ import {
   Page,
   Progress,
   ResponsiveStack,
+  Switch,
   Tooltip
 } from '@infinibay/harbor';
 import {
@@ -24,6 +25,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
+  Sparkles,
   Trash2
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
@@ -57,6 +60,25 @@ import {
   RestoreBackupDialog,
   ScheduleDialog
 } from './backups/BackupDialogs';
+
+const humanizeCron = (cron) => {
+  switch ((cron || '').trim()) {
+    case '0 2 * * *':
+      return 'Daily at 02:00';
+    case '0 3 * * *':
+      return 'Daily at 03:00';
+    case '0 2 * * 0':
+      return 'Weekly · Sun 02:00';
+    case '0 */6 * * *':
+      return 'Every 6 hours';
+    case '0 */12 * * *':
+      return 'Every 12 hours';
+    case '0 3 1 * *':
+      return 'Monthly · 1st at 03:00';
+    default:
+      return cron || 'Custom schedule';
+  }
+};
 
 const VMBackupsTab = ({ vmId, vmStatus }) => {
   const vmIsRunning = vmStatus === 'running';
@@ -466,6 +488,8 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
     []
   );
 
+  const enabledSchedule = schedules.find((s) => s.enabled) || null;
+
   const isInitialLoading =
     backupsQ.loading && !backupsQ.data && !backupsQ.error;
 
@@ -501,8 +525,106 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
     );
   }
 
+  const onQuickEnableAutoBackup = async () => {
+    try {
+      await createSchedule({
+        variables: {
+          input: {
+            vmId,
+            type: 'FULL',
+            compression: 'QCOW2',
+            cronExpression: '0 2 * * *',
+            retentionCount: 7,
+            label: 'Daily Auto-Backup',
+            enabled: true
+          }
+        }
+      });
+      toast({
+        title: 'Auto-backup enabled',
+        description: 'This desktop will be backed up daily at 02:00 (keeping last 7).'
+      });
+      schedulesQ.refetch();
+    } catch (err) {
+      toast({
+        title: 'Could not enable auto-backup',
+        description: err?.message || 'Unknown error',
+        variant: 'destructive'
+      });
+    }
+  };
+
+  const onToggleSchedule = async (s, nextEnabled) => {
+    try {
+      await updateSchedule({
+        variables: {
+          id: s.id,
+          input: {
+            type: s.type,
+            compression: s.compression,
+            cronExpression: s.cronExpression,
+            retentionCount: s.retentionCount,
+            label: s.label || undefined,
+            enabled: nextEnabled
+          }
+        }
+      });
+      toast({ title: nextEnabled ? 'Schedule enabled' : 'Schedule paused' });
+      schedulesQ.refetch();
+    } catch (err) {
+      toast({
+        title: 'Could not update schedule',
+        description: err?.message || 'Unknown error',
+        variant: 'destructive'
+      });
+    }
+  };
+
   return (
     <Page>
+      <Card
+        variant="default"
+        spotlight={false}
+        glow={false}
+        leadingIcon={enabledSchedule ? <ShieldCheck size={18} /> : <Sparkles size={18} />}
+        leadingIconTone={enabledSchedule ? 'emerald' : 'amber'}
+        title={
+          <ResponsiveStack direction="row" gap={2} align="center" wrap>
+            <span>{enabledSchedule ? 'Auto-Backup Protected' : 'Autopilot Backup'}</span>
+            <Badge tone={enabledSchedule ? 'success' : 'warning'}>
+              {enabledSchedule ? humanizeCron(enabledSchedule.cronExpression) : 'Not protected'}
+            </Badge>
+          </ResponsiveStack>
+        }
+        description={
+          enabledSchedule
+            ? `Keeping last ${enabledSchedule.retentionCount} backups${enabledSchedule.nextRunAt ? ` · Next run ${formatDate(enabledSchedule.nextRunAt)}` : ''}`
+            : 'Turn on hands-free nightly protection in 1 click. No cron expressions required.'
+        }
+        footer={
+          <ResponsiveStack direction="row" gap={2} align="center" wrap>
+            {enabledSchedule ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Pencil size={14} />}
+                onClick={() => openEditSchedule(enabledSchedule)}>
+                Adjust schedule
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Sparkles size={14} />}
+                loading={createScheduleState.loading}
+                onClick={onQuickEnableAutoBackup}>
+                Enable Daily Auto-Backup (02:00 · keep 7)
+              </Button>
+            )}
+          </ResponsiveStack>
+        }
+      />
+
       <Card
         variant="default"
         spotlight={false}
@@ -577,6 +699,12 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
         }
       />
 
+      {backupBlockedReason ? (
+        <Alert tone="info" title="Desktop must be powered off to create a backup">
+          {backupBlockedReason}
+        </Alert>
+      ) : null}
+
       {backups.length === 0 ? (
         <EmptyState
           variant="dashed"
@@ -627,7 +755,7 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
         title="Scheduled backups"
         description={
           schedules.length === 0
-            ? 'Automate backups with a cron schedule.'
+            ? 'Set up hands-free automatic backups on your preferred cadence.'
             : `${schedules.length} schedule${schedules.length === 1 ? '' : 's'}`
         }
         footer={
@@ -654,17 +782,21 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
                   background: 'rgb(var(--harbor-bg-elev-1))',
                   border: '1px solid var(--harbor-border-subtle)'
                 }}>
-                <Badge tone={s.enabled ? 'success' : 'neutral'}>
-                  {s.enabled ? 'Enabled' : 'Disabled'}
-                </Badge>
+                <Switch
+                  checked={s.enabled}
+                  disabled={updateScheduleState.loading}
+                  onChange={(e) => onToggleSchedule(s, e.target.checked)}
+                />
                 <Badge tone="neutral" icon={<Archive size={12} />}>
                   {s.type}
                 </Badge>
-                <span style={{ fontFamily: 'monospace', fontSize: 12 }}>
-                  {s.cronExpression}
-                </span>
+                <Tooltip content={`Cron: ${s.cronExpression}`}>
+                  <span style={{ fontSize: 13, fontWeight: 500 }}>
+                    {humanizeCron(s.cronExpression)}
+                  </span>
+                </Tooltip>
                 {s.label ? (
-                  <span style={{ opacity: 0.8 }}>{s.label}</span>
+                  <span style={{ opacity: 0.75, fontSize: 12 }}>{s.label}</span>
                 ) : null}
                 <span style={{ opacity: 0.6, fontSize: 12 }}>
                   keep last {s.retentionCount}

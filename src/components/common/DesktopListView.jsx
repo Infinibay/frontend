@@ -117,7 +117,7 @@ function InlinePowerButtons({ vm, pending, onConnect, onPlay, onPause, onStop })
         <IconButton
           size="sm"
           variant="ghost"
-          label="Start"
+          label="Resume"
           icon={<Play size={14} />}
           onClick={(e) => {
             stop(e);
@@ -205,7 +205,7 @@ function VmMenuItems({
         </MenuItem> :
       null}
       <MenuItem icon={<Play size={14} />} disabled={isPending || isRunning || isLocked} onClick={run(onPlay)}>
-        Start
+        {isPaused ? 'Resume' : 'Start'}
       </MenuItem>
       <MenuItem icon={<Pause size={14} />} disabled={isPending || !isRunning || isLocked} onClick={run(onPause)}>
         Pause
@@ -273,7 +273,7 @@ export function DesktopListView({
     {
       id: 'status',
       header: 'Status',
-      width: 130,
+      width: 112,
       cell: ({ row }) =>
       <StatusChip status={row._raw?.goldenImageBuildId ? 'locked' : row.status} />
 
@@ -282,6 +282,7 @@ export function DesktopListView({
       id: 'name',
       header: 'Name',
       sortable: true,
+      minWidth: 130,
       cell: ({ row }) =>
       <span className="font-medium truncate">{row.name}</span>
 
@@ -292,11 +293,11 @@ export function DesktopListView({
       cols.push({
         id: 'department',
         header: 'Department',
-        width: 160,
+        width: 115,
         cell: ({ row }) => {
           const name = row._raw?.department?.name;
           return name ?
-          <span className="text-sm">{name}</span> :
+          <span className="text-sm truncate">{name}</span> :
 
           <span className="text-fg-subtle">—</span>;
 
@@ -308,7 +309,7 @@ export function DesktopListView({
       {
         id: 'node',
         header: 'Node',
-        width: 160,
+        width: 135,
         cell: ({ row }) => {
           const nodeId = row._raw?.nodeId;
           const nodeName = nodeId ? nodeNameById[nodeId] || nodeId : null;
@@ -322,7 +323,7 @@ export function DesktopListView({
       {
         id: 'os',
         header: 'OS',
-        width: 140,
+        width: 115,
         cell: ({ row }) => {
           const os = row._raw?.configuration?.os || row._raw?.os;
           return os ? <OsBadge os={os} /> : <span className="text-fg-subtle">—</span>;
@@ -331,11 +332,11 @@ export function DesktopListView({
       {
         id: 'blueprint',
         header: 'Blueprint',
-        width: 160,
+        width: 120,
         cell: ({ row }) => {
           const tpl = row._raw?.template?.name;
           return tpl ?
-          <span className="text-sm">{tpl}</span> :
+          <span className="text-sm truncate">{tpl}</span> :
 
           <span className="text-fg-subtle">—</span>;
 
@@ -344,7 +345,7 @@ export function DesktopListView({
       {
         id: 'ip',
         header: 'IP',
-        width: 140,
+        width: 120,
         cell: ({ row }) => {
           const ip = row._raw?.localIP || row._raw?.publicIP;
           return ip ?
@@ -357,7 +358,7 @@ export function DesktopListView({
       {
         id: 'actions',
         header: '',
-        width: 140,
+        width: 145,
         align: 'right',
         cell: ({ row }) => {
           const raw = row._raw;

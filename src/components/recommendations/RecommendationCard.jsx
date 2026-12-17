@@ -45,8 +45,12 @@ const SNOOZE_OPTIONS = [
 ];
 
 export function RecommendationCard({ recommendation, onActionComplete }) {
-  const [dismissRec, { loading: dismissing }] = useDismissRecommendationMutation();
-  const [snoozeRec, { loading: snoozing }] = useSnoozeRecommendationMutation();
+  const [dismissRec, { loading: dismissing }] = useDismissRecommendationMutation({
+    refetchQueries: ['GetPendingRecommendationCount', 'GlobalPendingRecommendations'],
+  });
+  const [snoozeRec, { loading: snoozing }] = useSnoozeRecommendationMutation({
+    refetchQueries: ['GetPendingRecommendationCount', 'GlobalPendingRecommendations'],
+  });
 
   const busy = dismissing || snoozing;
 

@@ -20,9 +20,9 @@ import { Monitor } from 'lucide-react';
 
 const OS_MAP = [
   { match: /windows|\bwin\b|win10|win11|microsoft/i, slug: 'windows11', label: 'Windows', tintBg: 'bg-[rgb(0_120_214_/_0.10)]', color: '5EB5FF', inline: 'windows' },
-  { match: /ubuntu/i,          slug: 'ubuntu',        label: 'Ubuntu',      tintBg: 'bg-[rgb(233_84_32_/_0.10)]', color: 'E95420' },
+  { match: /ubuntu/i,          slug: 'ubuntu',        label: 'Ubuntu',      tintBg: 'bg-[rgb(233_84_32_/_0.10)]', color: 'E95420', inline: 'ubuntu' },
   { match: /debian/i,          slug: 'debian',        label: 'Debian',      tintBg: 'bg-[rgb(168_29_51_/_0.10)]', color: 'DC7B8A' },
-  { match: /fedora/i,          slug: 'fedora',        label: 'Fedora',      tintBg: 'bg-[rgb(81_162_218_/_0.10)]', color: '78B4E6' },
+  { match: /fedora/i,          slug: 'fedora',        label: 'Fedora',      tintBg: 'bg-[rgb(81_162_218_/_0.10)]', color: '78B4E6', inline: 'fedora' },
   { match: /centos/i,          slug: 'centos',        label: 'CentOS',      tintBg: 'bg-[rgb(62_115_167_/_0.10)]', color: '82AADB' },
   { match: /rhel|red\s?hat/i,  slug: 'redhat',        label: 'RHEL',        tintBg: 'bg-[rgb(238_0_0_/_0.10)]',   color: 'F08282' },
   { match: /arch/i,            slug: 'archlinux',     label: 'Arch',        tintBg: 'bg-[rgb(23_147_209_/_0.10)]', color: '64B4DC' },
@@ -55,6 +55,44 @@ function InlineOsIcon({ hit, size }) {
         style={{ display: 'block' }}
       >
         <path d="M3 5.7l8-1.1v7.4H3V5.7zm0 12.6l8 1.1v-7.4H3v6.3zm9 1.2l9 1.2v-8.5h-9v7.3zm0-15.7v7.7h9V2.5l-9 1.3z" />
+      </svg>
+    );
+  }
+
+  if (hit.inline === 'ubuntu') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill={`#${hit.color}`}
+        aria-hidden="true"
+        style={{ display: 'block' }}
+      >
+        <circle cx="12" cy="12" r="10" fill="none" stroke={`#${hit.color}`} strokeWidth="2.2" />
+        <circle cx="12" cy="5.2" r="2" />
+        <circle cx="6.2" cy="15.4" r="2" />
+        <circle cx="17.8" cy="15.4" r="2" />
+        <circle cx="12" cy="12" r="3.4" fill="none" stroke={`#${hit.color}`} strokeWidth="1.8" />
+      </svg>
+    );
+  }
+
+  if (hit.inline === 'fedora') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={`#${hit.color}`}
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        aria-hidden="true"
+        style={{ display: 'block' }}
+      >
+        <circle cx="12" cy="12" r="9.5" />
+        <path d="M14.5 7.5a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1 2.5-2.5H15" />
       </svg>
     );
   }

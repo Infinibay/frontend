@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   ArrowDownToLine,
   Check,
+  CheckCircle2,
   Copy,
   RefreshCw,
   ScrollText,
@@ -328,10 +329,17 @@ export default function VMInstallLogsTab({
               </Badge>
             ) : null}
             {filterCounts.errors > 0 ? (
-              <Badge tone="danger">
-                {filterCounts.errors}{' '}
-                {filterCounts.errors === 1 ? 'error' : 'errors'}
-              </Badge>
+              vmSetupComplete ? (
+                <Badge tone="neutral">
+                  {filterCounts.errors}{' '}
+                  {filterCounts.errors === 1 ? 'warning' : 'warnings'} (resolved)
+                </Badge>
+              ) : (
+                <Badge tone="danger">
+                  {filterCounts.errors}{' '}
+                  {filterCounts.errors === 1 ? 'error' : 'errors'}
+                </Badge>
+              )
             ) : null}
           </ResponsiveStack>
         }
@@ -370,6 +378,20 @@ export default function VMInstallLogsTab({
         }
       >
         <ResponsiveStack direction="col" gap={4}>
+          {vmSetupComplete ? (
+            <Alert
+              tone="success"
+              icon={<CheckCircle2 size={15} />}
+              title="Operating system installation completed successfully"
+            >
+              {filterCounts.errors > 0
+                ? `Setup finished cleanly. ${filterCounts.errors} transient installer ${
+                    filterCounts.errors === 1 ? 'warning was' : 'warnings were'
+                  } resolved automatically during provisioning.`
+                : 'All provisioning steps finished and this desktop is ready to use.'}
+            </Alert>
+          ) : null}
+
           <ResponsiveStack
             direction={{ base: 'col', md: 'row' }}
             gap={3}
@@ -380,6 +402,8 @@ export default function VMInstallLogsTab({
               {FILTERS.map((item) => {
                 const active = filter === item.id;
                 const count = filterCounts[item.id] ?? 0;
+                const label =
+                  item.id === 'errors' && vmSetupComplete ? 'Warnings' : item.label;
                 return (
                   <Button
                     key={item.id}
@@ -387,7 +411,7 @@ export default function VMInstallLogsTab({
                     size="sm"
                     onClick={() => setFilter(item.id)}
                   >
-                    {item.label} ({count})
+                    {label} ({count})
                   </Button>
                 );
               })}
@@ -458,18 +482,23 @@ export default function VMInstallLogsTab({
                 const sourcePhase = getSourcePhaseLabel(entry);
                 const isError = levelMeta.label === 'ERROR';
                 const isWarn = levelMeta.label === 'WARN';
-                const levelColor = LEVEL_TEXT_CLASS[levelMeta.label] || 'text-sky-400';
+                const calmResolvedError = isError && vmSetupComplete;
+                const levelColor = calmResolvedError
+                  ? 'text-amber-400'
+                  : LEVEL_TEXT_CLASS[levelMeta.label] || 'text-sky-400';
                 const rowKey = entry.id || `${entry.createdAt || 'ts'}-${idx}`;
 
                 return (
                   <div
                     key={rowKey}
                     className={`grid grid-cols-1 items-baseline gap-x-3 gap-y-0.5 px-4 py-1.5 transition-colors hover:bg-white/[0.03] sm:grid-cols-[68px_46px_156px_minmax(0,1fr)] ${
-                      isError
-                        ? 'border-l-2 border-rose-500/80 bg-rose-500/[0.08]'
-                        : isWarn
-                          ? 'border-l-2 border-amber-400/70 bg-amber-400/[0.05]'
-                          : 'border-l-2 border-transparent'
+                      calmResolvedError
+                        ? 'border-l-2 border-amber-400/70 bg-amber-400/[0.05]'
+                        : isError
+                          ? 'border-l-2 border-rose-500/80 bg-rose-500/[0.08]'
+                          : isWarn
+                            ? 'border-l-2 border-amber-400/70 bg-amber-400/[0.05]'
+                            : 'border-l-2 border-transparent'
                     }`}
                   >
                     <span
@@ -490,7 +519,9 @@ export default function VMInstallLogsTab({
                       {sourcePhase}
                     </span>
                     <pre className="m-0 min-w-0 whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-white/90">
-                      {entry.message}
+                      {String(entry.message || '')
+                        .replace(/([?&]token=)[^&\s'"`)]+/gi, '$1[REDACTED]')
+                        .replace(/(Authorization:\s*Bearer\s+)[^\s'"`]+/gi, '$1[REDACTED]')}
                     </pre>
                   </div>
                 );

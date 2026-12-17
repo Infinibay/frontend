@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
+  Alert,
   Badge,
   Button,
-  Card,
   Container,
   Dialog,
   DialogBody,
@@ -13,10 +13,10 @@ import {
   DialogDescription,
   DialogTitle,
   IconButton,
-  IconTile,
   Menu,
   MenuItem,
   MenuSeparator,
+  Page,
   ResponsiveStack,
   StatusDot,
   Tab,
@@ -37,6 +37,7 @@ import {
   MoreVertical,
   MoveRight,
   Network,
+  Pause,
   Power,
   PowerOff,
   RefreshCw,
@@ -48,6 +49,8 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
+import { OsBadge } from '@/components/common/OsBadge';
 import { useVMDetail } from './hooks/useVMDetail';
 import {
   useGetNodeInventoryQuery,
@@ -59,7 +62,7 @@ import { usePageHeader } from '@/hooks/usePageHeader';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { toast } from 'sonner';
 import { useDispatch } from 'react-redux';
-import { deleteVm } from '@/state/slices/vms';
+import { deleteVm, pauseVm } from '@/state/slices/vms';
 import { getSocketService } from '@/services/socketService';
 
 import LoadingState from './components/LoadingState';
@@ -79,7 +82,7 @@ const VMSecurityTab = dynamic(
 );
 const VMScriptsTab = dynamic(() => import('./components/VMScriptsTab'), {
   ssr: false,
-  loading: () => <TabLoading label="Loading scripts…" />,
+  loading: () => <TabLoading label="Loading tweaks & scripts…" />,
 });
 const VMBackupsTab = dynamic(() => import('./components/VMBackupsTab'), {
   ssr: false,
@@ -120,10 +123,12 @@ function toHarborStatus(state, setupComplete) {
   }
 }
 
-function statusLabel(status, isInstalling) {
+function statusLabel(status, isInstalling, rawState) {
+  const raw = (rawState || '').toLowerCase();
+  if (raw === 'paused' || raw === 'suspended') return 'Paused';
   switch (status) {
     case 'online': return 'Running';
-    case 'degraded': return 'Degraded';
+    case 'degraded': return raw === 'error' ? 'Error' : 'Paused';
     case 'provisioning': return isInstalling ? 'Installing…' : 'Starting';
     case 'maintenance': return 'Updating';
     case 'offline': return 'Off';
@@ -158,6 +163,7 @@ const VMDetailPage = () => {
   const [migrationPhase, setMigrationPhase] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const router = useRouter();
   const dispatch = useDispatch();
 
@@ -256,7 +262,7 @@ const VMDetailPage = () => {
             <span>Overview — health, hardware, network, and detected problems.</span>
             <span>Recommendations — suggestions to keep this desktop optimal.</span>
             <span>Firewall — desktop-specific firewall rules layered on top of department rules.</span>
-            <span>Scripts — run automation scripts on this desktop.</span>
+            <span>Tweaks &amp; Scripts — run one-click tweaks and automation scripts on this desktop.</span>
             <span>Backups — snapshots and backup schedule.</span>
             <span>Install Logs — host, QEMU, and guest OS provisioning logs.</span>
           </ResponsiveStack>
@@ -420,8 +426,17 @@ const VMDetailPage = () => {
   // button disables (the backend refuses power-on while moving — isPowerActionLocked),
   // and surfaced as a "Moving…" badge instead of the default "Off".
   const isMoving = rawStatus === 'moving';
+  const isPaused = rawStatus === 'paused' || rawStatus === 'suspended';
   const isBusy = status === 'provisioning' || status === 'maintenance' || isLocked || isMoving;
-  const os = vm?.os;
+  const actionBusy = isBusy || powerActionLoading || pausing;
+  const os = vm?.configuration?.os || vm?.os;
+  const diskGb = vm?.template?.storage ?? vm?.configuration?.storage ?? null;
+  const specItems = [
+    vm?.cpuCores ? `${vm.cpuCores} vCPU` : null,
+    vm?.ramGB ? `${vm.ramGB} GB RAM` : null,
+    diskGb ? `${diskGb} GB Disk` : null,
+    vm?.localIP || null,
+  ].filter(Boolean);
   // Surface a recorded failure reason whenever the VM is NOT actively running.
   // Keys off raw status + lastError, NOT the mapped harbor status: raw 'error'
   // maps to 'degraded', and a failed install can get reconciled back to 'off'
@@ -447,6 +462,25 @@ const VMDetailPage = () => {
   const hostNodeName = isMultiNode ? (currentNode?.name || null) : null;
 
   const handleConnect = () => openConsole(vm, graphicUrl);
+
+  const handlePause = async () => {
+    if (!vm || actionBusy) return;
+    setPausing(true);
+    try {
+      await dispatch(pauseVm({ id: vm.id })).unwrap();
+      await reloadVM();
+      toast.success('Request sent', {
+        description: 'The desktop is pausing. The status will update when it completes.',
+      });
+    } catch (err) {
+      const msg = typeof err === 'string' ? err : err?.message;
+      toast.error('Error', {
+        description: msg || 'Could not pause the desktop.',
+      });
+    } finally {
+      setPausing(false);
+    }
+  };
 
   const handleMigrate = async (targetNodeId) => {
     if (!targetNodeId) return;
@@ -499,242 +533,260 @@ const VMDetailPage = () => {
 
   return (
     <>
-      <Container size="xl" padded>
-        <ResponsiveStack direction="col" gap={6}>
-          <Card variant="default" spotlight={false} glow={false}>
-            <ResponsiveStack
-              direction={{ base: 'col', lg: 'row' }}
-              gap={5}
-              justify="between"
-              align="center"
-            >
-              <ResponsiveStack direction="row" gap={4} align="center">
-                <IconTile icon={<Server size={22} />} tone="purple" size="lg" />
-                <ResponsiveStack direction="col" gap={2}>
-                  <ResponsiveStack direction="row" gap={3} align="center" wrap>
-                    <h1 className="text-xl font-semibold leading-tight m-0">{vm.name}</h1>
-                    <Badge tone={statusTone(isLocked ? 'locked' : isMoving ? 'moving' : status)} pulse={isRunning || isLocked || isMoving}>
-                      <StatusDot status={isLocked ? 'degraded' : isMoving ? 'provisioning' : status} label={null} />
-                      {statusLabel(isLocked ? 'locked' : isMoving ? 'moving' : status, isInstalling)}
-                    </Badge>
-                    {vm.template?.name ? (
-                      <Badge tone="purple">{vm.template.name}</Badge>
-                    ) : null}
-                  </ResponsiveStack>
-                  <ResponsiveStack direction="row" gap={3} align="center" wrap>
-                    {os ? <span>{os}</span> : null}
-                    {vm?.cpuCores ? <span>· {vm.cpuCores} vCPU</span> : null}
-                    {vm?.ramGB ? <span>· {vm.ramGB} GB RAM</span> : null}
-                    {vm?.localIP ? <span>· {vm.localIP}</span> : null}
-                  </ResponsiveStack>
-                  {showFailure ? (
-                    <div
-                      role="alert"
-                      className="mt-1 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger max-w-2xl"
-                    >
-                      <span className="font-medium">
-                        {failedInstall ? 'Installation failed: ' : 'Error: '}
-                      </span>
-                      {lastError}
-                      {failedInstall ? (
-                        <span className="mt-1 block text-danger/80">
-                          The installation did not complete, so this VM has no bootable OS. Delete it and create a new one to retry.
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </ResponsiveStack>
-              </ResponsiveStack>
-
-              <ResponsiveStack direction="row" gap={2} align="center">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<RefreshCw size={14} />}
-                  onClick={refreshVM}
-                  disabled={isBusy}
-                >
-                  Refresh
-                </Button>
-                {canConnect || isRunning ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon={<Monitor size={14} />}
-                    onClick={handleConnect}
-                  >
-                    {vm?.configuration?.graphicProtocol === 'infinigpu' || vm?.configuration?.gpuMode === 'shared'
-                      ? 'Connect (InfiniGPU)'
-                      : isInstalling
-                        ? 'View install'
-                        : 'Connect'}
-                  </Button>
-                ) : null}
-                {isRunning ? (
-                  <>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon={<RotateCcw size={14} />}
-                      onClick={() => handlePowerAction('restart')}
-                      loading={isBusy || powerActionLoading}
-                      disabled={isBusy || powerActionLoading}
-                    >
-                      Reboot
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      icon={<PowerOff size={14} />}
-                      onClick={() => handlePowerAction('stop')}
-                      loading={isBusy || powerActionLoading}
-                      disabled={isBusy || powerActionLoading}
-                    >
-                      Stop
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon={<Power size={14} />}
-                    onClick={() => handlePowerAction('start')}
-                    loading={isBusy || powerActionLoading}
-                    disabled={isBusy || powerActionLoading}
-                  >
-                    Start
-                  </Button>
+      <Page>
+        <PageHeader
+          title={
+            <span className="inline-flex items-center gap-2.5 flex-wrap">
+              <span>{vm.name}</span>
+              <Badge
+                tone={statusTone(isLocked ? 'locked' : isMoving ? 'moving' : status)}
+                pulse={isRunning || isLocked || isMoving}
+              >
+                <StatusDot
+                  status={isLocked ? 'degraded' : isMoving ? 'provisioning' : status}
+                  label={null}
+                />
+                {statusLabel(
+                  isLocked ? 'locked' : isMoving ? 'moving' : status,
+                  isInstalling,
+                  vm?.status,
                 )}
-                <Menu
-                  align="end"
-                  trigger={
-                    <IconButton
-                      variant="ghost"
-                      size="sm"
-                      icon={<MoreVertical size={16} />}
-                      label="More actions"
-                    />
-                  }
-                >
-                  {isRunning ? (
-                    <MenuItem
-                      icon={<Zap size={14} />}
-                      danger
-                      disabled={powerActionLoading}
-                      onClick={() => handlePowerAction('reset')}
-                    >
-                      Force reset
-                    </MenuItem>
-                  ) : null}
-                  {isRunning && canShowPlacement ? <MenuSeparator /> : null}
-                  {canShowPlacement ? (
-                    <MenuItem
-                      icon={<MoveRight size={14} />}
-                      disabled={isMoving || isLocked}
-                      onClick={() => setPlacementOpen(true)}
-                    >
-                      Move to another node…
-                    </MenuItem>
-                  ) : null}
-                  {isRunning || canShowPlacement ? <MenuSeparator /> : null}
-                  <MenuItem
-                    icon={<Trash2 size={14} />}
-                    danger
-                    disabled={isLocked || isMoving}
-                    onClick={() => setDeleteOpen(true)}
-                  >
-                    Delete desktop
-                  </MenuItem>
-                </Menu>
-              </ResponsiveStack>
-            </ResponsiveStack>
-          </Card>
-
-          <Tabs
-            value={activeTab || 'overview'}
-            onValueChange={setActiveTab}
-            variant="pill"
-          >
-            <TabList>
-              <Tab value="overview" icon={<LayoutDashboard size={14} />}>
-                Overview
-              </Tab>
-              <Tab value="recommendations" icon={<Lightbulb size={14} />}>
-                Recommendations
-              </Tab>
-              <Tab value="firewall" icon={<Shield size={14} />}>
-                Firewall
-              </Tab>
-              <Tab value="scripts" icon={<FileCode size={14} />}>
-                Scripts
-              </Tab>
-              <Tab value="backups" icon={<Database size={14} />}>
-                Backups
-              </Tab>
-              <Tab value="install-logs" icon={<ScrollText size={14} />}>
-                Install Logs
-              </Tab>
-              {isAdmin ? (
-                <Tab value="domain" icon={<Network size={14} />}>
-                  Domain
-                </Tab>
+              </Badge>
+              {vm.template?.name ? (
+                <Badge tone="purple">{vm.template.name}</Badge>
               ) : null}
-            </TabList>
+            </span>
+          }
+          description={
+            os || specItems.length > 0 ? (
+              <span className="inline-flex items-center gap-2 flex-wrap">
+                {os ? <OsBadge os={os} size={13} /> : null}
+                {specItems.length > 0 ? <span>{specItems.join(' · ')}</span> : null}
+              </span>
+            ) : undefined
+          }
+          primary={
+            <ResponsiveStack direction="row" gap={2} align="center" wrap>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<RefreshCw size={14} />}
+                onClick={refreshVM}
+                disabled={isBusy}
+              >
+                Refresh
+              </Button>
+              {canConnect || isRunning ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Monitor size={14} />}
+                  onClick={handleConnect}
+                >
+                  {vm?.configuration?.graphicProtocol === 'infinigpu' || vm?.configuration?.gpuMode === 'shared'
+                    ? 'Connect (InfiniGPU)'
+                    : isInstalling
+                      ? 'View install'
+                      : 'Connect'}
+                </Button>
+              ) : null}
+              {isRunning ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Pause size={14} />}
+                    onClick={handlePause}
+                    loading={pausing}
+                    disabled={actionBusy}
+                  >
+                    Pause
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<RotateCcw size={14} />}
+                    onClick={() => handlePowerAction('restart')}
+                    loading={isBusy || powerActionLoading}
+                    disabled={actionBusy}
+                  >
+                    Reboot
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    icon={<PowerOff size={14} />}
+                    onClick={() => handlePowerAction('stop')}
+                    loading={isBusy || powerActionLoading}
+                    disabled={actionBusy}
+                  >
+                    Stop
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Power size={14} />}
+                  onClick={() => handlePowerAction('start')}
+                  loading={isBusy || powerActionLoading}
+                  disabled={actionBusy}
+                >
+                  {isPaused ? 'Resume' : 'Start'}
+                </Button>
+              )}
+              <Menu
+                align="end"
+                trigger={
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    icon={<MoreVertical size={16} />}
+                    label="More actions"
+                  />
+                }
+              >
+                {isRunning ? (
+                  <MenuItem
+                    icon={<Zap size={14} />}
+                    danger
+                    disabled={actionBusy}
+                    onClick={() => handlePowerAction('reset')}
+                  >
+                    Force reset
+                  </MenuItem>
+                ) : null}
+                {isRunning && canShowPlacement ? <MenuSeparator /> : null}
+                {canShowPlacement ? (
+                  <MenuItem
+                    icon={<MoveRight size={14} />}
+                    disabled={isMoving || isLocked}
+                    onClick={() => setPlacementOpen(true)}
+                  >
+                    Move to another node…
+                  </MenuItem>
+                ) : null}
+                {isRunning || canShowPlacement ? <MenuSeparator /> : null}
+                <MenuItem
+                  icon={<Trash2 size={14} />}
+                  danger
+                  disabled={isLocked || isMoving}
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  Delete desktop
+                </MenuItem>
+              </Menu>
+            </ResponsiveStack>
+          }
+        />
 
-            <TabPanel value="overview">
-              <VMOverviewTab vmId={vmId} vm={vm} hostNodeName={hostNodeName} />
-            </TabPanel>
-            <TabPanel value="recommendations">
-              <VMRecommendationsTab
+        {showFailure ? (
+          <Alert
+            tone="danger"
+            icon={<AlertCircle size={15} />}
+            title={failedInstall ? 'Installation failed' : 'Desktop error'}
+          >
+            <ResponsiveStack direction="col" gap={1}>
+              <span>{lastError}</span>
+              {failedInstall ? (
+                <span className="text-xs opacity-85">
+                  The installation did not complete, so this desktop has no bootable OS. Delete it and create a new one to retry.
+                </span>
+              ) : null}
+            </ResponsiveStack>
+          </Alert>
+        ) : null}
+
+        <Tabs
+          value={activeTab || 'overview'}
+          onValueChange={setActiveTab}
+          variant="pill"
+        >
+          <TabList>
+            <Tab value="overview" icon={<LayoutDashboard size={14} />}>
+              Overview
+            </Tab>
+            <Tab value="recommendations" icon={<Lightbulb size={14} />}>
+              Recommendations
+            </Tab>
+            <Tab value="firewall" icon={<Shield size={14} />}>
+              Firewall
+            </Tab>
+            <Tab value="scripts" icon={<FileCode size={14} />}>
+              Tweaks &amp; Scripts
+            </Tab>
+            <Tab value="backups" icon={<Database size={14} />}>
+              Backups
+            </Tab>
+            <Tab value="install-logs" icon={<ScrollText size={14} />}>
+              Install Logs
+            </Tab>
+            {isAdmin ? (
+              <Tab value="domain" icon={<Network size={14} />}>
+                Domain
+              </Tab>
+            ) : null}
+          </TabList>
+
+          <TabPanel value="overview">
+            <VMOverviewTab
+              vmId={vmId}
+              vm={vm}
+              hostNodeName={hostNodeName}
+              onNavigateTab={setActiveTab}
+            />
+          </TabPanel>
+          <TabPanel value="recommendations">
+            <VMRecommendationsTab
+              vmId={vmId}
+              vm={vm}
+              vmStatus={vm?.status}
+              vmSetupComplete={setupComplete}
+            />
+          </TabPanel>
+          <TabPanel value="firewall">
+            <VMSecurityTab
+              vmId={vmId}
+              vmName={vm?.name}
+              vmStatus={vm?.status}
+              vmSetupComplete={setupComplete}
+              vmOs={vm?.configuration?.os}
+              departmentId={vm?.department?.id}
+              onVMStopped={reloadVM}
+            />
+          </TabPanel>
+          <TabPanel value="scripts">
+            <VMScriptsTab
+              vmId={vmId}
+              vmStatus={vm?.status}
+              vmSetupComplete={setupComplete}
+              vmOs={vm?.configuration?.os || vm?.os}
+              departmentId={vm?.department?.id}
+            />
+          </TabPanel>
+          <TabPanel value="backups">
+            <VMBackupsTab vmId={vmId} vmStatus={vm?.status} vmSetupComplete={setupComplete} />
+          </TabPanel>
+          <TabPanel value="install-logs">
+            <VMInstallLogsTab
+              machineId={vm.id}
+              machineStatus={vm?.status}
+              vmSetupComplete={setupComplete}
+            />
+          </TabPanel>
+          {isAdmin ? (
+            <TabPanel value="domain">
+              <VMDomainTab
                 vmId={vmId}
                 vm={vm}
                 vmStatus={vm?.status}
                 vmSetupComplete={setupComplete}
+                onJoined={reloadVM}
               />
             </TabPanel>
-            <TabPanel value="firewall">
-              <VMSecurityTab
-                vmId={vmId}
-                vmName={vm?.name}
-                vmStatus={vm?.status}
-                vmSetupComplete={setupComplete}
-                vmOs={vm?.configuration?.os}
-                departmentId={vm?.department?.id}
-                onVMStopped={reloadVM}
-              />
-            </TabPanel>
-            <TabPanel value="scripts">
-              <VMScriptsTab
-                vmId={vmId}
-                vmStatus={vm?.status}
-                vmSetupComplete={setupComplete}
-                departmentId={vm?.department?.id}
-              />
-            </TabPanel>
-            <TabPanel value="backups">
-              <VMBackupsTab vmId={vmId} vmStatus={vm?.status} vmSetupComplete={setupComplete} />
-            </TabPanel>
-            <TabPanel value="install-logs">
-              <VMInstallLogsTab
-                machineId={vm.id}
-                machineStatus={vm?.status}
-                vmSetupComplete={setupComplete}
-              />
-            </TabPanel>
-            {isAdmin ? (
-              <TabPanel value="domain">
-                <VMDomainTab
-                  vmId={vmId}
-                  vm={vm}
-                  vmStatus={vm?.status}
-                  vmSetupComplete={setupComplete}
-                  onJoined={reloadVM}
-                />
-              </TabPanel>
-            ) : null}
-          </Tabs>
-        </ResponsiveStack>
-      </Container>
+          ) : null}
+        </Tabs>
+      </Page>
 
       {canShowPlacement ? (
         <NodePlacementDialog
