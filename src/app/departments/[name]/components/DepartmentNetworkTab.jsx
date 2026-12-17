@@ -77,6 +77,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
 
   // Expose Port modal state
   const [portModalOpen, setPortModalOpen] = useState(false);
+  const [useCustomIp, setUseCustomIp] = useState(false);
   const [portForm, setPortForm] = useState({
     targetIp: '',
     targetPort: 8080,
@@ -727,22 +728,72 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
       {/* Expose Port Dialog */}
       <Dialog
         open={portModalOpen}
-        onClose={() => setPortModalOpen(false)}
+        onClose={() => {
+          setPortModalOpen(false);
+          setUseCustomIp(false);
+        }}
         size="sm"
       >
         <DialogTitle>Expose Internal Port</DialogTitle>
         <DialogDescription>
-          Forward a host port directly to a desktop IP inside this department.
+          Pick a desktop in this department to expose one of its ports.
         </DialogDescription>
         <DialogBody>
           <ResponsiveStack direction="col" gap={3}>
-            <FormField label="Desktop IP">
-              <TextField
-                value={portForm.targetIp}
-                onChange={(e) => setPortForm((f) => ({ ...f, targetIp: e.target.value }))}
-                placeholder="10.10.1.15"
-              />
-            </FormField>
+            {(() => {
+              const leases = netQ.data?.departmentNetworkConfig?.leases || [];
+              const desktopOptions = leases
+                .filter((l) => l.ipAddress)
+                .map((l) => ({
+                  value: l.ipAddress,
+                  label: l.machineName
+                    ? `${l.machineName} · ${l.ipAddress}${l.machineStatus ? ` (${l.machineStatus})` : ''}`
+                    : `${l.hostname || 'Desktop'} · ${l.ipAddress}`,
+                  machineName: l.machineName || l.hostname || '',
+                }));
+              const showManual = useCustomIp || desktopOptions.length === 0;
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-fg">
+                      {showManual ? 'Desktop IP' : 'Desktop'}
+                    </span>
+                    {desktopOptions.length > 0 ? (
+                      <button
+                        type="button"
+                        className="text-xs text-accent hover:underline"
+                        onClick={() => setUseCustomIp((v) => !v)}
+                      >
+                        {showManual ? 'Choose from desktop list' : 'Enter custom IP…'}
+                      </button>
+                    ) : null}
+                  </div>
+                  {showManual ? (
+                    <TextField
+                      value={portForm.targetIp}
+                      onChange={(e) => setPortForm((f) => ({ ...f, targetIp: e.target.value }))}
+                      placeholder="10.10.1.15"
+                    />
+                  ) : (
+                    <Select
+                      value={portForm.targetIp}
+                      onChange={(ip) => {
+                        const hit = desktopOptions.find((o) => o.value === ip);
+                        setPortForm((f) => ({
+                          ...f,
+                          targetIp: ip,
+                          label: f.label || (hit?.machineName ? `${hit.machineName} service` : ''),
+                        }));
+                      }}
+                      options={[
+                        { value: '', label: '— choose a desktop —' },
+                        ...desktopOptions.map(({ value, label }) => ({ value, label })),
+                      ]}
+                    />
+                  )}
+                </div>
+              );
+            })()}
             <ResponsiveGrid columns={{ base: 2 }} gap={3}>
               <NumberField
                 label="Desktop port"
