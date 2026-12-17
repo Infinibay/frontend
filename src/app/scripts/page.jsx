@@ -895,7 +895,7 @@ export default function ScriptsPage() {
                             icon={<Play size={12} />}
                             onClick={() => handleSelectPack(pack, true)}
                           >
-                            Apply pack…
+                            Apply pack
                           </Button>
                           <Button
                             size="sm"
@@ -961,7 +961,7 @@ export default function ScriptsPage() {
                   <TextField
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filter tweaks…"
+                    placeholder="Search tweaks by name or OS…"
                     icon={<Search size={14} />}
                   />
                 </div>

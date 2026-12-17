@@ -7,6 +7,7 @@ import {
   DialogButtons,
   DialogDescription,
   DialogTitle,
+  FormField,
   NumberField,
   Progress,
   ResponsiveStack,
@@ -199,17 +200,18 @@ export function ScheduleDialog({ dialog, setDialog, onSave, loading }) {
       </DialogDescription>
       <DialogBody>
         <ResponsiveStack direction="col" gap={3}>
-          <TextField
-            label="Label (optional)"
-            value={dialog.form.label}
-            onChange={(e) =>
-              setDialog((d) => ({
-                ...d,
-                form: { ...d.form, label: e.target.value }
-              }))
-            }
-            placeholder="e.g. Nightly backup"
-          />
+          <FormField label="Label" optional>
+            <TextField
+              value={dialog.form.label}
+              onChange={(e) =>
+                setDialog((d) => ({
+                  ...d,
+                  form: { ...d.form, label: e.target.value }
+                }))
+              }
+              placeholder="e.g. Nightly backup"
+            />
+          </FormField>
           <BackupPresetPicker
             presets={activePresets}
             value={dialog.form.presetId}
@@ -253,18 +255,21 @@ export function ScheduleDialog({ dialog, setDialog, onSave, loading }) {
               })}
             </div>
             {(showCustomCron || !isPresetCron) ? (
-              <TextField
+              <FormField
                 label="Custom cron expression"
-                value={dialog.form.cronExpression}
-                onChange={(e) =>
-                  setDialog((d) => ({
-                    ...d,
-                    form: { ...d.form, cronExpression: e.target.value }
-                  }))
-                }
-                placeholder="0 2 * * *"
-                hint="Minute Hour Day Month Weekday — e.g. 0 2 * * * = daily at 02:00"
-              />
+                helper="Minute Hour Day Month Weekday — e.g. 0 2 * * * = daily at 02:00"
+              >
+                <TextField
+                  value={dialog.form.cronExpression}
+                  onChange={(e) =>
+                    setDialog((d) => ({
+                      ...d,
+                      form: { ...d.form, cronExpression: e.target.value }
+                    }))
+                  }
+                  placeholder="0 2 * * *"
+                />
+              </FormField>
             ) : null}
           </div>
           <NumberField

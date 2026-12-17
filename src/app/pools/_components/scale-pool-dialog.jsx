@@ -48,7 +48,8 @@ export function ScalePoolDialog({ pool, onClose, onScaled }) {
     <Dialog open onClose={submitting ? () => {} : onClose} size="sm">
       <DialogTitle>{`Scale “${pool.name}”`}</DialogTitle>
       <DialogDescription>
-        Set the number of desktops to provision now. The background refill job still keeps at least Min warm.
+        Choose how many desktops should be running right now. Infinibay will still keep at least the
+        minimum ready count available.
       </DialogDescription>
       <DialogBody>
         <div className="flex flex-col gap-4">

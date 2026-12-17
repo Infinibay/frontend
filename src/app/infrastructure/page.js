@@ -18,7 +18,7 @@ import {
   Skeleton,
   StatusDot
 } from '@infinibay/harbor';
-import { Ban, Cpu, Database, HardDrive, MemoryStick, RefreshCw, Server, Trash2, Wrench } from 'lucide-react';
+import { Ban, Cpu, Database, HardDrive, MemoryStick, RefreshCw, Server, Trash2, Wrench, Zap } from 'lucide-react';
 
 import {
   useGetNodeInventoryQuery,
@@ -29,6 +29,7 @@ import {
 } from '@/gql/hooks';
 import { toast } from 'sonner';
 import { usePermissions } from '@/hooks/usePermissions';
+import { usePageHeader } from '@/hooks/usePageHeader';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PendingNodesSection } from '@/components/infrastructure/PendingNodesSection';
@@ -132,6 +133,70 @@ export default function InfrastructurePage() {
   const [deleteNode, { loading: deleting }] = useDeleteNodeMutation();
   const { can } = usePermissions();
   const canEditNodes = can('node:edit');
+
+  const helpConfig = useMemo(
+    () => ({
+      title: 'Infrastructure',
+      description: 'Monitor host capacity, manage compute nodes, and inspect shared GPUs.',
+      icon: <Server size={20} />,
+      sections: [
+        {
+          id: 'local-capacity',
+          title: 'Local node capacity',
+          icon: <Cpu size={16} />,
+          content: (
+            <p>
+              Shows live CPU, memory, and storage utilization on the primary host running Infinibay
+              so you can see available headroom before launching new desktops.
+            </p>
+          )
+        },
+        {
+          id: 'online-vs-stale',
+          title: 'Online vs stale nodes',
+          icon: <Database size={16} />,
+          content: (
+            <p>
+              <strong>Online</strong> nodes send regular heartbeats and accept new desktops. If a
+              node goes offline or its agent stops reporting, it becomes <strong>stale</strong> — you
+              can enter maintenance mode or select <strong>Delete stale node</strong> from its row
+              menu to clean up inventory.
+            </p>
+          )
+        },
+        {
+          id: 'gpu-pool',
+          title: 'InfiniGPU Pool',
+          icon: <Zap size={16} />,
+          content: (
+            <p>
+              Displays physical GPUs pooled across your host so multiple desktops can share GPU
+              memory elastically with guaranteed minimums and burst limits.
+            </p>
+          )
+        }
+      ],
+      quickTips: [
+        'Use Maintenance mode to pause new desktop placement before host updates',
+        'Stale non-master nodes can be safely cleaned up via Delete stale node',
+        'Capacity meters update automatically as desktops start or stop'
+      ]
+    }),
+    []
+  );
+
+  usePageHeader(
+    {
+      breadcrumbs: [
+        { label: 'Home', href: '/' },
+        { label: 'Infrastructure', isCurrent: true }
+      ],
+      actions: [],
+      helpConfig,
+      helpTooltip: 'Infrastructure help'
+    },
+    [helpConfig]
+  );
 
   // Nodes queued for a confirmation dialog (each action is destructive/draining).
   const [maintenanceTarget, setMaintenanceTarget] = useState(null);
@@ -237,6 +302,7 @@ export default function InfrastructurePage() {
           // "Last report" column into the Node cell so the table fits.
           subtitle: `${isMaster ? 'master' : 'compute'} · ${lastReport}`,
           status: node.health === 'online' ? 'online' : 'degraded',
+          isStale: node.health !== 'online',
           lifecycle: node.status,
           machineCount: node.machineCount,
           runningMachineCount: node.runningMachineCount,
@@ -272,6 +338,7 @@ export default function InfrastructurePage() {
           ? 'Inventory unavailable — showing local telemetry only'
           : (error ? 'Primary · stale local sample' : 'Primary · live local sample'),
         status: error ? 'degraded' : 'online',
+        isStale: Boolean(error),
         lifecycle: 'local',
         machineCount: 0,
         maintenanceMode: false,
@@ -369,9 +436,9 @@ export default function InfrastructurePage() {
         }
       }
     ];
-    if (!row.isMaster) {
+    if (!row.isMaster || row.isStale) {
       const alreadyDown = row.lifecycle === 'rejected' || row.lifecycle === 'decommissioned';
-      if (!alreadyDown) {
+      if (!alreadyDown && !row.isMaster) {
         items.push({
           label: 'Decommission (revoke cert)',
           icon: <Ban size={14} />,
@@ -383,10 +450,15 @@ export default function InfrastructurePage() {
       // Deleting a node with VMs now DRAINS it first (migrates every VM to another
       // node), so it's allowed — the confirm dialog warns what will move / power off.
       const hasVMs = row.machineCount > 0;
+      const deleteLabel = row.isStale
+        ? (hasVMs
+            ? `Delete stale node (migrates ${row.machineCount} VM${row.machineCount > 1 ? 's' : ''} off first)`
+            : 'Delete stale node')
+        : (hasVMs
+            ? `Delete (migrates ${row.machineCount} VM${row.machineCount > 1 ? 's' : ''} off first)`
+            : 'Delete from inventory');
       items.push({
-        label: hasVMs
-          ? `Delete (migrates ${row.machineCount} VM${row.machineCount > 1 ? 's' : ''} off first)`
-          : 'Delete from inventory',
+        label: deleteLabel,
         icon: <Trash2 size={14} />,
         danger: true,
         disabled: deleting,
@@ -395,6 +467,11 @@ export default function InfrastructurePage() {
     }
     return items;
   }, [canEditNodes, maintenanceUpdating, rejecting, deleting, applyMaintenance]);
+
+  const staleNonMasterNodes = useMemo(
+    () => nodeRows.filter((row) => !row.isLocal && row.isStale),
+    [nodeRows]
+  );
 
   return (
     <Page>
@@ -501,6 +578,21 @@ export default function InfrastructurePage() {
             </ResponsiveStack>
 
             <GpuPoolCard />
+
+            {staleNonMasterNodes.length > 0 ? (
+              <Alert
+                tone="warning"
+                title={
+                  staleNonMasterNodes.length === 1
+                    ? '1 stale node detected'
+                    : `${staleNonMasterNodes.length} stale nodes detected`
+                }
+              >
+                {staleNonMasterNodes.length === 1
+                  ? `“${staleNonMasterNodes[0].name}” has stopped sending heartbeats and is marked stale. If this machine was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.`
+                  : 'These compute nodes have stopped sending heartbeats and are marked stale. If a machine was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.'}
+              </Alert>
+            ) : null}
 
             <div className="overflow-x-auto">
               <DataTable

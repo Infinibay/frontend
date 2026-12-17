@@ -9,7 +9,6 @@ import {
   Folder,
   FolderPlus,
   HardDrive,
-  Info,
   Monitor,
   PlugZap,
   Save,
@@ -116,7 +115,7 @@ const DepartmentSharedStorageTab = ({ department }) => {
     }
   };
 
-  const handleMountOnLinux = async () => {
+  const handleMountAndSync = async () => {
     try {
       const { data: resData } = await mountSharedStorage({
         variables: { departmentId: department.id },
@@ -127,24 +126,24 @@ const DepartmentSharedStorageTab = ({ department }) => {
       if (!result) return;
       const { mountedCount, skippedCount, errors } = result;
       if (errors?.length > 0 && mountedCount === 0) {
-        toast.error(`Mount failed on ${errors.length} desktop(s)`);
+        toast.error(`Mount & sync failed on ${errors.length} desktop(s)`);
       } else if (mountedCount > 0 && errors?.length > 0) {
         toast.warning(
-          `Mounted on ${mountedCount} Linux desktop(s), with ${errors.length} error(s)`,
+          `Mounted/synced on ${mountedCount} desktop(s), with ${errors.length} error(s)`,
         );
       } else if (mountedCount > 0) {
         toast.success(
-          `Mounted /mnt/shared on ${mountedCount} running Linux desktop(s)`,
+          `Mounted & synced shared drive on ${mountedCount} running desktop(s)`,
         );
       } else if (skippedCount > 0) {
         toast.info(
-          `No running Linux desktops found (${skippedCount} non-Linux desktop(s) skipped)`,
+          `No eligible running desktops found (${skippedCount} desktop(s) skipped)`,
         );
       } else {
-        toast.info('No running Linux desktops in this department right now');
+        toast.info('No running desktops in this department right now');
       }
     } catch (err) {
-      toast.error(err?.message || 'Could not mount shared drive on desktops');
+      toast.error(err?.message || 'Could not mount or sync shared drive on desktops');
     }
   };
 
@@ -338,17 +337,17 @@ const DepartmentSharedStorageTab = ({ department }) => {
               gap={3}
             >
               <span className="text-xs text-fg-muted">
-                Newly created Linux desktops auto-mount on boot. Use this button
-                to mount on already-running Linux VMs.
+                Mounts VirtIO-9p on Linux VMs and syncs files to Windows 11 / 10
+                VMs via InfiniService.
               </span>
               <Button
                 size="sm"
                 variant="primary"
                 icon={<PlugZap size={14} />}
                 loading={mounting}
-                onClick={handleMountOnLinux}
+                onClick={handleMountAndSync}
               >
-                Mount on Running Linux VMs
+                Mount &amp; Sync on Running VMs
               </Button>
             </ResponsiveStack>
           }
@@ -358,16 +357,20 @@ const DepartmentSharedStorageTab = ({ department }) => {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-xs font-medium text-fg">
                   <Terminal size={14} className="text-emerald-400 shrink-0" />
-                  <span>Ubuntu &amp; Fedora (VirtIO-9p)</span>
+                  <span>Linux (Ubuntu, Fedora &amp; others)</span>
                 </div>
-                <Badge tone="success">Auto-mount supported</Badge>
+                <Badge tone="success">VirtIO-9p Auto-mount</Badge>
               </div>
               <p className="text-xs text-fg-muted">
-                Mounted automatically at{' '}
+                Auto-mounted at{' '}
                 <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
                   /mnt/shared
                 </code>{' '}
-                using mount tag{' '}
+                (and{' '}
+                <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
+                  ~/Desktop/Shared
+                </code>
+                ) via VirtIO-9p using mount tag{' '}
                 <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
                   {storage.mountTag}
                 </code>
@@ -376,14 +379,26 @@ const DepartmentSharedStorageTab = ({ department }) => {
               </p>
             </div>
 
-            <div className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex items-start gap-2.5 text-xs text-fg-muted">
-              <Info size={14} className="text-sky-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-medium text-fg">Windows desktops: </span>
-                Automatic mounting is available on Linux VMs (Ubuntu &amp;
-                Fedora) today. Native Windows shared-drive mounting is planned
-                for an upcoming release.
+            <div className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs font-medium text-fg">
+                  <Monitor size={14} className="text-sky-400 shrink-0" />
+                  <span>Windows 11 / 10</span>
+                </div>
+                <Badge tone="success">InfiniService Sync</Badge>
               </div>
+              <p className="text-xs text-fg-muted">
+                Synced to{' '}
+                <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
+                  C:\Users\Public\Desktop\Shared
+                </code>{' '}
+                via InfiniService. Click{' '}
+                <span className="font-medium text-fg">
+                  Mount &amp; Sync on Running VMs
+                </span>{' '}
+                anytime to push new or updated department files and client
+                uploads to running Windows desktops.
+              </p>
             </div>
 
             {mountResult ? (
@@ -398,10 +413,10 @@ const DepartmentSharedStorageTab = ({ department }) => {
                     />
                   )}
                   <span>
-                    Mounted on {mountResult.mountedCount} Linux{' '}
+                    Mounted &amp; synced on {mountResult.mountedCount}{' '}
                     {mountResult.mountedCount === 1 ? 'desktop' : 'desktops'}
                     {mountResult.skippedCount > 0
-                      ? ` · ${mountResult.skippedCount} skipped (non-Linux)`
+                      ? ` · ${mountResult.skippedCount} skipped`
                       : ''}
                   </span>
                 </div>

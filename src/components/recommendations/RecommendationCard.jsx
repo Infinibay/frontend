@@ -13,6 +13,8 @@
  */
 
 import { formatDistanceToNow } from 'date-fns';
+import { useRouter } from 'next/navigation';
+import { useSelector } from 'react-redux';
 import {
   Button,
   IconButton,
@@ -26,6 +28,19 @@ import {
 } from '@/gql/hooks';
 import { Clock, X, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
+
+/**
+ * Defense-in-depth sanitizer for recommendation copy (including already-stored
+ * DB rows) so internal schema/variable names never leak into the operator UI.
+ */
+function sanitizeRecommendationText(value) {
+  if (!value || typeof value !== 'string') return value || '';
+  return value
+    .replace(/\bgpuVramMinMb\b/gi, 'guaranteed GPU memory')
+    .replace(/\bgpu_vram_min_mb\b/gi, 'guaranteed GPU memory')
+    .replace(/\bgpuVramMaxMb\b/gi, 'burst GPU memory')
+    .replace(/\bgpu_vram_max_mb\b/gi, 'burst GPU memory');
+}
 
 // Map recommendation severity onto Harbor semantic color tokens. Mirrors the
 // CRITICAL→danger / HIGH→warning / MEDIUM→info / LOW→success mapping used by
@@ -45,6 +60,10 @@ const SNOOZE_OPTIONS = [
 ];
 
 export function RecommendationCard({ recommendation, onActionComplete }) {
+  const router = useRouter();
+  const vms = useSelector((s) => s.vms?.items ?? []);
+  const departments = useSelector((s) => s.departments?.items ?? []);
+
   const [dismissRec, { loading: dismissing }] = useDismissRecommendationMutation({
     refetchQueries: ['GetPendingRecommendationCount', 'GlobalPendingRecommendations'],
   });
@@ -53,6 +72,26 @@ export function RecommendationCard({ recommendation, onActionComplete }) {
   });
 
   const busy = dismissing || snoozing;
+
+  const vmId = recommendation?.machine?.id || recommendation?.machineId || null;
+  const hasMachine = Boolean(recommendation?.machine || recommendation?.machineId);
+  const matchedVm = vmId ? vms.find((m) => m.id === vmId) : null;
+  const deptName =
+    recommendation?.machine?.department?.name ||
+    recommendation?.departmentName ||
+    recommendation?.data?.departmentName ||
+    matchedVm?.department?.name ||
+    (matchedVm?.departmentId
+      ? departments.find((d) => d.id === matchedVm.departmentId)?.name
+      : null);
+  const vmHref = hasMachine
+    ? (deptName && vmId
+        ? `/departments/${encodeURIComponent(deptName)}/desktops/${encodeURIComponent(vmId)}`
+        : '/desktops')
+    : null;
+
+  const displayText = sanitizeRecommendationText(recommendation.text);
+  const displayActionText = sanitizeRecommendationText(recommendation.actionText);
 
   const handleDismiss = async () => {
     if (busy) return;
@@ -110,7 +149,7 @@ export function RecommendationCard({ recommendation, onActionComplete }) {
 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 500, fontSize: 14, color: 'rgb(var(--harbor-text))' }}>
-            {recommendation.text}
+            {displayText}
           </div>
           <div style={{ fontSize: 12, color: 'rgb(var(--harbor-text-muted))' }}>
             {[recommendation.machineName, timeAgo].filter(Boolean).join(' · ')}
@@ -118,7 +157,7 @@ export function RecommendationCard({ recommendation, onActionComplete }) {
         </div>
       </ResponsiveStack>
 
-      {recommendation.actionText ? (
+      {displayActionText ? (
         <div
           style={{
             marginTop: 6,
@@ -127,12 +166,23 @@ export function RecommendationCard({ recommendation, onActionComplete }) {
             color: 'rgb(var(--harbor-text-muted))',
           }}
         >
-          {recommendation.actionText}
+          {displayActionText}
         </div>
       ) : null}
 
       <div style={{ marginTop: 8, marginLeft: 20 }}>
         <ResponsiveStack direction="row" gap={2} align="center">
+          {vmHref ? (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={() => router.push(vmHref)}
+            >
+              Open VM to Fix →
+            </Button>
+          ) : null}
+
           <Menu
             align="start"
             trigger={

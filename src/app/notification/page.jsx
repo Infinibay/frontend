@@ -23,6 +23,8 @@ import { useGlobalPendingRecommendationsQuery } from "@/gql/hooks";
 import { RecommendationCard } from "@/components/recommendations/RecommendationCard";
 import { usePageHeader } from "@/hooks/usePageHeader";
 import { useRealtimeRefetch } from "@/hooks/useRealtimeRefetch";
+import useEnsureData, { LOADING_STRATEGIES } from "@/hooks/useEnsureData";
+import { fetchVms } from "@/state/slices/vms";
 
 const severityTone = (severity) => {
   switch ((severity || "").toUpperCase()) {
@@ -59,6 +61,13 @@ export default function NotificationsPage() {
   // No polling: refetch when the backend finishes regenerating a VM's
   // recommendations ('recommendations:completed') instead of every 30s.
   useRealtimeRefetch("recommendations", refetch, { actions: ["completed"], minIntervalMs: 1000 });
+
+  // Warm VM inventory so each RecommendationCard can link directly to
+  // /departments/<dept>/desktops/<vmId> even on a direct visit to /notification.
+  useEnsureData("vms", fetchVms, {
+    strategy: LOADING_STRATEGIES.BACKGROUND,
+    ttl: 2 * 60 * 1000,
+  });
 
   // Memoize so the `?? []` fallback doesn't produce a fresh array reference on
   // every render (which would invalidate the useMemo below each time).
@@ -106,8 +115,8 @@ export default function NotificationsPage() {
         },
       ],
       quickTips: [
+        "Click \"Open VM to Fix →\" on any item to jump straight to that desktop",
         "Critical items stay until dismissed or snoozed",
-        "Use an item's actions to snooze or dismiss it",
         "The bell icon in the header shows the pending count",
       ],
     }),
@@ -216,8 +225,8 @@ export default function NotificationsPage() {
 
       <Alert tone="info">
         Snooze and dismiss actions apply immediately and update the header
-        bell. One-click remediation is actioned from each VM&apos;s Scripts
-        tab.
+        bell. Click &ldquo;Open VM to Fix →&rdquo; on any item to jump
+        directly to that desktop and resolve it.
       </Alert>
     </Page>
   );

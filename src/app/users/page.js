@@ -61,6 +61,12 @@ const ROLE_OPTIONS = [
 { value: "USER", label: "User" },
 { value: "ADMIN", label: "Admin" }];
 
+const ROLE_SUMMARIES = {
+  USER: "Accesses assigned desktops only — cannot manage departments, users, or infrastructure.",
+  ADMIN: "Manages departments, desktops, blueprints, pools, and apps.",
+  SUPER_ADMIN: "Full platform & infrastructure control, including nodes, security, and all admin settings."
+};
+
 const ROLE_FILTER_OPTIONS = [
 { value: "all", label: "All roles" },
 { value: "USER", label: "User" },
@@ -244,7 +250,17 @@ function UserFormFields({ form, setForm, mode, errors = {}, clearError, canEditR
           }}
           options={roleOptions}
           disabled={roleSelectDisabled} />
-
+        {ROLE_SUMMARIES[form.role] ? (
+          <div className="mt-2 flex items-start gap-2 rounded-md border border-border-subtle bg-surface-raised/60 px-3 py-2 text-xs text-fg-muted">
+            <Shield size={13} className="mt-0.5 shrink-0 text-fg-subtle" />
+            <span>
+              <strong className="text-fg">
+                {form.role === "SUPER_ADMIN" ? "Super Admin" : form.role === "ADMIN" ? "Admin" : "User"}:
+              </strong>{" "}
+              {ROLE_SUMMARIES[form.role]}
+            </span>
+          </div>
+        ) : null}
       </FormField>
     </ResponsiveStack>);
 
@@ -363,8 +379,8 @@ export default function UsersPage() {
         icon: <UserPlus size={16} />,
         content:
         <p>
-              Click <strong>Add user</strong> to open a drawer with first
-              name, last name, email, password and role.
+              Click <strong>New User</strong> to open the creation modal with first
+              name, last name, email, password, and role.
             </p>
 
       },
@@ -374,16 +390,17 @@ export default function UsersPage() {
         icon: <Shield size={16} />,
         content:
         <p>
-              <strong>Admin</strong> can manage all resources and users.{" "}
-              <strong>User</strong> can only operate the desktops assigned to them.
+              <strong>User</strong> accesses assigned desktops only.{" "}
+              <strong>Admin</strong> manages departments, desktops, and apps.{" "}
+              <strong>Super Admin</strong> has full platform &amp; infrastructure control.
             </p>
 
       }],
 
       quickTips: [
-      "Click a row to open the edit drawer",
-      "Search filters by name and email",
-      "Select rows to delete in bulk"]
+      "Click a user row to open the edit modal",
+      "Search filters users by name or email",
+      "Role permissions are summarized right inside the user form"]
 
     }),
     []

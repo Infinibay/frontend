@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useSelector } from 'react-redux';
 import {
+  Alert,
   Button,
   Dialog,
   DialogTitle,
@@ -15,6 +17,7 @@ import {
   Select,
   TextField } from
 '@infinibay/harbor';
+import { Plus } from 'lucide-react';
 
 import client from '@/apollo-client';
 import { createDebugger } from '@/utils/debug';
@@ -23,6 +26,7 @@ import { CREATE_POOL, GOLDEN_IMAGES_FOR_POOLS } from './pools-gql';
 const debug = createDebugger('frontend:pages:pools');
 
 export function NewPoolDialog({ onClose, onCreated }) {
+  const router = useRouter();
   const departments = useSelector((s) => s.departments?.items ?? []);
   const templates = useSelector((s) => s.templates?.items ?? []);
   const [name, setName] = useState('');
@@ -132,7 +136,7 @@ export function NewPoolDialog({ onClose, onCreated }) {
     <Dialog open onClose={submitting ? () => {} : onClose} size="lg">
       <DialogTitle>New Pool</DialogTitle>
       <DialogDescription>
-        Group desktops sharing a blueprint and golden image, kept warm for instant hand-out.
+        Launch a group of identical desktops from a reusable template, kept ready in the background for instant access.
       </DialogDescription>
       <DialogBody>
         <div className="flex flex-col gap-4">
@@ -160,34 +164,65 @@ export function NewPoolDialog({ onClose, onCreated }) {
               } />
 
           </FormField>
-          <FormField label="Blueprint" required error={errors.templateId}>
-            <Select
-              value={templateId}
-              onChange={(v) => {
-                setTemplateId(v);
-                clearError('templateId');
-              }}
-              options={[
-              { value: '', label: '— pick a blueprint —' },
-              ...templates.map((t) => ({ value: t.id, label: t.name }))]
-              } />
-
-          </FormField>
+          {templates.length === 0 ? (
+            <Alert
+              tone="info"
+              title="No desktop templates (Blueprints) yet"
+              actions={
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Plus size={14} />}
+                  onClick={() => {
+                    onClose();
+                    router.push('/blueprints/new');
+                  }}
+                >
+                  Create your first Blueprint
+                </Button>
+              }
+            >
+              A pool needs a Blueprint (reusable desktop template) to know which OS, CPU, memory, and apps to use.
+            </Alert>
+          ) : (
+            <FormField
+              label="Desktop template (Blueprint)"
+              helper="Defines the OS, CPU, memory, and pre-installed apps for desktops in this pool."
+              required
+              error={errors.templateId}
+            >
+              <Select
+                value={templateId}
+                onChange={(v) => {
+                  setTemplateId(v);
+                  clearError('templateId');
+                }}
+                options={[
+                { value: '', label: '— pick a desktop template —' },
+                ...templates.map((t) => ({ value: t.id, label: t.name }))]
+                } />
+            </FormField>
+          )}
           <div className="flex flex-col gap-1.5">
-            <Select
-              label="Golden image (optional)"
-              value={goldenImageId}
-              onChange={setGoldenImageId}
-              disabled={goldenImagesLoading}
-              options={[
-              { value: '', label: goldenImagesLoading ? 'Loading golden images…' : '— inherit from blueprint —' },
-              ...goldenImages.
-              filter((g) => String(g.status).toUpperCase() === 'PUBLISHED').
-              map((g) => ({ value: g.id, label: `${g.name} · v${g.version} (${g.osType})` }))]
-              } />
+            <FormField
+              label="Base disk image"
+              optional
+              helper="Optional pre-configured OS disk image. Leave on default to use the template's image."
+            >
+              <Select
+                value={goldenImageId}
+                onChange={setGoldenImageId}
+                disabled={goldenImagesLoading}
+                options={[
+                { value: '', label: goldenImagesLoading ? 'Loading base images…' : '— use template default —' },
+                ...goldenImages.
+                filter((g) => String(g.status).toUpperCase() === 'PUBLISHED').
+                map((g) => ({ value: g.id, label: `${g.name} · v${g.version} (${g.osType})` }))]
+                } />
+            </FormField>
             {goldenImagesError ?
             <span className="text-xs text-[rgb(var(--harbor-danger))] inline-flex items-center gap-2">
-                Couldn&apos;t load golden images.
+                Couldn&apos;t load base disk images.
                 <button
                 type="button"
                 className="underline hover:no-underline"
@@ -199,24 +234,28 @@ export function NewPoolDialog({ onClose, onCreated }) {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-fg-muted">Type</span>
+            <span className="text-sm text-fg-muted">Desktop persistence</span>
             <SegmentedControl
               value={type}
               onChange={setType}
               items={[
-              { value: 'NON_PERSISTENT', label: 'Non-persistent' },
-              { value: 'PERSISTENT', label: 'Persistent' }]
+              { value: 'NON_PERSISTENT', label: 'Shared (resets on sign-out)' },
+              { value: 'PERSISTENT', label: 'Personal (keeps files)' }]
               } />
 
             <span className="text-xs text-fg-subtle">
               {type === 'PERSISTENT' ?
-              'Each user keeps their own desktop and state across logoffs.' :
-              'Any idle desktop is handed out and reset to the golden image on logoff.'}
+              'Each user gets their own dedicated desktop that keeps files and settings between sessions.' :
+              'Users get any available desktop, which resets to a clean starting state when they sign out.'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Min (kept warm)" required>
+            <FormField
+              label="Minimum ready"
+              helper="Pre-started for instant logins"
+              required
+            >
               <TextField
                 type="number"
                 min={0}
@@ -228,7 +267,11 @@ export function NewPoolDialog({ onClose, onCreated }) {
                 error={errors.sizeMin} />
 
             </FormField>
-            <FormField label="Max (cap)" required>
+            <FormField
+              label="Maximum desktops"
+              helper="Upper limit during peak demand"
+              required
+            >
               <TextField
                 type="number"
                 min={1}
@@ -241,18 +284,30 @@ export function NewPoolDialog({ onClose, onCreated }) {
 
             </FormField>
           </div>
-          <TextField
+          <FormField
             label="Idle timeout (minutes)"
-            type="number"
-            placeholder="Empty = never"
-            value={idleTimeoutMinutes}
-            onChange={(e) => setIdleTimeoutMinutes(e.target.value)} />
+            optional
+            helper="Automatically shut down unused desktops after this many minutes."
+          >
+            <TextField
+              type="number"
+              placeholder="Leave empty for no timeout"
+              value={idleTimeoutMinutes}
+              onChange={(e) => setIdleTimeoutMinutes(e.target.value)} />
+          </FormField>
 
         </div>
       </DialogBody>
       <DialogButtons align="end">
         <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
-        <Button variant="primary" onClick={handleSubmit} loading={submitting}>Create pool</Button>
+        <Button
+          variant="primary"
+          onClick={handleSubmit}
+          loading={submitting}
+          disabled={templates.length === 0}
+        >
+          Create pool
+        </Button>
       </DialogButtons>
     </Dialog>);
 

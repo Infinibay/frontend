@@ -21,8 +21,10 @@ export function PoolsList({
   loading,
   filteredPools,
   columns,
+  hasBlueprints = true,
   onRetry,
   onNew,
+  onCreateBlueprint,
   onClearFilters,
   onRowClick,
   buildRowMenu
@@ -54,11 +56,26 @@ export function PoolsList({
   }
 
   if (pools.length === 0) {
+    if (!hasBlueprints) {
+      return (
+        <EmptyState
+          icon={<Layers size={18} />}
+          title="Create a Blueprint first"
+          description="Pools launch groups of identical desktops from a reusable desktop template (Blueprint). Create your first Blueprint, then come back here to start a pool."
+          actions={
+            <Button variant="primary" icon={<Plus size={14} />} onClick={onCreateBlueprint}>
+              Create your first Blueprint
+            </Button>
+          }
+        />
+      );
+    }
+
     return (
       <EmptyState
         icon={<Layers size={18} />}
         title="No pools yet"
-        description="A pool keeps desktops sharing a blueprint + golden image warm and ready to hand out."
+        description="A pool keeps a group of identical desktops ready to use from a reusable template, so users can connect right away."
         actions={
         <Button variant="primary" icon={<Plus size={14} />} onClick={onNew}>
             New Pool

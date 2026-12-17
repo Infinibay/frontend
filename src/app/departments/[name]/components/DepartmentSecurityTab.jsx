@@ -787,7 +787,7 @@ const DepartmentSecurityTab = ({ department }) => {
       {
         id: 'protocol',
         header: 'Protocol',
-        width: 112,
+        width: 134,
         sortable: true,
         cell: ({ row: r }) => (
           <span className="font-mono text-xs uppercase">

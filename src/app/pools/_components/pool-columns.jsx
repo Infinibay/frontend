@@ -30,15 +30,15 @@ export function poolRowActions({ row, onScale, onDelete, runMutation }) {
   row.draining ?
   {
     key: 'resume',
-    label: 'Resume',
+    label: 'Resume sessions',
     icon: <Play size={14} />,
     onSelect: () => runMutation(UNDRAIN_POOL, { id: row.id }, 'Pool resumed')
   } :
   {
     key: 'drain',
-    label: 'Drain',
+    label: 'Pause new sessions',
     icon: <Pause size={14} />,
-    onSelect: () => runMutation(DRAIN_POOL, { id: row.id }, 'Pool draining')
+    onSelect: () => runMutation(DRAIN_POOL, { id: row.id }, 'Pool paused for new sessions')
   },
   { key: 'delete-sep', separator: true },
   { key: 'delete', label: 'Delete', icon: <Trash2 size={14} />, danger: true, onSelect: () => onDelete(row) }];
@@ -127,9 +127,9 @@ export function createPoolColumns({
     header: 'State',
     cell: ({ row }) =>
     row.draining ?
-    <Badge tone="warning">draining</Badge> :
+    <Badge tone="warning">Paused</Badge> :
 
-    <span className="text-fg-muted text-xs">live</span>
+    <span className="text-fg-muted text-xs">Active</span>
 
   },
   {

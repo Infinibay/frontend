@@ -7,48 +7,50 @@ import { Layers, Move3d, Pause } from 'lucide-react';
 
 export const HELP_CONFIG = {
   title: 'Pools',
-  description: 'Keep a set of desktops warm and ready so users connect instantly.',
+  description: 'Keep a group of ready-to-use desktops running in the background so users can connect right away.',
   icon: <Layers size={20} />,
   sections: [
     {
       id: 'types',
-      title: 'Persistent vs non-persistent',
+      title: 'Personal vs shared pools',
       icon: <Layers size={16} />,
       content: (
         <p>
-          <strong>Persistent</strong> pools assign each user their own desktop that keeps its state
-          across logoffs. <strong>Non-persistent</strong> pools hand out any idle desktop and reset it
-          to the golden image on logoff, so every session starts clean.
+          <strong>Persistent</strong> pools give each user their own dedicated desktop that keeps
+          files and settings between sessions. <strong>Non-persistent</strong> pools hand out any
+          available desktop and automatically reset it to a clean starting state when the user signs
+          out.
         </p>
       )
     },
     {
       id: 'sizing',
-      title: 'Sizing & refill',
+      title: 'Pool size & auto-scaling',
       icon: <Move3d size={16} />,
       content: (
         <p>
-          <strong>Min</strong> is the number of desktops kept warm in the background; the refill job
-          tops the pool up automatically. <strong>Max</strong> caps how large the pool can grow under
-          on-demand load.
+          <strong>Minimum ready</strong> is how many desktops stay pre-started in the background so
+          users never wait for a boot. <strong>Maximum</strong> limits how many desktops the pool can
+          create during busy periods.
         </p>
       )
     },
     {
       id: 'draining',
-      title: 'Draining',
+      title: 'Pausing new sessions',
       icon: <Pause size={16} />,
       content: (
         <p>
-          Draining stops new check-outs while letting current sessions finish — use it before
-          maintenance, then Resume to bring the pool back online.
+          Pausing a pool stops assigning new users while letting current sessions finish naturally —
+          useful before updates or maintenance. Click <strong>Resume sessions</strong> to accept new
+          connections again.
         </p>
       )
     }
   ],
   quickTips: [
-    'Click a pool to open its desktops and settings',
-    'Drain a pool before maintenance to avoid cutting off users',
-    'Min keeps desktops warm; Max caps on-demand growth'
+    'Click any pool to inspect its desktops and settings',
+    'Pause new sessions before maintenance so active users are not disconnected',
+    'Set Minimum ready for instant logins and Maximum to cap resource usage'
   ]
 };

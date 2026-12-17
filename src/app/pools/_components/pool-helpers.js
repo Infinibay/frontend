@@ -25,9 +25,9 @@ export function typeLabel(type) {
 
 // One-line health summary used for the status dot tooltip + a11y label.
 export function healthLabel(pool) {
-  if (pool.draining) return 'Draining — existing sessions keep running, no new connections handed out';
-  if (pool.currentSize < pool.sizeMin) return `Below minimum (${pool.currentSize}/${pool.sizeMin}) — refilling`;
-  return 'Healthy — at or above the warm minimum';
+  if (pool.draining) return 'Paused — existing sessions keep running, no new users will be assigned';
+  if (pool.currentSize < pool.sizeMin) return `Scaling up (${pool.currentSize}/${pool.sizeMin} ready)`;
+  return 'Healthy — ready for new connections';
 }
 
 export function healthDot(pool) {

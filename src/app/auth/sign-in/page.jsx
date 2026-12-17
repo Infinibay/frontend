@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { useDispatch } from "react-redux";
 import { Controller, useForm } from "react-hook-form";
 import { Eye, EyeOff, LogIn, Mail, Lock } from "lucide-react";
@@ -20,7 +19,7 @@ import {
   Aurora,
 } from "@infinibay/harbor";
 
-import { loginUser, fetchCurrentUser } from "@/state/slices/auth";
+import { loginUser } from "@/state/slices/auth";
 import { useAccentTrio } from "@/hooks/useAccentTrio";
 
 const pageShell = {
@@ -59,8 +58,10 @@ const rowBetween = {
 
 const fineprint = {
   textAlign: "center",
-  fontSize: "0.75rem",
-  opacity: 0.5,
+  fontSize: "0.8125rem",
+  lineHeight: 1.5,
+  color: "rgb(var(--harbor-text-muted))",
+  opacity: 0.85,
   marginTop: "1rem",
 };
 
@@ -71,7 +72,6 @@ const Page_ = () => {
   const [hidePass, setHidePass] = useState(true);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const router = useRouter();
   const dispatch = useDispatch();
   const trio = useAccentTrio();
   const auroraPalette = [trio.accent, trio.accent2, trio.accent3, trio.accent2];
@@ -162,7 +162,7 @@ const Page_ = () => {
                     },
                   }}
                   render={({ field, fieldState }) => (
-                    <FormField label="Email address" error={fieldState.error?.message}>
+                    <FormField label="Email address" required error={fieldState.error?.message}>
                       <TextField
                         type="email"
                         placeholder="admin@infinibay.com"
@@ -185,7 +185,7 @@ const Page_ = () => {
                     required: "Password is required",
                   }}
                   render={({ field, fieldState }) => (
-                    <FormField label="Password" error={fieldState.error?.message}>
+                    <FormField label="Password" required error={fieldState.error?.message}>
                       <TextField
                         type={hidePass ? "password" : "text"}
                         placeholder="Enter your password"

@@ -55,7 +55,7 @@ export default function PoolsListPage() {
   // direct navigation to /pools would otherwise leave the New Pool dialog's
   // Blueprint picker empty and the list's Blueprint column showing raw ids.
   // Warm the slice the same way we keep the VM inventory warm.
-  useEnsureData('templates', fetchTemplates, {
+  const { isLoading: templatesLoading } = useEnsureData('templates', fetchTemplates, {
     strategy: LOADING_STRATEGIES.BACKGROUND,
     ttl: 5 * 60 * 1000
   });
@@ -295,8 +295,10 @@ export default function PoolsListPage() {
           loading={loading}
           filteredPools={filteredPools}
           columns={columns}
+          hasBlueprints={templatesLoading || templates.length > 0}
           onRetry={() => fetchPools()}
           onNew={() => setDialogOpen(true)}
+          onCreateBlueprint={() => router.push('/blueprints/new')}
           onClearFilters={() => {
             setDeptFilter('all');
             setTypeFilter('all');
