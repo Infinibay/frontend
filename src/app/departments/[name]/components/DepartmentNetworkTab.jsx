@@ -82,6 +82,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
   const [useCustomIp, setUseCustomIp] = useState(false);
   const [portForm, setPortForm] = useState({
     targetIp: '',
+    machineId: '',
     targetPort: 8080,
     hostPort: 18080,
     protocol: 'tcp',
@@ -208,6 +209,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
   const handleAddPortForward = async () => {
     const payload = {
       targetIp: portForm.targetIp.trim(),
+      machineId: !useCustomIp && portForm.machineId ? portForm.machineId : undefined,
       targetPort: Number(portForm.targetPort),
       hostPort: Number(portForm.hostPort),
       protocol: portForm.protocol,
@@ -227,6 +229,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
               departmentId,
               input: {
                 targetIp: editingPort.targetIp,
+                machineId: editingPort.machineId || undefined,
                 targetPort: Number(editingPort.targetPort),
                 hostPort: Number(editingPort.hostPort),
                 protocol: editingPort.protocol,
@@ -246,7 +249,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
       setPortModalOpen(false);
       setEditingPort(null);
       setUseCustomIp(false);
-      setPortForm({ targetIp: '', targetPort: 8080, hostPort: 18080, protocol: 'tcp', label: '' });
+      setPortForm({ targetIp: '', machineId: '', targetPort: 8080, hostPort: 18080, protocol: 'tcp', label: '' });
       netQ.refetch();
     } catch (err) {
       toast.error(err?.message || (editingPort ? 'Could not update port forward' : 'Could not expose port'));
@@ -569,10 +572,17 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
               variant="primary"
               icon={<Plus size={14} />}
               onClick={() => {
-                const firstIp = net?.dhcpLeases?.[0]?.ipAddress || '';
+                const firstLease = net?.dhcpLeases?.[0];
                 setEditingPort(null);
                 setUseCustomIp(false);
-                setPortForm({ targetIp: firstIp, targetPort: 8080, hostPort: 18080, protocol: 'tcp', label: '' });
+                setPortForm({
+                  targetIp: firstLease?.ipAddress || '',
+                  machineId: firstLease?.machineId || '',
+                  targetPort: 8080,
+                  hostPort: 18080,
+                  protocol: 'tcp',
+                  label: '',
+                });
                 setPortModalOpen(true);
               }}
             >
@@ -614,6 +624,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                         setUseCustomIp(Boolean(pf.targetIp && !knownIps.has(pf.targetIp)));
                         setPortForm({
                           targetIp: pf.targetIp || '',
+                          machineId: pf.machineId || '',
                           targetPort: Number(pf.targetPort) || 8080,
                           hostPort: Number(pf.hostPort) || 18080,
                           protocol: (pf.protocol || 'tcp').toLowerCase(),
@@ -801,6 +812,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                   label: l.machineName
                     ? `${l.machineName} · ${l.ipAddress}${l.machineStatus ? ` (${l.machineStatus})` : ''}`
                     : `${l.hostname || 'Desktop'} · ${l.ipAddress}`,
+                  machineId: l.machineId || '',
                   machineName: l.machineName || l.hostname || '',
                 }));
               const showManual = useCustomIp || desktopOptions.length === 0;
@@ -834,6 +846,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                         setPortForm((f) => ({
                           ...f,
                           targetIp: ip,
+                          machineId: hit?.machineId || '',
                           label: f.label || (hit?.machineName ? `${hit.machineName} service` : ''),
                         }));
                       }}
