@@ -741,7 +741,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
         <DialogBody>
           <ResponsiveStack direction="col" gap={3}>
             {(() => {
-              const leases = netQ.data?.departmentNetworkConfig?.leases || [];
+              const leases = netQ.data?.departmentNetworkConfig?.dhcpLeases || [];
               const desktopOptions = leases
                 .filter((l) => l.ipAddress)
                 .map((l) => ({
