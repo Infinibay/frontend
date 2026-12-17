@@ -30,6 +30,7 @@ import { useGetSystemResourcesQuery, useGetNodeInventoryQuery } from '@/gql/hook
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusChip } from '@/components/common/StatusChip';
 import { OnboardingBanner } from '@/components/overview/OnboardingBanner';
+import { SelfHealCard } from '@/components/overview/SelfHealCard';
 import { GpuPoolCard } from '@/components/infrastructure/GpuPoolCard';
 import { FleetRecommendationsCard } from '@/components/recommendations/FleetRecommendationsCard';
 import { usePageHeader } from '@/hooks/usePageHeader';
@@ -337,6 +338,7 @@ export default function OverviewPage() {
           desktopsCount={stats.total}
           loading={loading}
         />
+        <SelfHealCard />
 
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between pb-2 border-b border-white/5">

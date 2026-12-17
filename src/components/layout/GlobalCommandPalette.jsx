@@ -25,11 +25,21 @@ import {
   Shield,
   KeyRound,
   Terminal,
+  Sparkles,
+  Download,
 } from 'lucide-react';
 
 import auth from '@/utils/auth';
 import { useMyPermissionsQuery } from '@/gql/hooks';
 import { isHrefAllowed } from '@/lib/permissions';
+
+export const OPEN_COMMAND_PALETTE_EVENT = 'infinibay:open-command-palette';
+
+export function openCommandPalette() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
+  }
+}
 
 /**
  * Static destinations governed by the route guard. Entries whose resource the
@@ -38,20 +48,29 @@ import { isHrefAllowed } from '@/lib/permissions';
  * (System actions, live resource hits) are always available.
  */
 const COMMAND_PATHS = {
+  'action-new-desktop': '/desktops/new',
+  'action-quick-tweaks': '/scripts',
+  'action-os-iso': '/images',
+  'action-manage-pools': '/pools',
+  'action-review-alerts': '/notification',
+  'action-new-department': '/departments',
   'nav-overview': '/overview',
   'nav-departments': '/departments',
   'nav-desktops': '/desktops',
+  'nav-pools': '/pools',
+  'nav-sessions': '/sessions',
+  'nav-images': '/images',
   'nav-blueprints': '/blueprints',
   'nav-applications': '/applications',
   'nav-scripts': '/scripts',
   'nav-users': '/users',
+  'nav-identity': '/identity',
+  'nav-policies': '/policies',
   'nav-events': '/events',
   'nav-infrastructure': '/infrastructure',
   'nav-settings': '/settings',
   'nav-notifications': '/notification',
   'nav-profile': '/profile',
-  'action-new-desktop': '/desktops/new',
-  'action-new-department': '/departments',
 };
 
 export function GlobalCommandPalette() {
@@ -77,8 +96,14 @@ export function GlobalCommandPalette() {
         setOpen((s) => !s);
       }
     };
+    const onOpenEvent = () => setOpen(true);
+
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent);
+    };
   }, []);
 
   const go = useCallback(
@@ -100,33 +125,101 @@ export function GlobalCommandPalette() {
     if (typeof window !== 'undefined') window.location.reload();
   }, []);
 
-  // Resource entries: live from Redux, kept first so fuzzy matches hit them
-  // before generic "Go to…" entries.
+  const quickActionCommands = useMemo(
+    () => [
+      {
+        id: 'action-new-desktop',
+        label: 'Create New Desktop',
+        description: 'Provision and launch a new virtual desktop',
+        section: 'Quick Actions',
+        icon: <Plus size={14} />,
+        keywords: ['create', 'new', 'vm', 'desktop', 'provision', 'computer', 'launch'],
+        action: () => go('/desktops/new'),
+      },
+      {
+        id: 'action-quick-tweaks',
+        label: 'Quick Tweaks & Starter Packs',
+        description: 'Apply 1-click optimizations, scripts & starter packs',
+        section: 'Quick Actions',
+        icon: <Sparkles size={14} />,
+        keywords: ['tweaks', 'starter', 'packs', 'optimize', 'scripts', 'automation', 'quick'],
+        action: () => go('/scripts'),
+      },
+      {
+        id: 'action-os-iso',
+        label: 'Upload / Download OS ISO',
+        description: 'Add or auto-download Ubuntu, Fedora, or Windows ISOs',
+        section: 'Quick Actions',
+        icon: <Download size={14} />,
+        keywords: ['iso', 'upload', 'download', 'os', 'ubuntu', 'fedora', 'windows', 'image'],
+        action: () => go('/images?tab=isos'),
+      },
+      {
+        id: 'action-manage-pools',
+        label: 'Manage Pools',
+        description: 'Create and scale pooled virtual desktops',
+        section: 'Quick Actions',
+        icon: <Layers size={14} />,
+        keywords: ['pools', 'manage', 'vdi', 'group', 'autoscaling', 'desktop pool'],
+        action: () => go('/pools'),
+      },
+      {
+        id: 'action-review-alerts',
+        label: 'Review Alerts & Recommendations',
+        description: 'Check system alerts, warnings, and optimization tips',
+        section: 'Quick Actions',
+        icon: <Bell size={14} />,
+        keywords: ['alerts', 'recommendations', 'notifications', 'warnings', 'health', 'issues'],
+        action: () => go('/notification'),
+      },
+    ],
+    [go],
+  );
+
+  // Resource entries: live from Redux for instant fuzzy jump to every VM,
+  // Department, Blueprint, and User.
   const resourceCommands = useMemo(() => {
     const out = [];
     for (const d of desktops) {
-      const deptName = d.department?.name;
+      const deptName = d.department?.name || d.departmentName;
       const dest = deptName
         ? `/departments/${encodeURIComponent(deptName)}/desktops/${d.id}`
         : `/desktops`;
+      const meta = [deptName, d.status, d.configuration?.os || d.os]
+        .filter(Boolean)
+        .join(' · ');
       out.push({
         id: `desktop-${d.id}`,
         label: d.name,
-        description: deptName ? `Desktop · ${deptName}` : 'Desktop',
+        description: meta ? `Desktop · ${meta}` : 'Desktop',
         section: 'Desktops',
         icon: <Monitor size={14} />,
-        keywords: [deptName, d.localIP, d.publicIP].filter(Boolean),
+        keywords: [
+          'vm',
+          'desktop',
+          deptName,
+          d.status,
+          d.configuration?.os,
+          d.os,
+          d.localIP,
+          d.publicIP,
+        ].filter(Boolean),
         path: dest,
         action: () => go(dest),
       });
     }
     for (const d of departments) {
+      const count = d.vmCount ?? d.vms?.length;
       out.push({
         id: `department-${d.id}`,
         label: d.name,
-        description: 'Department',
+        description:
+          typeof count === 'number'
+            ? `Department · ${count} desktop${count === 1 ? '' : 's'}`
+            : 'Department',
         section: 'Departments',
         icon: <Building2 size={14} />,
+        keywords: ['department', 'dept', 'team', 'firewall', d.name].filter(Boolean),
         path: `/departments/${encodeURIComponent(d.name)}`,
         action: () => go(`/departments/${encodeURIComponent(d.name)}`),
       });
@@ -161,6 +254,7 @@ export function GlobalCommandPalette() {
 
   const allCommands = useMemo(
     () => [
+      ...quickActionCommands,
       ...resourceCommands,
       {
         id: 'nav-overview',
@@ -299,14 +393,6 @@ export function GlobalCommandPalette() {
         action: () => go('/profile'),
       },
       {
-        id: 'action-new-desktop',
-        label: 'New Desktop…',
-        section: 'Create',
-        icon: <Plus size={14} />,
-        keywords: ['create', 'vm', 'desktop', 'provision', 'computer'],
-        action: () => go('/desktops/new'),
-      },
-      {
         id: 'action-new-department',
         label: 'New Department',
         section: 'Create',
@@ -332,7 +418,7 @@ export function GlobalCommandPalette() {
         action: handleLogout,
       },
     ],
-    [resourceCommands, go, handleLogout, handleReload],
+    [quickActionCommands, resourceCommands, go, handleLogout, handleReload],
   );
 
   // Hide any destination the route guard would bounce the user away from, so
@@ -353,7 +439,7 @@ export function GlobalCommandPalette() {
       open={open}
       onOpenChange={setOpen}
       commands={commands}
-      placeholder="Search desktops, users, departments…"
+      placeholder="Search quick actions, desktops, departments…"
     />
   );
 }

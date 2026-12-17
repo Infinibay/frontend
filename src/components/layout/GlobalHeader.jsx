@@ -17,6 +17,7 @@ import {
   Loader2,
   AlertCircle,
   Menu,
+  Search,
 } from 'lucide-react';
 import {
   AppHeader,
@@ -32,6 +33,7 @@ import { HelpSheet } from '@/components/layout/HelpSheet';
 import { useHeaderActions } from '@/contexts/HeaderActionContext';
 import { NotificationBell } from '@/components/recommendations/NotificationBell';
 import { BackgroundTasksMenu } from '@/components/layout/BackgroundTasksMenu';
+import { openCommandPalette } from '@/components/layout/GlobalCommandPalette';
 import { UserMenu } from '@/components/layout/UserMenu';
 import { selectUser } from '@/state/slices/auth';
 import { isOperator } from '@/lib/roles';
@@ -214,6 +216,20 @@ function GlobalHeaderInner({ onMenuClick }) {
 
   const right = (
     <ResponsiveStack direction="row" gap={2} align="center">
+      <button
+        type="button"
+        onClick={openCommandPalette}
+        aria-label="Open quick command palette (Ctrl+K)"
+        title="Quick actions & search (Ctrl+K)"
+        className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] hover:bg-white/[0.07] hover:border-white/20 px-2.5 py-1 text-xs text-fg-muted hover:text-fg transition-colors cursor-pointer"
+      >
+        <Search size={13} className="shrink-0" />
+        <span className="hidden md:inline">Quick search…</span>
+        <kbd className="hidden sm:inline-flex items-center rounded border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-mono text-fg-muted">
+          Ctrl+K
+        </kbd>
+      </button>
+
       {/* Live background-task tracker (migrations, …). Self-hides when idle; sits to
           the LEFT of the notification bell. */}
       <BackgroundTasksMenu />
