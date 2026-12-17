@@ -13,6 +13,7 @@ import {
   KeyRound,
   Lock,
   Network,
+  Pencil,
   Pin,
   PinOff,
   Plus,
@@ -77,6 +78,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
 
   // Expose Port modal state
   const [portModalOpen, setPortModalOpen] = useState(false);
+  const [editingPort, setEditingPort] = useState(null);
   const [useCustomIp, setUseCustomIp] = useState(false);
   const [portForm, setPortForm] = useState({
     targetIp: '',
@@ -204,25 +206,50 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
   };
 
   const handleAddPortForward = async () => {
+    const payload = {
+      targetIp: portForm.targetIp.trim(),
+      targetPort: Number(portForm.targetPort),
+      hostPort: Number(portForm.hostPort),
+      protocol: portForm.protocol,
+      label: portForm.label.trim() || undefined,
+    };
     try {
-      await addPortForward({
-        variables: {
-          departmentId,
-          input: {
-            targetIp: portForm.targetIp.trim(),
-            targetPort: Number(portForm.targetPort),
-            hostPort: Number(portForm.hostPort),
-            protocol: portForm.protocol,
-            label: portForm.label.trim() || undefined,
-          },
-        },
-      });
-      toast.success(`Exposed port :${portForm.hostPort} → ${portForm.targetIp}:${portForm.targetPort}`);
+      if (editingPort) {
+        await removePortForward({ variables: { id: editingPort.id } });
+        try {
+          await addPortForward({
+            variables: { departmentId, input: payload },
+          });
+        } catch (addErr) {
+          // Restore previous rule if the updated rule failed validation/creation
+          await addPortForward({
+            variables: {
+              departmentId,
+              input: {
+                targetIp: editingPort.targetIp,
+                targetPort: Number(editingPort.targetPort),
+                hostPort: Number(editingPort.hostPort),
+                protocol: editingPort.protocol,
+                label: editingPort.label || undefined,
+              },
+            },
+          }).catch(() => {});
+          throw addErr;
+        }
+        toast.success(`Updated port forward :${payload.hostPort} → ${payload.targetIp}:${payload.targetPort}`);
+      } else {
+        await addPortForward({
+          variables: { departmentId, input: payload },
+        });
+        toast.success(`Exposed port :${payload.hostPort} → ${payload.targetIp}:${payload.targetPort}`);
+      }
       setPortModalOpen(false);
+      setEditingPort(null);
+      setUseCustomIp(false);
       setPortForm({ targetIp: '', targetPort: 8080, hostPort: 18080, protocol: 'tcp', label: '' });
       netQ.refetch();
     } catch (err) {
-      toast.error(err?.message || 'Could not expose port');
+      toast.error(err?.message || (editingPort ? 'Could not update port forward' : 'Could not expose port'));
     }
   };
 
@@ -543,7 +570,9 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
               icon={<Plus size={14} />}
               onClick={() => {
                 const firstIp = net?.dhcpLeases?.[0]?.ipAddress || '';
-                setPortForm((f) => ({ ...f, targetIp: f.targetIp || firstIp }));
+                setEditingPort(null);
+                setUseCustomIp(false);
+                setPortForm({ targetIp: firstIp, targetPort: 8080, hostPort: 18080, protocol: 'tcp', label: '' });
                 setPortModalOpen(true);
               }}
             >
@@ -573,12 +602,34 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                       </div>
                     ) : null}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<Trash2 size={13} />}
-                    onClick={() => handleRemovePortForward(pf)}
-                  />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Edit port forward"
+                      icon={<Pencil size={13} />}
+                      onClick={() => {
+                        const knownIps = new Set((net?.dhcpLeases || []).map((l) => l.ipAddress));
+                        setEditingPort(pf);
+                        setUseCustomIp(Boolean(pf.targetIp && !knownIps.has(pf.targetIp)));
+                        setPortForm({
+                          targetIp: pf.targetIp || '',
+                          targetPort: Number(pf.targetPort) || 8080,
+                          hostPort: Number(pf.hostPort) || 18080,
+                          protocol: (pf.protocol || 'tcp').toLowerCase(),
+                          label: pf.label || '',
+                        });
+                        setPortModalOpen(true);
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Remove port forward"
+                      icon={<Trash2 size={13} />}
+                      onClick={() => handleRemovePortForward(pf)}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -730,11 +781,12 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
         open={portModalOpen}
         onClose={() => {
           setPortModalOpen(false);
+          setEditingPort(null);
           setUseCustomIp(false);
         }}
         size="sm"
       >
-        <DialogTitle>Expose Internal Port</DialogTitle>
+        <DialogTitle>{editingPort ? 'Edit Port Forward' : 'Expose Internal Port'}</DialogTitle>
         <DialogDescription>
           Pick a desktop in this department to expose one of its ports.
         </DialogDescription>
@@ -840,7 +892,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
             loading={addingPort}
             onClick={handleAddPortForward}
           >
-            Expose Port
+            {editingPort ? 'Save Changes' : 'Expose Port'}
           </Button>
         </DialogButtons>
       </Dialog>
