@@ -1,0 +1,5 @@
+.root {
+  display: block;
+  overflow: visible;
+  user-select: none;
+}

@@ -214,9 +214,10 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
     return () => mql.removeEventListener('change', handleChange);
   }, [onMobileClose]);
 
-  const logoSrc = appSettings?.logoUrl || '/images/logo.png';
+  const logoSrc = appSettings?.logoUrl || '/images/logo.svg';
   const isExternalLogo =
     !!appSettings?.logoUrl && /^(https?:)?\/\//.test(appSettings.logoUrl);
+  const isUnoptimizedLogo = isExternalLogo || logoSrc.toLowerCase().endsWith('.svg');
 
   const navItems = useMemo(
     () =>
@@ -241,9 +242,10 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
       <Image
         src={logoSrc}
         alt="Infinibay"
-        width={120}
-        height={32}
-        unoptimized={isExternalLogo}
+        width={108}
+        height={45}
+        style={{ width: '108px', height: 'auto' }}
+        unoptimized={isUnoptimizedLogo}
         priority
       />
     </Link>

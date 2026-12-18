@@ -52,7 +52,15 @@ const ForgotPasswordPage = () => {
         <Card variant="default">
           <ResponsiveStack direction="col" gap={5}>
             <div style={brandRow}>
-              <Image alt="Infinibay" src="/images/logo.png" width={56} height={56} priority />
+              <Image
+                alt="Infinibay"
+                src="/images/logo.svg"
+                width={108}
+                height={45}
+                style={{ width: '108px', height: 'auto' }}
+                unoptimized
+                priority
+              />
             </div>
 
             <div style={iconWrap}>

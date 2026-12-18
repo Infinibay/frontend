@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useDispatch } from "react-redux";
 import { Controller, useForm } from "react-hook-form";
 import { Eye, EyeOff, LogIn, Mail, Lock } from "lucide-react";
@@ -21,6 +20,7 @@ import {
 
 import { loginUser } from "@/state/slices/auth";
 import { useAccentTrio } from "@/hooks/useAccentTrio";
+import { InfinibayLogoAnimated } from "@/components/common/InfinibayLogoAnimated";
 
 const pageShell = {
   minHeight: "100vh",
@@ -72,9 +72,24 @@ const Page_ = () => {
   const [hidePass, setHidePass] = useState(true);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [introDone, setIntroDone] = useState(false);
+  const [replayKey, setReplayKey] = useState(0);
   const dispatch = useDispatch();
   const trio = useAccentTrio();
   const auroraPalette = [trio.accent, trio.accent2, trio.accent3, trio.accent2];
+
+  const finishIntro = useCallback(() => setIntroDone(true), []);
+
+  useEffect(() => {
+    if (introDone) return undefined;
+    const onSkip = () => setIntroDone(true);
+    window.addEventListener("pointerdown", onSkip, { once: true });
+    window.addEventListener("keydown", onSkip, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onSkip);
+      window.removeEventListener("keydown", onSkip);
+    };
+  }, [introDone]);
 
   const onSubmit = async (data) => {
     setError("");
@@ -131,16 +146,39 @@ const Page_ = () => {
       </div>
       <div style={{ position: "relative", zIndex: 1, width: "100%" }}>
       <Page size="sm" gap="md" padded={false}>
-        <div style={brandRow}>
-          <Image
-            alt="Infinibay logo"
-            src="/images/logo.png"
-            width={64}
-            height={64}
-            priority
+        <div
+          style={{
+            ...brandRow,
+            position: "relative",
+            zIndex: 2,
+            transform: introDone ? "translateY(0) scale(1)" : "translateY(165px) scale(2.55)",
+            transition: "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)",
+            willChange: "transform",
+          }}
+        >
+          <InfinibayLogoAnimated
+            key={replayKey}
+            width={132}
+            animate
+            onComplete={finishIntro}
+            onClick={introDone ? () => setReplayKey((k) => k + 1) : undefined}
+            style={{ cursor: introDone ? "pointer" : "default" }}
+            title={introDone ? "Replay logo animation" : undefined}
           />
         </div>
 
+        <div
+          aria-hidden={!introDone}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            opacity: introDone ? 1 : 0,
+            transform: introDone ? "translateY(0)" : "translateY(18px)",
+            transition:
+              "opacity 0.48s ease-out 0.18s, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s",
+            pointerEvents: introDone ? "auto" : "none",
+          }}
+        >
         <Card variant="default">
           <ResponsiveStack direction="col" gap={5}>
             <div>
@@ -244,6 +282,7 @@ const Page_ = () => {
         <p style={fineprint}>
           By signing in you agree to our Terms of Service and Privacy Policy.
         </p>
+        </div>
       </Page>
       </div>
     </div>
