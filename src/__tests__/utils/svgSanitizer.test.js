@@ -40,6 +40,11 @@ describe('sanitizeSvg', () => {
     expect(out).toContain('path');
     expect(out).toContain('M4 4h16v16H4z');
   });
+
+  it('synthesizes a viewBox when width/height are present without one', () => {
+    const out = sanitizeSvg('<svg width="290" height="213.343"><circle r="10"/></svg>');
+    expect(out).toContain('viewBox="0 0 290 213.343"');
+  });
 });
 
 describe('createSanitizedSVGMarkup', () => {

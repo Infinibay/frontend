@@ -5,7 +5,7 @@ export const ROUTE_RESOURCE_BY_ID = {
   images: 'blueprints',
   sessions: 'desktops',
   storage: 'infrastructure',
-  events: 'overview',
+  events: 'policies',
   profile: 'workspace',
   computers: 'desktops',
   templates: 'blueprints',

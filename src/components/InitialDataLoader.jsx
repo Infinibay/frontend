@@ -128,8 +128,13 @@ export const InitialDataLoader = ({ children }) => {
                          e?.message?.toLowerCase().includes('authentication required')
                        );
 
-    if (isAuthError) {
-      debug.info('Authentication error detected, skipping error modal and continuing to auth flow');
+    const isAbortedOrReset =
+      error?.name === 'AbortError' ||
+      msg.includes('store reset while query was in flight') ||
+      msg.includes('signal is aborted');
+
+    if (isAuthError || isAbortedOrReset) {
+      debug.info('Auth/abort/store-reset error detected, continuing cleanly to auth/route flow');
       return children;
     }
 
@@ -138,23 +143,31 @@ export const InitialDataLoader = ({ children }) => {
     // currentUser) fails — deferred services use allSettled and never propagate
     // here — and the outer catch only fires on auth-restore / dynamic-import
     // bootstrap failures. So we never misclassify these as "just some features"
-    // and never offer a misleading "Continue Anyway" into a broken app. A raw
-    // Apollo/network message like "Failed to fetch" no longer downgrades the UI.
+    // and never offer a misleading "Continue Anyway" into a broken app.
     const rawMessage = error?.message;
 
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        <ResponsiveStack direction="col" gap={4} align="center">
-          <div style={{ fontSize: 20, color: 'rgb(var(--harbor-danger))', textAlign: 'center' }}>
-            Failed to load critical application data
+      <div
+        role="alert"
+        aria-live="assertive"
+        className="flex min-h-screen w-full items-center justify-center p-6"
+      >
+        <ResponsiveStack direction="col" gap={4} align="center" className="max-w-md text-center">
+          <div className="text-xl font-semibold text-danger">
+            Unable to load Infinibay
           </div>
-          <div style={{ fontSize: 14, opacity: 0.65, maxWidth: 448, textAlign: 'center' }}>
-            The application requires certain data to function properly.
+          <div className="text-sm text-fg-muted">
+            We couldn&apos;t reach the server to load your workspace settings. Check your connection and try again.
           </div>
           {rawMessage && (
-            <div style={{ fontSize: 13, opacity: 0.5, maxWidth: 448, textAlign: 'center', fontFamily: 'monospace' }}>
-              {rawMessage}
-            </div>
+            <details className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-left text-xs text-fg-muted">
+              <summary className="cursor-pointer select-none font-medium text-fg-subtle">
+                Technical details
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[11px] text-fg-subtle">
+                {rawMessage}
+              </pre>
+            </details>
           )}
           <ResponsiveStack direction="row" gap={2} justify="center">
             <Button variant="primary" onClick={handleRetry}>

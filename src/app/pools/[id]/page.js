@@ -407,7 +407,7 @@ function DesktopsTab({ machines, loading, error, onRetry, onRefresh }) {
   const openConsole = useCallback(
     (m) => {
       const dept = m.department?.name || m.departmentId || '';
-      router.push(`/departments/${encodeURIComponent(dept)}/vm/${m.id}`);
+      router.push(`/departments/${encodeURIComponent(dept)}/desktops/${m.id}`);
     },
     [router]
   );

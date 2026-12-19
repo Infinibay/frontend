@@ -26,6 +26,33 @@ export type Scalars = {
   Timestamp: { input: any; output: any; }
 };
 
+export type ActivityEvent = {
+  __typename?: 'ActivityEvent';
+  action: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  resource: Scalars['String']['output'];
+  severity: Scalars['String']['output'];
+  source: Scalars['String']['output'];
+  summary: Scalars['String']['output'];
+  timestamp: Scalars['String']['output'];
+  title: Scalars['String']['output'];
+};
+
+export type AddDepartmentPortForwardInput = {
+  hostPort: Scalars['Int']['input'];
+  label: InputMaybe<Scalars['String']['input']>;
+  machineId: InputMaybe<Scalars['String']['input']>;
+  protocol: InputMaybe<Scalars['String']['input']>;
+  targetIp: Scalars['String']['input'];
+  targetPort: Scalars['Int']['input'];
+};
+
+export type AddDepartmentVpnPeerResultType = {
+  __typename?: 'AddDepartmentVpnPeerResultType';
+  clientConfig: Scalars['String']['output'];
+  peer: DepartmentVpnPeerType;
+};
+
 export type AppSettings = {
   __typename?: 'AppSettings';
   accent2Color: Maybe<Scalars['String']['output']>;
@@ -236,6 +263,26 @@ export enum BackupType {
   Snapshot = 'SNAPSHOT'
 }
 
+export type BlueprintDensityInput = {
+  cores: Scalars['Int']['input'];
+  goldenImageId: InputMaybe<Scalars['ID']['input']>;
+  gpuEnabled: InputMaybe<Scalars['Boolean']['input']>;
+  gpuMode: InputMaybe<Scalars['String']['input']>;
+  gpuVramMinMb: InputMaybe<Scalars['Int']['input']>;
+  ram: Scalars['Int']['input'];
+  storage: Scalars['Int']['input'];
+};
+
+export type BlueprintGoldenImageSummary = {
+  __typename?: 'BlueprintGoldenImageSummary';
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
+  sealedAt: Maybe<Scalars['DateTimeISO']['output']>;
+  sizeBytes: Scalars['Float']['output'];
+  status: Scalars['String']['output'];
+  version: Scalars['Int']['output'];
+};
+
 export type BrNetfilterDiagnosticsType = {
   __typename?: 'BrNetfilterDiagnosticsType';
   callArptables: Scalars['Int']['output'];
@@ -387,10 +434,14 @@ export type CreateMachineInputType = {
   customStorage: InputMaybe<Scalars['Int']['input']>;
   departmentId: InputMaybe<Scalars['ID']['input']>;
   firstBootScripts: Array<FirstBootScriptInputType>;
-  gpuMode?: InputMaybe<Scalars['String']['input']>;
-  gpuRenderNode?: InputMaybe<Scalars['String']['input']>;
-  gpuVramMaxMb?: InputMaybe<Scalars['Int']['input']>;
-  gpuVramMinMb?: InputMaybe<Scalars['Int']['input']>;
+  /** GPU attachment mode: 'none' | 'vfio' | 'shared' */
+  gpuMode: InputMaybe<Scalars['String']['input']>;
+  /** Preferred DRM render node for shared GPU mode (e.g. '/dev/dri/renderD128') */
+  gpuRenderNode: InputMaybe<Scalars['String']['input']>;
+  /** Maximum burst VRAM in MB for shared GPU mode (default: 8192) */
+  gpuVramMaxMb: InputMaybe<Scalars['Int']['input']>;
+  /** Minimum guaranteed VRAM in MB for shared GPU mode (default: 2048) */
+  gpuVramMinMb: InputMaybe<Scalars['Int']['input']>;
   keyboard: InputMaybe<Scalars['String']['input']>;
   locale: InputMaybe<Scalars['String']['input']>;
   name: Scalars['String']['input'];
@@ -505,6 +556,37 @@ export type DeleteSnapshotInput = {
   snapshotName: Scalars['String']['input'];
 };
 
+export type DepartmentActionResultType = {
+  __typename?: 'DepartmentActionResultType';
+  affectedCount: Scalars['Int']['output'];
+  failedCount: Scalars['Int']['output'];
+  message: Maybe<Scalars['String']['output']>;
+  success: Scalars['Boolean']['output'];
+};
+
+export type DepartmentActivityItemType = {
+  __typename?: 'DepartmentActivityItemType';
+  detail: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  severity: Scalars['String']['output'];
+  timestamp: Scalars['Timestamp']['output'];
+  title: Scalars['String']['output'];
+};
+
+export type DepartmentDhcpLeaseType = {
+  __typename?: 'DepartmentDhcpLeaseType';
+  expiresAt: Maybe<Scalars['Timestamp']['output']>;
+  hostname: Maybe<Scalars['String']['output']>;
+  id: Scalars['String']['output'];
+  ipAddress: Scalars['String']['output'];
+  isPinned: Scalars['Boolean']['output'];
+  macAddress: Scalars['String']['output'];
+  machineId: Maybe<Scalars['String']['output']>;
+  machineName: Maybe<Scalars['String']['output']>;
+  machineStatus: Maybe<Scalars['String']['output']>;
+  reservationId: Maybe<Scalars['String']['output']>;
+};
+
 export type DepartmentMemberType = {
   __typename?: 'DepartmentMemberType';
   departmentId: Scalars['String']['output'];
@@ -514,6 +596,27 @@ export type DepartmentMemberType = {
   userGlobalRole: UserRole;
   userId: Scalars['String']['output'];
   userName: Scalars['String']['output'];
+};
+
+export type DepartmentNetworkConfigType = {
+  __typename?: 'DepartmentNetworkConfigType';
+  airGappedEnabled: Scalars['Boolean']['output'];
+  bridgeName: Maybe<Scalars['String']['output']>;
+  departmentId: Scalars['ID']['output'];
+  dhcpLeases: Array<DepartmentDhcpLeaseType>;
+  gatewayIP: Maybe<Scalars['String']['output']>;
+  ipSubnet: Maybe<Scalars['String']['output']>;
+  portForwards: Array<DepartmentPortForwardType>;
+  privateDnsDomain: Scalars['String']['output'];
+  privateDnsEnabled: Scalars['Boolean']['output'];
+  vmIsolationEnabled: Scalars['Boolean']['output'];
+  vpnEnabled: Scalars['Boolean']['output'];
+  vpnEndpoint: Maybe<Scalars['String']['output']>;
+  vpnInterface: Scalars['String']['output'];
+  vpnPeers: Array<DepartmentVpnPeerType>;
+  vpnPort: Maybe<Scalars['Int']['output']>;
+  vpnPublicKey: Maybe<Scalars['String']['output']>;
+  vpnSubnet: Maybe<Scalars['String']['output']>;
 };
 
 export type DepartmentNetworkDiagnosticsType = {
@@ -529,14 +632,80 @@ export type DepartmentNetworkDiagnosticsType = {
   timestamp: Scalars['Timestamp']['output'];
 };
 
+export type DepartmentOverviewType = {
+  __typename?: 'DepartmentOverviewType';
+  allocatedRamGB: Scalars['Int']['output'];
+  allocatedStorageGB: Scalars['Int']['output'];
+  allocatedVcpus: Scalars['Int']['output'];
+  autoSleepEnabled: Scalars['Boolean']['output'];
+  autoSleepIdleMinutes: Scalars['Int']['output'];
+  backupStorageGB: Scalars['Float']['output'];
+  departmentId: Scalars['ID']['output'];
+  gpuDesktops: Scalars['Int']['output'];
+  idleDesktopsCount: Scalars['Int']['output'];
+  idleMachineIds: Array<Scalars['String']['output']>;
+  maxDesktops: Maybe<Scalars['Int']['output']>;
+  maxRamGB: Maybe<Scalars['Int']['output']>;
+  maxStorageGB: Maybe<Scalars['Int']['output']>;
+  maxVcpus: Maybe<Scalars['Int']['output']>;
+  maxVramGB: Maybe<Scalars['Int']['output']>;
+  membersCount: Scalars['Int']['output'];
+  poolsCount: Scalars['Int']['output'];
+  privateDnsDomain: Scalars['String']['output'];
+  privateDnsEnabled: Scalars['Boolean']['output'];
+  protectedDesktops: Scalars['Int']['output'];
+  recentActivity: Array<DepartmentActivityItemType>;
+  reclaimableRamGB: Scalars['Int']['output'];
+  reclaimableVramGB: Scalars['Float']['output'];
+  reservedVramMaxGB: Scalars['Float']['output'];
+  reservedVramMinGB: Scalars['Float']['output'];
+  runningDesktops: Scalars['Int']['output'];
+  runningRamGB: Scalars['Int']['output'];
+  runningVcpus: Scalars['Int']['output'];
+  runningVramGB: Scalars['Float']['output'];
+  sharedStorageEnabled: Scalars['Boolean']['output'];
+  totalDesktops: Scalars['Int']['output'];
+  vpnEnabled: Scalars['Boolean']['output'];
+  vpnPeersCount: Scalars['Int']['output'];
+};
+
+export type DepartmentPortForwardType = {
+  __typename?: 'DepartmentPortForwardType';
+  createdAt: Scalars['Timestamp']['output'];
+  enabled: Scalars['Boolean']['output'];
+  hostPort: Scalars['Int']['output'];
+  id: Scalars['ID']['output'];
+  label: Maybe<Scalars['String']['output']>;
+  machineId: Maybe<Scalars['String']['output']>;
+  machineName: Maybe<Scalars['String']['output']>;
+  protocol: Scalars['String']['output'];
+  targetIp: Scalars['String']['output'];
+  targetPort: Scalars['Int']['output'];
+};
+
 /** Role a user holds within a single department */
 export enum DepartmentRole {
   Manager = 'MANAGER',
   Member = 'MEMBER'
 }
 
+export type DepartmentSharedStorageType = {
+  __typename?: 'DepartmentSharedStorageType';
+  departmentId: Scalars['ID']['output'];
+  enabled: Scalars['Boolean']['output'];
+  entries: Array<SharedStorageEntryType>;
+  fileCount: Scalars['Int']['output'];
+  hostPath: Scalars['String']['output'];
+  mountTag: Scalars['String']['output'];
+  quotaGB: Scalars['Int']['output'];
+  usedBytes: Scalars['Float']['output'];
+};
+
 export type DepartmentType = {
   __typename?: 'DepartmentType';
+  airGappedEnabled: Scalars['Boolean']['output'];
+  autoSleepEnabled: Scalars['Boolean']['output'];
+  autoSleepIdleMinutes: Scalars['Int']['output'];
   bridgeName: Maybe<Scalars['String']['output']>;
   createdAt: Scalars['DateTimeISO']['output'];
   dnsServers: Maybe<Array<Scalars['String']['output']>>;
@@ -547,9 +716,30 @@ export type DepartmentType = {
   id: Scalars['ID']['output'];
   internetSpeed: Maybe<Scalars['Int']['output']>;
   ipSubnet: Maybe<Scalars['String']['output']>;
+  maxDesktops: Maybe<Scalars['Int']['output']>;
+  maxRamGB: Maybe<Scalars['Int']['output']>;
+  maxStorageGB: Maybe<Scalars['Int']['output']>;
+  maxVcpus: Maybe<Scalars['Int']['output']>;
+  maxVramGB: Maybe<Scalars['Int']['output']>;
   name: Scalars['String']['output'];
   ntpServers: Maybe<Array<Scalars['String']['output']>>;
+  privateDnsDomain: Maybe<Scalars['String']['output']>;
+  privateDnsEnabled: Scalars['Boolean']['output'];
+  sharedStorageEnabled: Scalars['Boolean']['output'];
+  sharedStorageQuotaGB: Scalars['Int']['output'];
   totalMachines: Maybe<Scalars['Float']['output']>;
+  vmIsolationEnabled: Scalars['Boolean']['output'];
+  vpnEnabled: Scalars['Boolean']['output'];
+};
+
+export type DepartmentVpnPeerType = {
+  __typename?: 'DepartmentVpnPeerType';
+  allowedIp: Scalars['String']['output'];
+  createdAt: Scalars['Timestamp']['output'];
+  id: Scalars['ID']['output'];
+  lastHandshakeAt: Maybe<Scalars['Timestamp']['output']>;
+  name: Scalars['String']['output'];
+  publicKey: Scalars['String']['output'];
 };
 
 export type DhcpPacketSummaryType = {
@@ -697,6 +887,14 @@ export enum ExecutionType {
   Scheduled = 'SCHEDULED'
 }
 
+export type FeatureFlagType = {
+  __typename?: 'FeatureFlagType';
+  description: Scalars['String']['output'];
+  enabled: Scalars['Boolean']['output'];
+  key: Scalars['String']['output'];
+  label: Scalars['String']['output'];
+};
+
 /** Política de firewall del departamento: ALLOW_ALL (Permitir Todo) o BLOCK_ALL (Bloquear Todo) */
 export enum FirewallPolicy {
   AllowAll = 'ALLOW_ALL',
@@ -751,6 +949,22 @@ export type FirstBootScriptInputType = {
   scriptId: Scalars['String']['input'];
 };
 
+/** Fleet-wide summary of pending VM recommendations and reclaimable resources */
+export type FleetRecommendationsSummary = {
+  __typename?: 'FleetRecommendationsSummary';
+  affectedVmCount: Scalars['Int']['output'];
+  criticalCount: Scalars['Int']['output'];
+  highCount: Scalars['Int']['output'];
+  idleVmsCount: Scalars['Int']['output'];
+  lowCount: Scalars['Int']['output'];
+  mediumCount: Scalars['Int']['output'];
+  reclaimableCores: Scalars['Int']['output'];
+  reclaimableDiskGB: Scalars['Float']['output'];
+  reclaimableRamGB: Scalars['Float']['output'];
+  totalPending: Scalars['Int']['output'];
+  unusedAppsCount: Scalars['Int']['output'];
+};
+
 export type FlushResultType = {
   __typename?: 'FlushResultType';
   /** Nombre del chain de nftables donde se aplicaron las reglas */
@@ -765,23 +979,23 @@ export type FlushResultType = {
 
 export type Gpu = {
   __typename?: 'GPU';
-  activeVmCount?: Maybe<Scalars['Int']['output']>;
-  maxSharedVms?: Maybe<Scalars['Int']['output']>;
+  activeVmCount: Maybe<Scalars['Int']['output']>;
+  maxSharedVms: Maybe<Scalars['Int']['output']>;
   memory: Scalars['Float']['output'];
   model: Scalars['String']['output'];
   passthroughBlockedReason: Maybe<Scalars['String']['output']>;
   passthroughReady: Scalars['Boolean']['output'];
   pciBus: Scalars['String']['output'];
-  renderNode?: Maybe<Scalars['String']['output']>;
-  sharedReady?: Maybe<Scalars['Boolean']['output']>;
-  utilizationPercent?: Maybe<Scalars['Int']['output']>;
+  renderNode: Maybe<Scalars['String']['output']>;
+  sharedReady: Maybe<Scalars['Boolean']['output']>;
+  utilizationPercent: Maybe<Scalars['Float']['output']>;
   vendor: Scalars['String']['output'];
-  vramAllocatedCurrentMb?: Maybe<Scalars['Int']['output']>;
-  vramBurstFreeMb?: Maybe<Scalars['Int']['output']>;
-  vramReservedMinMb?: Maybe<Scalars['Int']['output']>;
-  vramTotalMb?: Maybe<Scalars['Int']['output']>;
-  vramUsableMb?: Maybe<Scalars['Int']['output']>;
-  vramUsedMb?: Maybe<Scalars['Int']['output']>;
+  vramAllocatedCurrentMb: Maybe<Scalars['Float']['output']>;
+  vramBurstFreeMb: Maybe<Scalars['Float']['output']>;
+  vramReservedMinMb: Maybe<Scalars['Float']['output']>;
+  vramTotalMb: Maybe<Scalars['Float']['output']>;
+  vramUsableMb: Maybe<Scalars['Float']['output']>;
+  vramUsedMb: Maybe<Scalars['Float']['output']>;
 };
 
 export type GenericHealthCheckResponse = {
@@ -868,6 +1082,23 @@ export enum GoldenImageStatus {
   Failed = 'FAILED',
   Published = 'PUBLISHED'
 }
+
+export type GpuPoolTelemetry = {
+  __typename?: 'GpuPoolTelemetry';
+  driDir: Scalars['String']['output'];
+  enabled: Scalars['Boolean']['output'];
+  gpus: Array<Gpu>;
+  maxVmsPerGpu: Scalars['Int']['output'];
+  sharedReadyGpus: Scalars['Int']['output'];
+  totalActiveVms: Scalars['Int']['output'];
+  totalBurstFreeVramMb: Scalars['Float']['output'];
+  totalCapacityVms: Scalars['Int']['output'];
+  totalGpus: Scalars['Int']['output'];
+  totalReservedMinVramMb: Scalars['Float']['output'];
+  totalUsableVramMb: Scalars['Float']['output'];
+  totalVramMb: Scalars['Float']['output'];
+  usedVramMb: Scalars['Float']['output'];
+};
 
 /** Allow or deny effect for a per-user permission override */
 export enum GrantEffect {
@@ -1090,6 +1321,15 @@ export type IpRangeInput = {
   start: Scalars['String']['input'];
 };
 
+export type IsoDownloadStatus = {
+  __typename?: 'IsoDownloadStatus';
+  error: Maybe<Scalars['String']['output']>;
+  os: Scalars['String']['output'];
+  receivedBytes: Scalars['Float']['output'];
+  state: Scalars['String']['output'];
+  totalBytes: Scalars['Float']['output'];
+};
+
 export type JoinDomainInput = {
   computerName: InputMaybe<Scalars['String']['input']>;
   identityProviderId: Scalars['String']['input'];
@@ -1242,12 +1482,38 @@ export type MachineTemplateInputType = {
   applications: InputMaybe<Array<TemplateApplicationInput>>;
   /** The ID of the category for the machine template */
   categoryId: InputMaybe<Scalars['ID']['input']>;
+  /** Use Copy-on-Write linked clones when backed by a golden image. */
+  copyOnWrite: InputMaybe<Scalars['Boolean']['input']>;
   /** The number of cores for the machine */
   cores: Scalars['Int']['input'];
   /** A brief description of the machine template */
   description: Scalars['String']['input'];
+  /** Preferred display stream codec: 'h264' | 'h265' | 'av1'. */
+  displayCodec: InputMaybe<Scalars['String']['input']>;
+  /** Target frame rate (30, 60, 120). */
+  displayFps: InputMaybe<Scalars['Int']['input']>;
+  /** Maximum virtual display resolution (e.g. '1920x1080', '2560x1440', '3840x2160'). */
+  displayMaxRes: InputMaybe<Scalars['String']['input']>;
+  /** Maximum supported virtual monitors (1–4). */
+  displayMonitors: InputMaybe<Scalars['Int']['input']>;
   /** Enable full-disk encryption (BitLocker on Windows, LUKS on Linux — LUKS is not yet wired). */
   encryptDisk: InputMaybe<Scalars['Boolean']['input']>;
+  /** Optional sealed golden image linked to this blueprint. */
+  goldenImageId: InputMaybe<Scalars['ID']['input']>;
+  /** Enable hardware GPU acceleration (InfiniGPU shared or VFIO passthrough). */
+  gpuEnabled: InputMaybe<Scalars['Boolean']['input']>;
+  /** Hardware video encoder: 'auto' | 'nvenc' | 'vaapi' | 'software'. */
+  gpuEncoder: InputMaybe<Scalars['String']['input']>;
+  /** GPU mode: 'none' | 'shared' | 'vfio'. */
+  gpuMode: InputMaybe<Scalars['String']['input']>;
+  /** GPU scheduling policy: 'time-sliced' | 'exclusive'. */
+  gpuScheduling: InputMaybe<Scalars['String']['input']>;
+  /** Preferred GPU vendor: 'auto' | 'nvidia' | 'amd' | 'intel'. */
+  gpuVendor: InputMaybe<Scalars['String']['input']>;
+  /** Maximum elastic VRAM burst in MB (512–65536). */
+  gpuVramMaxMb: InputMaybe<Scalars['Int']['input']>;
+  /** Guaranteed minimum VRAM slice in MB (512–65536). */
+  gpuVramMinMb: InputMaybe<Scalars['Int']['input']>;
   /** The name of the machine template */
   name: Scalars['String']['input'];
   /** Canonical OS key: 'windows10' | 'windows11' | 'ubuntu' | 'fedora'. Required by the UI for new blueprints. */
@@ -1258,8 +1524,12 @@ export type MachineTemplateInputType = {
   ram: Scalars['Int']['input'];
   /** FIRST_BOOT scripts run on every VM from this blueprint. */
   scripts: InputMaybe<Array<TemplateScriptInput>>;
+  /** Blueprint lifecycle status: 'draft' | 'active' | 'archived'. */
+  status: InputMaybe<Scalars['String']['input']>;
   /** The storage space (in GB) for the machine */
   storage: Scalars['Int']['input'];
+  /** Use thin-provisioned qcow2 storage allocation. */
+  thinProvisioned: InputMaybe<Scalars['Boolean']['input']>;
   /** Desktop wallpaper path/URL applied on first boot. */
   wallpaperUrl: InputMaybe<Scalars['String']['input']>;
 };
@@ -1291,17 +1561,34 @@ export type MachineTemplateType = {
   __typename?: 'MachineTemplateType';
   applications: Maybe<Array<MachineTemplateApplicationLink>>;
   categoryId: Maybe<Scalars['ID']['output']>;
+  copyOnWrite: Maybe<Scalars['Boolean']['output']>;
   cores: Scalars['Int']['output'];
   createdAt: Scalars['DateTimeISO']['output'];
   description: Maybe<Scalars['String']['output']>;
+  displayCodec: Maybe<Scalars['String']['output']>;
+  displayFps: Maybe<Scalars['Int']['output']>;
+  displayMaxRes: Maybe<Scalars['String']['output']>;
+  displayMonitors: Maybe<Scalars['Int']['output']>;
   encryptDisk: Maybe<Scalars['Boolean']['output']>;
+  estimatedBootSec: Maybe<Scalars['Int']['output']>;
+  goldenImage: Maybe<BlueprintGoldenImageSummary>;
+  goldenImageId: Maybe<Scalars['ID']['output']>;
+  gpuEnabled: Maybe<Scalars['Boolean']['output']>;
+  gpuEncoder: Maybe<Scalars['String']['output']>;
+  gpuMode: Maybe<Scalars['String']['output']>;
+  gpuScheduling: Maybe<Scalars['String']['output']>;
+  gpuVendor: Maybe<Scalars['String']['output']>;
+  gpuVramMaxMb: Maybe<Scalars['Int']['output']>;
+  gpuVramMinMb: Maybe<Scalars['Int']['output']>;
   id: Scalars['ID']['output'];
   name: Maybe<Scalars['String']['output']>;
   osType: Maybe<Scalars['String']['output']>;
   powerPlan: Maybe<Scalars['String']['output']>;
   ram: Scalars['Int']['output'];
   scripts: Maybe<Array<MachineTemplateScriptLink>>;
+  status: Maybe<Scalars['String']['output']>;
   storage: Scalars['Int']['output'];
+  thinProvisioned: Maybe<Scalars['Boolean']['output']>;
   totalMachines: Maybe<Scalars['Int']['output']>;
   wallpaperUrl: Maybe<Scalars['String']['output']>;
 };
@@ -1407,13 +1694,25 @@ export enum MaintenanceTrigger {
   Scheduled = 'SCHEDULED'
 }
 
+export type MountDepartmentSharedStorageResultType = {
+  __typename?: 'MountDepartmentSharedStorageResultType';
+  errors: Array<Scalars['String']['output']>;
+  mountedCount: Scalars['Int']['output'];
+  skippedCount: Scalars['Int']['output'];
+};
+
 export type Mutation = {
   __typename?: 'Mutation';
+  addDepartmentPortForward: DepartmentNetworkConfigType;
+  addDepartmentVpnPeer: AddDepartmentVpnPeerResultType;
   approveNode: Scalars['Boolean']['output'];
   assignScriptToDepartment: Scalars['Boolean']['output'];
   assignUserRole: Scalars['Boolean']['output'];
+  bulkDepartmentVmAction: DepartmentActionResultType;
   /** Calculate ISO checksum */
   calculateISOChecksum: Scalars['String']['output'];
+  /** Cancel an in-progress ISO auto-download. Returns true if one was aborted. */
+  cancelOSIsoDownload: Scalars['Boolean']['output'];
   /** Cancel a pending or running resolution. No-op on terminal resolutions. */
   cancelResolution: RecommendationResolutionType;
   cancelScheduledScript: ScheduleScriptResponseType;
@@ -1422,6 +1721,7 @@ export type Mutation = {
   captureGoldenImageFromMachine: GoldenImageResult;
   cleanupInfinibayFirewall: CleanupResultType;
   clearUserPermissionOverride: Scalars['Boolean']['output'];
+  completeSetup: SetupStatusType;
   /** Check out a desktop from the pool for the current user. Returns Machine.id. */
   connectToPool: Scalars['ID']['output'];
   createApplication: ApplicationType;
@@ -1431,6 +1731,7 @@ export type Mutation = {
   createBackupSchedule: BackupSchedule;
   createDepartment: DepartmentType;
   createDepartmentFirewallRule: FirewallRuleType;
+  createDepartmentSharedFolder: DepartmentSharedStorageType;
   /** Build a sealed golden image from a blueprint (long-running). */
   createGoldenImageFromTemplate: GoldenImageResult;
   createIdentityProvider: IdentityProviderType;
@@ -1451,6 +1752,7 @@ export type Mutation = {
   deleteBackup: SuccessType;
   /** Delete a backup schedule */
   deleteBackupSchedule: SuccessType;
+  deleteDepartmentSharedEntry: DepartmentSharedStorageType;
   deleteFirewallRule: Scalars['Boolean']['output'];
   deleteGoldenImage: Scalars['Boolean']['output'];
   deleteIdentityGroupRoleMapping: Scalars['Boolean']['output'];
@@ -1468,6 +1770,7 @@ export type Mutation = {
   destroyMachine: SuccessType;
   destroyMachineTemplate: Scalars['Boolean']['output'];
   destroyMachineTemplateCategory: Scalars['Boolean']['output'];
+  destroyUser: Scalars['Boolean']['output'];
   /** Disable a plugin package */
   disablePackage: Maybe<PackageType>;
   /** Dismiss all pending recommendations the user has access to */
@@ -1495,9 +1798,11 @@ export type Mutation = {
   /** Install, remove, or update a package on a virtual machine */
   managePackage: PackageManagementResult;
   migrateMachineToNode: MachineMigrationResultType;
+  mountDepartmentSharedStorage: MountDepartmentSharedStorageResultType;
   moveMachine: Machine;
   /** Perform disk cleanup on a VM */
   performDiskCleanup: DiskCleanupResult;
+  pinDepartmentDhcpLease: DepartmentNetworkConfigType;
   powerOff: SuccessType;
   powerOn: SuccessType;
   publishGoldenImage: GoldenImageResult;
@@ -1507,6 +1812,8 @@ export type Mutation = {
   registerISO: Iso;
   rejectNode: Scalars['Boolean']['output'];
   removeDepartmentMember: Scalars['Boolean']['output'];
+  removeDepartmentPortForward: DepartmentNetworkConfigType;
+  removeDepartmentVpnPeer: Scalars['Boolean']['output'];
   /** Remove ISO file */
   removeISO: Scalars['Boolean']['output'];
   /** Remove a package from a virtual machine (legacy compatibility) */
@@ -1525,20 +1832,26 @@ export type Mutation = {
   retryBuildGoldenImage: GoldenImageResult;
   /** Run Windows Defender quick scan on a VM */
   runDefenderQuickScan: DefenderScanResult;
+  runSelfHealFix: SelfHealResultType;
   scalePool: PoolResult;
   scheduleScript: ScheduleScriptResponseType;
   setDepartmentMember: DepartmentMemberType;
+  setFeatureFlag: FeatureFlagType;
   setNetworkBridgeName: Scalars['Boolean']['output'];
   setNetworkIp: Scalars['Boolean']['output'];
   setNetworkIpRange: Scalars['Boolean']['output'];
   setNodeMaintenanceMode: NodeType;
   setRolePermission: RoleType;
   setUserPermissionOverride: UserPermissionOverrideType;
+  setupChangeAdminPassword: SetupStatusType;
   setupNode: DyummyType;
   /** Snooze all pending recommendations for a duration (ISO 8601 duration format: PT1H, P1D, etc.) */
   snoozeAllRecommendations: SnoozeRecommendationResult;
   /** Snooze a single recommendation for a duration (ISO 8601 duration format: PT1H, P1D, etc.) */
   snoozeRecommendation: SnoozeRecommendationResult;
+  /** Start auto-downloading the latest official ISO for an OS. Poll isoDownloadStatus (or listen to iso:download:* over Socket.IO) for progress. */
+  startOSIsoDownload: Scalars['Boolean']['output'];
+  stopIdleDepartmentDesktops: DepartmentActionResultType;
   suspend: SuccessType;
   syncFirewallToLibvirt: SyncResultType;
   /** Sync ISOs with filesystem */
@@ -1546,12 +1859,14 @@ export type Mutation = {
   syncIdentityProvider: IdentityProviderSyncResultType;
   testIdentityProvider: IdentityProviderConnectionResultType;
   testIdentityProviderConfig: IdentityProviderConnectionResultType;
+  toggleDepartmentVpn: DepartmentNetworkConfigType;
   toggleMaintenanceTask: MaintenanceTaskResponse;
   triggerHealthCheckRound: HealthCheckRoundResult;
   unassignScriptFromDepartment: Scalars['Boolean']['output'];
   undrainPool: PoolResult;
   /** Uninstall an external plugin package (cannot uninstall built-in packages) */
   uninstallPackage: Scalars['Boolean']['output'];
+  unpinDepartmentDhcpLease: DepartmentNetworkConfigType;
   updateAppSettings: AppSettings;
   updateApplication: ApplicationType;
   /** Update a backup schedule */
@@ -1559,8 +1874,12 @@ export type Mutation = {
   updateDepartmentFirewallPolicy: DepartmentType;
   updateDepartmentName: DepartmentType;
   updateDepartmentNetwork: DepartmentType;
+  updateDepartmentNetworkPolicies: DepartmentNetworkConfigType;
+  updateDepartmentSettings: DepartmentType;
+  updateDepartmentSharedStorage: DepartmentSharedStorageType;
   updateFirewallRule: FirewallRuleType;
   updateIdentityProvider: IdentityProviderType;
+  updateMachineGpuVram: Machine;
   updateMachineHardware: Machine;
   updateMachineName: Machine;
   updateMachineTemplate: MachineTemplateType;
@@ -1574,9 +1893,22 @@ export type Mutation = {
   updateScheduledScript: ScheduleScriptResponseType;
   updateScript: ScriptResponseType;
   updateUser: UserType;
+  uploadDepartmentSharedFile: DepartmentSharedStorageType;
   upsertIdentityGroupRoleMapping: IdentityGroupRoleMappingType;
   /** Validate ISO file integrity */
   validateISO: Scalars['Boolean']['output'];
+};
+
+
+export type MutationAddDepartmentPortForwardArgs = {
+  departmentId: Scalars['String']['input'];
+  input: AddDepartmentPortForwardInput;
+};
+
+
+export type MutationAddDepartmentVpnPeerArgs = {
+  departmentId: Scalars['String']['input'];
+  name: Scalars['String']['input'];
 };
 
 
@@ -1597,8 +1929,20 @@ export type MutationAssignUserRoleArgs = {
 };
 
 
+export type MutationBulkDepartmentVmActionArgs = {
+  action: Scalars['String']['input'];
+  departmentId: Scalars['String']['input'];
+  machineIds: Array<Scalars['String']['input']>;
+};
+
+
 export type MutationCalculateIsoChecksumArgs = {
   isoId: Scalars['String']['input'];
+};
+
+
+export type MutationCancelOsIsoDownloadArgs = {
+  os: Scalars['String']['input'];
 };
 
 
@@ -1657,6 +2001,12 @@ export type MutationCreateDepartmentArgs = {
 export type MutationCreateDepartmentFirewallRuleArgs = {
   departmentId: Scalars['ID']['input'];
   input: CreateFirewallRuleInput;
+};
+
+
+export type MutationCreateDepartmentSharedFolderArgs = {
+  departmentId: Scalars['String']['input'];
+  name: Scalars['String']['input'];
 };
 
 
@@ -1741,6 +2091,12 @@ export type MutationDeleteBackupScheduleArgs = {
 };
 
 
+export type MutationDeleteDepartmentSharedEntryArgs = {
+  departmentId: Scalars['String']['input'];
+  name: Scalars['String']['input'];
+};
+
+
 export type MutationDeleteFirewallRuleArgs = {
   ruleId: Scalars['ID']['input'];
 };
@@ -1819,6 +2175,11 @@ export type MutationDestroyMachineTemplateArgs = {
 
 
 export type MutationDestroyMachineTemplateCategoryArgs = {
+  id: Scalars['String']['input'];
+};
+
+
+export type MutationDestroyUserArgs = {
   id: Scalars['String']['input'];
 };
 
@@ -1921,6 +2282,11 @@ export type MutationMigrateMachineToNodeArgs = {
 };
 
 
+export type MutationMountDepartmentSharedStorageArgs = {
+  departmentId: Scalars['String']['input'];
+};
+
+
 export type MutationMoveMachineArgs = {
   departmentId: Scalars['String']['input'];
   id: Scalars['String']['input'];
@@ -1931,6 +2297,15 @@ export type MutationPerformDiskCleanupArgs = {
   drive: Scalars['String']['input'];
   targets: InputMaybe<Array<Scalars['String']['input']>>;
   vmId: Scalars['ID']['input'];
+};
+
+
+export type MutationPinDepartmentDhcpLeaseArgs = {
+  departmentId: Scalars['String']['input'];
+  hostname: InputMaybe<Scalars['String']['input']>;
+  ipAddress: Scalars['String']['input'];
+  macAddress: Scalars['String']['input'];
+  machineId: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -1950,7 +2325,7 @@ export type MutationPublishGoldenImageArgs = {
 
 
 export type MutationRefreshTokenArgs = {
-  refreshToken: Scalars['String']['input'];
+  refreshToken: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -1971,6 +2346,16 @@ export type MutationRejectNodeArgs = {
 export type MutationRemoveDepartmentMemberArgs = {
   departmentId: Scalars['String']['input'];
   userId: Scalars['String']['input'];
+};
+
+
+export type MutationRemoveDepartmentPortForwardArgs = {
+  id: Scalars['String']['input'];
+};
+
+
+export type MutationRemoveDepartmentVpnPeerArgs = {
+  peerId: Scalars['String']['input'];
 };
 
 
@@ -2032,6 +2417,12 @@ export type MutationRunDefenderQuickScanArgs = {
 };
 
 
+export type MutationRunSelfHealFixArgs = {
+  fixAction: Scalars['String']['input'];
+  targetId: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type MutationScalePoolArgs = {
   id: Scalars['ID']['input'];
   targetSize: Scalars['Int']['input'];
@@ -2045,6 +2436,12 @@ export type MutationScheduleScriptArgs = {
 
 export type MutationSetDepartmentMemberArgs = {
   input: SetDepartmentMemberInput;
+};
+
+
+export type MutationSetFeatureFlagArgs = {
+  enabled: Scalars['Boolean']['input'];
+  key: Scalars['String']['input'];
 };
 
 
@@ -2079,6 +2476,11 @@ export type MutationSetUserPermissionOverrideArgs = {
 };
 
 
+export type MutationSetupChangeAdminPasswordArgs = {
+  newPassword: Scalars['String']['input'];
+};
+
+
 export type MutationSnoozeAllRecommendationsArgs = {
   duration: Scalars['String']['input'];
 };
@@ -2087,6 +2489,16 @@ export type MutationSnoozeAllRecommendationsArgs = {
 export type MutationSnoozeRecommendationArgs = {
   duration: Scalars['String']['input'];
   id: Scalars['ID']['input'];
+};
+
+
+export type MutationStartOsIsoDownloadArgs = {
+  os: Scalars['String']['input'];
+};
+
+
+export type MutationStopIdleDepartmentDesktopsArgs = {
+  departmentId: Scalars['String']['input'];
 };
 
 
@@ -2110,6 +2522,12 @@ export type MutationTestIdentityProviderConfigArgs = {
 };
 
 
+export type MutationToggleDepartmentVpnArgs = {
+  departmentId: Scalars['String']['input'];
+  enabled: Scalars['Boolean']['input'];
+};
+
+
 export type MutationToggleMaintenanceTaskArgs = {
   enabled: Scalars['Boolean']['input'];
   id: Scalars['ID']['input'];
@@ -2129,6 +2547,11 @@ export type MutationUndrainPoolArgs = {
 
 export type MutationUninstallPackageArgs = {
   name: Scalars['String']['input'];
+};
+
+
+export type MutationUnpinDepartmentDhcpLeaseArgs = {
+  reservationId: Scalars['String']['input'];
 };
 
 
@@ -2165,6 +2588,23 @@ export type MutationUpdateDepartmentNetworkArgs = {
 };
 
 
+export type MutationUpdateDepartmentNetworkPoliciesArgs = {
+  departmentId: Scalars['String']['input'];
+  input: UpdateDepartmentNetworkPoliciesInput;
+};
+
+
+export type MutationUpdateDepartmentSettingsArgs = {
+  input: UpdateDepartmentSettingsInput;
+};
+
+
+export type MutationUpdateDepartmentSharedStorageArgs = {
+  departmentId: Scalars['String']['input'];
+  input: UpdateDepartmentSharedStorageInput;
+};
+
+
 export type MutationUpdateFirewallRuleArgs = {
   input: UpdateFirewallRuleInput;
   ruleId: Scalars['ID']['input'];
@@ -2174,6 +2614,13 @@ export type MutationUpdateFirewallRuleArgs = {
 export type MutationUpdateIdentityProviderArgs = {
   id: Scalars['ID']['input'];
   input: UpdateIdentityProviderInput;
+};
+
+
+export type MutationUpdateMachineGpuVramArgs = {
+  gpuVramMaxMb: Scalars['Int']['input'];
+  gpuVramMinMb: Scalars['Int']['input'];
+  machineId: Scalars['String']['input'];
 };
 
 
@@ -2239,6 +2686,13 @@ export type MutationUpdateScriptArgs = {
 export type MutationUpdateUserArgs = {
   id: Scalars['String']['input'];
   input: UpdateUserInputType;
+};
+
+
+export type MutationUploadDepartmentSharedFileArgs = {
+  contentBase64: Scalars['String']['input'];
+  departmentId: Scalars['String']['input'];
+  fileName: Scalars['String']['input'];
 };
 
 
@@ -2311,6 +2765,27 @@ export type NetworkIpInput = {
   networkName: Scalars['String']['input'];
 };
 
+export type NodeDensityEstimate = {
+  __typename?: 'NodeDensityEstimate';
+  allocatedCores: Scalars['Int']['output'];
+  allocatedRamGb: Scalars['Int']['output'];
+  allocatedVramMb: Scalars['Int']['output'];
+  bottleneck: Scalars['String']['output'];
+  cpuUsagePct: Scalars['Int']['output'];
+  estimatedBootSec: Scalars['Int']['output'];
+  gpuCount: Scalars['Int']['output'];
+  gpuSummary: Scalars['String']['output'];
+  maxVmsFit: Scalars['Int']['output'];
+  nodeId: Scalars['ID']['output'];
+  nodeName: Scalars['String']['output'];
+  nodeStatus: Scalars['String']['output'];
+  ramUsagePct: Scalars['Int']['output'];
+  totalCores: Scalars['Int']['output'];
+  totalRamGb: Scalars['Int']['output'];
+  totalVramMb: Scalars['Int']['output'];
+  vramUsagePct: Scalars['Int']['output'];
+};
+
 export type NodeInventorySummary = {
   __typename?: 'NodeInventorySummary';
   onlineNodes: Scalars['Int']['output'];
@@ -2323,6 +2798,7 @@ export type NodeInventorySummary = {
 
 export type NodeType = {
   __typename?: 'NodeType';
+  address: Maybe<Scalars['String']['output']>;
   availableCores: Scalars['Int']['output'];
   availableRamGB: Scalars['Int']['output'];
   cores: Scalars['Int']['output'];
@@ -2331,6 +2807,7 @@ export type NodeType = {
   currentRaid: Scalars['String']['output'];
   diskCount: Scalars['Int']['output'];
   disks: Array<DiskType>;
+  fingerprint: Maybe<Scalars['String']['output']>;
   health: Scalars['String']['output'];
   healthyDiskCount: Scalars['Int']['output'];
   id: Scalars['ID']['output'];
@@ -2473,7 +2950,6 @@ export type PaginationInputType = {
   take: InputMaybe<Scalars['Int']['input']>;
 };
 
-/** A node awaiting SAS approval, with the pairing code to compare against the one on the node terminal. */
 export type PendingNodeType = {
   __typename?: 'PendingNodeType';
   address: Maybe<Scalars['String']['output']>;
@@ -2585,6 +3061,8 @@ export type Query = {
   allISOs: Array<Iso>;
   application: Maybe<ApplicationType>;
   applications: Array<ApplicationType>;
+  /** OS ids that can be auto-downloaded (Linux net/desktop images) */
+  autoDownloadableOSes: Array<Scalars['String']['output']>;
   /** Get all available ISOs */
   availableISOs: Array<Iso>;
   backgroundHealthServiceStatus: BackgroundHealthServiceStatus;
@@ -2617,11 +3095,18 @@ export type Query = {
   currentUser: Maybe<UserType>;
   department: Maybe<DepartmentType>;
   departmentMembers: Array<DepartmentMemberType>;
+  departmentNetworkConfig: DepartmentNetworkConfigType;
   departmentNetworkDiagnostics: DepartmentNetworkDiagnosticsType;
+  departmentOverview: DepartmentOverviewType;
   departmentScripts: Array<ScriptType>;
+  departmentSharedStorage: DepartmentSharedStorageType;
   departments: Array<DepartmentType>;
   dueMaintenanceTasks: Array<MaintenanceTask>;
+  estimateBlueprintDensity: Array<NodeDensityEstimate>;
+  featureFlags: Array<FeatureFlagType>;
   findDepartmentByName: Maybe<DepartmentType>;
+  /** Get fleet-wide summary of pending recommendations and reclaimable resources across accessible VMs */
+  fleetRecommendationsSummary: FleetRecommendationsSummary;
   getAppSettings: AppSettings;
   getDepartmentFirewallRules: Maybe<FirewallRuleSetType>;
   getEffectiveFirewallRules: EffectiveRuleSetType;
@@ -2643,6 +3128,7 @@ export type Query = {
   globalPendingRecommendations: Array<GlobalRecommendationType>;
   goldenImage: Maybe<GoldenImage>;
   goldenImages: Array<GoldenImage>;
+  gpuPoolTelemetry: GpuPoolTelemetry;
   graphicConnection: Maybe<GraphicConfigurationType>;
   healthCheckQueueStats: QueueStatsType;
   healthQueueStatistics: QueueStatistics;
@@ -2650,6 +3136,8 @@ export type Query = {
   identityProvider: Maybe<IdentityProviderType>;
   identityProviders: Array<IdentityProviderType>;
   identitySyncRuns: Array<IdentitySyncRunType>;
+  /** Live status of an auto-download (poll this for progress; socket-independent). */
+  isoDownloadStatus: IsoDownloadStatus;
   latestVMHealthSnapshot: Maybe<VmHealthSnapshotType>;
   listInfinibayFilters: Array<LibvirtFilterInfoType>;
   /** List all installed packages on a virtual machine */
@@ -2685,6 +3173,7 @@ export type Query = {
   policyAuditLog: Array<PolicyAuditEntryType>;
   pool: Maybe<Pool>;
   pools: Array<Pool>;
+  recentActivityEvents: Array<ActivityEvent>;
   /** Fetch a single resolution. Poll this query to track progress. */
   recommendationResolution: Maybe<RecommendationResolutionType>;
   /** Return recent resolutions (any status) for a machine, newest first. Use to show run history — what was triggered, whether it succeeded/failed, and why. */
@@ -2702,8 +3191,10 @@ export type Query = {
   scripts: Array<ScriptType>;
   /** Search for available packages on a virtual machine */
   searchPackages: Array<PackageInfo>;
+  setupStatus: SetupStatusType;
   /** Get current socket connection statistics for all VMs */
   socketConnectionStats: Maybe<SocketConnectionStats>;
+  systemDiagnostics: Array<SystemDiagnosticItemType>;
   user: UserType;
   userPermissionOverrides: Array<UserPermissionOverrideType>;
   users: Array<UserType>;
@@ -2801,13 +3292,33 @@ export type QueryDepartmentMembersArgs = {
 };
 
 
+export type QueryDepartmentNetworkConfigArgs = {
+  departmentId: Scalars['String']['input'];
+};
+
+
 export type QueryDepartmentNetworkDiagnosticsArgs = {
+  departmentId: Scalars['String']['input'];
+};
+
+
+export type QueryDepartmentOverviewArgs = {
   departmentId: Scalars['String']['input'];
 };
 
 
 export type QueryDepartmentScriptsArgs = {
   departmentId: Scalars['ID']['input'];
+};
+
+
+export type QueryDepartmentSharedStorageArgs = {
+  departmentId: Scalars['String']['input'];
+};
+
+
+export type QueryEstimateBlueprintDensityArgs = {
+  input: BlueprintDensityInput;
 };
 
 
@@ -2889,6 +3400,11 @@ export type QueryIdentitySyncRunsArgs = {
 };
 
 
+export type QueryIsoDownloadStatusArgs = {
+  os: Scalars['String']['input'];
+};
+
+
 export type QueryLatestVmHealthSnapshotArgs = {
   machineId: Scalars['ID']['input'];
 };
@@ -2932,7 +3448,7 @@ export type QueryMachinesArgs = {
 
 
 export type QueryMaintenanceHistoryArgs = {
-  limit?: InputMaybe<Scalars['Float']['input']>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
   machineId: Scalars['ID']['input'];
   status: InputMaybe<MaintenanceStatus>;
   taskType: InputMaybe<MaintenanceTaskType>;
@@ -2977,6 +3493,12 @@ export type QueryPolicyAuditLogArgs = {
 
 export type QueryPoolArgs = {
   id: Scalars['ID']['input'];
+};
+
+
+export type QueryRecentActivityEventsArgs = {
+  limit: InputMaybe<Scalars['Int']['input']>;
+  resource: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -3233,6 +3755,7 @@ export type ResourceRecommendation = {
 };
 
 export type RestoreBackupInput = {
+  allowInPlaceSnapshotRevert: InputMaybe<Scalars['Boolean']['input']>;
   backupId: Scalars['String']['input'];
   diskPaths: Array<Scalars['String']['input']>;
   overwriteExisting: InputMaybe<Scalars['Boolean']['input']>;
@@ -3463,6 +3986,13 @@ export type ScriptType = {
   updatedAt: Scalars['DateTimeISO']['output'];
 };
 
+export type SelfHealResultType = {
+  __typename?: 'SelfHealResultType';
+  fixedCount: Scalars['Int']['output'];
+  message: Scalars['String']['output'];
+  success: Scalars['Boolean']['output'];
+};
+
 export type SetDepartmentMemberInput = {
   departmentId: Scalars['String']['input'];
   role: DepartmentRole;
@@ -3480,6 +4010,29 @@ export type SetUserPermissionOverrideInput = {
   permission: Scalars['String']['input'];
   scope: InputMaybe<PermissionScope>;
   userId: Scalars['ID']['input'];
+};
+
+export type SetupStatusType = {
+  __typename?: 'SetupStatusType';
+  completed: Scalars['Boolean']['output'];
+  devModeAdmin: Scalars['Boolean']['output'];
+  phase: Scalars['String']['output'];
+  steps: Array<SetupStepType>;
+};
+
+export type SetupStepType = {
+  __typename?: 'SetupStepType';
+  done: Scalars['Boolean']['output'];
+  key: Scalars['String']['output'];
+  label: Scalars['String']['output'];
+};
+
+export type SharedStorageEntryType = {
+  __typename?: 'SharedStorageEntryType';
+  isDirectory: Scalars['Boolean']['output'];
+  modifiedAt: Scalars['Timestamp']['output'];
+  name: Scalars['String']['output'];
+  sizeBytes: Scalars['Float']['output'];
 };
 
 /** Shell type for script execution */
@@ -3566,6 +4119,20 @@ export type SyncResultType = {
   vmsUpdated: Scalars['Int']['output'];
 };
 
+export type SystemDiagnosticItemType = {
+  __typename?: 'SystemDiagnosticItemType';
+  autoFixable: Scalars['Boolean']['output'];
+  category: Scalars['String']['output'];
+  description: Scalars['String']['output'];
+  fixAction: Scalars['String']['output'];
+  fixLabel: Scalars['String']['output'];
+  href: Maybe<Scalars['String']['output']>;
+  id: Scalars['String']['output'];
+  severity: Scalars['String']['output'];
+  targetId: Maybe<Scalars['String']['output']>;
+  title: Scalars['String']['output'];
+};
+
 export type SystemMetrics = {
   __typename?: 'SystemMetrics';
   availableMemoryKB: Scalars['Float']['output'];
@@ -3597,6 +4164,7 @@ export type SystemResourceCpu = {
   __typename?: 'SystemResourceCPU';
   available: Scalars['Float']['output'];
   total: Scalars['Float']['output'];
+  usagePercent: Maybe<Scalars['Float']['output']>;
 };
 
 export type SystemResourceDisk = {
@@ -3645,6 +4213,29 @@ export type UpdateDepartmentNetworkInput = {
   dnsServers: InputMaybe<Array<Scalars['String']['input']>>;
   id: Scalars['ID']['input'];
   ntpServers: InputMaybe<Array<Scalars['String']['input']>>;
+};
+
+export type UpdateDepartmentNetworkPoliciesInput = {
+  airGappedEnabled: InputMaybe<Scalars['Boolean']['input']>;
+  privateDnsDomain: InputMaybe<Scalars['String']['input']>;
+  privateDnsEnabled: InputMaybe<Scalars['Boolean']['input']>;
+  vmIsolationEnabled: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+export type UpdateDepartmentSettingsInput = {
+  autoSleepEnabled: InputMaybe<Scalars['Boolean']['input']>;
+  autoSleepIdleMinutes: InputMaybe<Scalars['Int']['input']>;
+  departmentId: Scalars['ID']['input'];
+  maxDesktops: InputMaybe<Scalars['Int']['input']>;
+  maxRamGB: InputMaybe<Scalars['Int']['input']>;
+  maxStorageGB: InputMaybe<Scalars['Int']['input']>;
+  maxVcpus: InputMaybe<Scalars['Int']['input']>;
+  maxVramGB: InputMaybe<Scalars['Int']['input']>;
+};
+
+export type UpdateDepartmentSharedStorageInput = {
+  enabled: InputMaybe<Scalars['Boolean']['input']>;
+  quotaGB: InputMaybe<Scalars['Int']['input']>;
 };
 
 export type UpdateFirewallRuleInput = {
@@ -4028,7 +4619,7 @@ export type CreateMachineTemplateMutationVariables = Exact<{
 }>;
 
 
-export type CreateMachineTemplateMutation = { __typename?: 'Mutation', createMachineTemplate: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null } };
+export type CreateMachineTemplateMutation = { __typename?: 'Mutation', createMachineTemplate: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, goldenImageId: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, thinProvisioned: boolean | null, copyOnWrite: boolean | null, gpuEnabled: boolean | null, gpuMode: string | null, gpuVendor: string | null, gpuVramMinMb: number | null, gpuVramMaxMb: number | null, gpuScheduling: string | null, gpuEncoder: string | null, displayMaxRes: string | null, displayFps: number | null, displayMonitors: number | null, displayCodec: string | null, status: string | null, estimatedBootSec: number | null, goldenImage: { __typename?: 'BlueprintGoldenImageSummary', id: string, name: string, status: string, version: number, sizeBytes: number, sealedAt: string | null } | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null } };
 
 export type UpdateMachineTemplateMutationVariables = Exact<{
   input: MachineTemplateInputType;
@@ -4036,7 +4627,7 @@ export type UpdateMachineTemplateMutationVariables = Exact<{
 }>;
 
 
-export type UpdateMachineTemplateMutation = { __typename?: 'Mutation', updateMachineTemplate: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null } };
+export type UpdateMachineTemplateMutation = { __typename?: 'Mutation', updateMachineTemplate: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, goldenImageId: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, thinProvisioned: boolean | null, copyOnWrite: boolean | null, gpuEnabled: boolean | null, gpuMode: string | null, gpuVendor: string | null, gpuVramMinMb: number | null, gpuVramMaxMb: number | null, gpuScheduling: string | null, gpuEncoder: string | null, displayMaxRes: string | null, displayFps: number | null, displayMonitors: number | null, displayCodec: string | null, status: string | null, estimatedBootSec: number | null, goldenImage: { __typename?: 'BlueprintGoldenImageSummary', id: string, name: string, status: string, version: number, sizeBytes: number, sealedAt: string | null } | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null } };
 
 export type DestroyMachineTemplateMutationVariables = Exact<{
   id: Scalars['String']['input'];
@@ -4845,7 +5436,7 @@ export type MachineTemplateQueryVariables = Exact<{
 }>;
 
 
-export type MachineTemplateQuery = { __typename?: 'Query', machineTemplate: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null } | null };
+export type MachineTemplateQuery = { __typename?: 'Query', machineTemplate: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, goldenImageId: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, thinProvisioned: boolean | null, copyOnWrite: boolean | null, gpuEnabled: boolean | null, gpuMode: string | null, gpuVendor: string | null, gpuVramMinMb: number | null, gpuVramMaxMb: number | null, gpuScheduling: string | null, gpuEncoder: string | null, displayMaxRes: string | null, displayFps: number | null, displayMonitors: number | null, displayCodec: string | null, status: string | null, estimatedBootSec: number | null, goldenImage: { __typename?: 'BlueprintGoldenImageSummary', id: string, name: string, status: string, version: number, sizeBytes: number, sealedAt: string | null } | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null } | null };
 
 export type MachineTemplatesQueryVariables = Exact<{
   orderBy: InputMaybe<MachineTemplateOrderBy>;
@@ -4853,7 +5444,14 @@ export type MachineTemplatesQueryVariables = Exact<{
 }>;
 
 
-export type MachineTemplatesQuery = { __typename?: 'Query', machineTemplates: Array<{ __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null }> };
+export type MachineTemplatesQuery = { __typename?: 'Query', machineTemplates: Array<{ __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null, totalMachines: number | null, osType: string | null, goldenImageId: string | null, wallpaperUrl: string | null, powerPlan: string | null, encryptDisk: boolean | null, thinProvisioned: boolean | null, copyOnWrite: boolean | null, gpuEnabled: boolean | null, gpuMode: string | null, gpuVendor: string | null, gpuVramMinMb: number | null, gpuVramMaxMb: number | null, gpuScheduling: string | null, gpuEncoder: string | null, displayMaxRes: string | null, displayFps: number | null, displayMonitors: number | null, displayCodec: string | null, status: string | null, estimatedBootSec: number | null, goldenImage: { __typename?: 'BlueprintGoldenImageSummary', id: string, name: string, status: string, version: number, sizeBytes: number, sealedAt: string | null } | null, applications: Array<{ __typename?: 'MachineTemplateApplicationLink', applicationId: string, name: string | null, parameters: { [key: string]: any } | null }> | null, scripts: Array<{ __typename?: 'MachineTemplateScriptLink', scriptId: string, name: string | null, order: number, inputValues: { [key: string]: any } | null }> | null }> };
+
+export type EstimateBlueprintDensityQueryVariables = Exact<{
+  input: BlueprintDensityInput;
+}>;
+
+
+export type EstimateBlueprintDensityQuery = { __typename?: 'Query', estimateBlueprintDensity: Array<{ __typename?: 'NodeDensityEstimate', nodeId: string, nodeName: string, nodeStatus: string, totalCores: number, totalRamGb: number, allocatedCores: number, allocatedRamGb: number, totalVramMb: number, allocatedVramMb: number, gpuCount: number, gpuSummary: string, maxVmsFit: number, cpuUsagePct: number, ramUsagePct: number, vramUsagePct: number, bottleneck: string, estimatedBootSec: number }> };
 
 export type MachineQueryVariables = Exact<{
   id: Scalars['String']['input'];
@@ -4868,7 +5466,7 @@ export type MachinesQueryVariables = Exact<{
 }>;
 
 
-export type MachinesQuery = { __typename?: 'Query', machines: Array<{ __typename?: 'Machine', id: string, name: string, configuration: { [key: string]: any } | null, status: string, setupComplete: boolean, nodeId: string | null, userId: string | null, templateId: string | null, poolId: string | null, goldenImageBuildId: string | null, createdAt: string | null, localIP: string | null, publicIP: string | null, template: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null } | null, department: { __typename?: 'DepartmentType', id: string, name: string, createdAt: string, internetSpeed: number | null, ipSubnet: string | null, totalMachines: number | null } | null, user: { __typename?: 'UserType', id: string, firstName: string, lastName: string, role: string, email: string, avatar: string | null, createdAt: string } | null }> };
+export type MachinesQuery = { __typename?: 'Query', machines: Array<{ __typename?: 'Machine', id: string, name: string, configuration: { [key: string]: any } | null, cpuCores: number | null, ramGB: number | null, os: string, status: string, setupComplete: boolean, nodeId: string | null, userId: string | null, templateId: string | null, poolId: string | null, goldenImageBuildId: string | null, createdAt: string | null, localIP: string | null, publicIP: string | null, template: { __typename?: 'MachineTemplateType', id: string, name: string | null, description: string | null, cores: number, ram: number, storage: number, createdAt: string, categoryId: string | null } | null, department: { __typename?: 'DepartmentType', id: string, name: string, createdAt: string, internetSpeed: number | null, ipSubnet: string | null, totalMachines: number | null } | null, user: { __typename?: 'UserType', id: string, firstName: string, lastName: string, role: string, email: string, avatar: string | null, createdAt: string } | null }> };
 
 export type GraphicConnectionQueryVariables = Exact<{
   id: Scalars['String']['input'];
@@ -4928,16 +5526,17 @@ export type ApplicationQuery = { __typename?: 'Query', application: { __typename
 export type GetGraphicsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetGraphicsQuery = { __typename?: 'Query', getGraphics: Array<{ __typename?: 'GPU', pciBus: string, vendor: string, model: string, memory: number, passthroughReady: boolean, passthroughBlockedReason: string | null, renderNode?: string | null, sharedReady?: boolean | null, vramTotalMb?: number | null, vramUsedMb?: number | null, vramUsableMb?: number | null, vramReservedMinMb?: number | null, vramAllocatedCurrentMb?: number | null, vramBurstFreeMb?: number | null, utilizationPercent?: number | null, activeVmCount?: number | null, maxSharedVms?: number | null }> };
+export type GetGraphicsQuery = { __typename?: 'Query', getGraphics: Array<{ __typename?: 'GPU', pciBus: string, vendor: string, model: string, memory: number, passthroughReady: boolean, passthroughBlockedReason: string | null, renderNode: string | null, sharedReady: boolean | null, vramTotalMb: number | null, vramUsedMb: number | null, vramUsableMb: number | null, vramReservedMinMb: number | null, vramAllocatedCurrentMb: number | null, vramBurstFreeMb: number | null, utilizationPercent: number | null, activeVmCount: number | null, maxSharedVms: number | null }> };
 
 export type GpuPoolTelemetryQueryVariables = Exact<{ [key: string]: never; }>;
 
-export type GpuPoolTelemetryQuery = { __typename?: 'Query', gpuPoolTelemetry: { __typename?: 'GpuPoolTelemetry', enabled: boolean, driDir: string, maxVmsPerGpu: number, totalGpus: number, sharedReadyGpus: number, totalVramMb: number, usedVramMb: number, totalUsableVramMb?: number | null, totalReservedMinVramMb?: number | null, totalBurstFreeVramMb?: number | null, totalActiveVms: number, totalCapacityVms: number, gpus: Array<{ __typename?: 'GPU', renderNode?: string | null, pciBus: string, model: string, vendor: string, sharedReady?: boolean | null, vramTotalMb?: number | null, vramUsedMb?: number | null, vramUsableMb?: number | null, vramReservedMinMb?: number | null, vramAllocatedCurrentMb?: number | null, vramBurstFreeMb?: number | null, utilizationPercent?: number | null, activeVmCount?: number | null, maxSharedVms?: number | null }> } };
+
+export type GpuPoolTelemetryQuery = { __typename?: 'Query', gpuPoolTelemetry: { __typename?: 'GpuPoolTelemetry', enabled: boolean, driDir: string, maxVmsPerGpu: number, totalGpus: number, sharedReadyGpus: number, totalVramMb: number, usedVramMb: number, totalUsableVramMb: number, totalReservedMinVramMb: number, totalBurstFreeVramMb: number, totalActiveVms: number, totalCapacityVms: number, gpus: Array<{ __typename?: 'GPU', renderNode: string | null, pciBus: string, model: string, vendor: string, sharedReady: boolean | null, vramTotalMb: number | null, vramUsedMb: number | null, vramUsableMb: number | null, vramReservedMinMb: number | null, vramAllocatedCurrentMb: number | null, vramBurstFreeMb: number | null, utilizationPercent: number | null, activeVmCount: number | null, maxSharedVms: number | null }> } };
 
 export type GetSystemResourcesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetSystemResourcesQuery = { __typename?: 'Query', getSystemResources: { __typename?: 'SystemResources', cpu: { __typename?: 'SystemResourceCPU', total: number, available: number }, memory: { __typename?: 'SystemResourceMemory', total: number, available: number }, disk: { __typename?: 'SystemResourceDisk', total: number, available: number, used: number } } };
+export type GetSystemResourcesQuery = { __typename?: 'Query', getSystemResources: { __typename?: 'SystemResources', cpu: { __typename?: 'SystemResourceCPU', total: number, available: number, usagePercent: number | null }, memory: { __typename?: 'SystemResourceMemory', total: number, available: number }, disk: { __typename?: 'SystemResourceDisk', total: number, available: number, used: number } } };
 
 export type NetworksQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -5186,6 +5785,11 @@ export type GlobalPendingRecommendationsQueryVariables = Exact<{
 
 export type GlobalPendingRecommendationsQuery = { __typename?: 'Query', globalPendingRecommendations: Array<{ __typename?: 'GlobalRecommendationType', id: string, machineId: string, machineName: string, type: RecommendationType, text: string, actionText: string, severity: string, data: { [key: string]: any } | null, createdAt: string }> };
 
+export type FleetRecommendationsSummaryQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type FleetRecommendationsSummaryQuery = { __typename?: 'Query', fleetRecommendationsSummary: { __typename?: 'FleetRecommendationsSummary', totalPending: number, criticalCount: number, highCount: number, mediumCount: number, lowCount: number, reclaimableRamGB: number, reclaimableCores: number, reclaimableDiskGB: number, unusedAppsCount: number, idleVmsCount: number, affectedVmCount: number } };
+
 export const RoleFieldsFragmentDoc = gql`
     fragment RoleFields on RoleType {
   id
@@ -5381,9 +5985,33 @@ export const CreateMachineTemplateDocument = gql`
     categoryId
     totalMachines
     osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
     wallpaperUrl
     powerPlan
     encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
     applications {
       applicationId
       name
@@ -5435,9 +6063,33 @@ export const UpdateMachineTemplateDocument = gql`
     categoryId
     totalMachines
     osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
     wallpaperUrl
     powerPlan
     encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
     applications {
       applicationId
       name
@@ -9803,6 +10455,45 @@ export const MachineTemplateDocument = gql`
     createdAt
     categoryId
     totalMachines
+    osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
+    wallpaperUrl
+    powerPlan
+    encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
+    applications {
+      applicationId
+      name
+      parameters
+    }
+    scripts {
+      scriptId
+      name
+      order
+      inputValues
+    }
   }
 }
     `;
@@ -9858,9 +10549,33 @@ export const MachineTemplatesDocument = gql`
     categoryId
     totalMachines
     osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
     wallpaperUrl
     powerPlan
     encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
     applications {
       applicationId
       name
@@ -9914,6 +10629,68 @@ export type MachineTemplatesSuspenseQueryHookResult = ReturnType<typeof useMachi
 export type MachineTemplatesQueryResult = ApolloReactCommon.QueryResult<MachineTemplatesQuery, MachineTemplatesQueryVariables>;
 export function refetchMachineTemplatesQuery(variables?: MachineTemplatesQueryVariables) {
       return { query: MachineTemplatesDocument, variables: variables }
+    }
+export const EstimateBlueprintDensityDocument = gql`
+    query estimateBlueprintDensity($input: BlueprintDensityInput!) {
+  estimateBlueprintDensity(input: $input) {
+    nodeId
+    nodeName
+    nodeStatus
+    totalCores
+    totalRamGb
+    allocatedCores
+    allocatedRamGb
+    totalVramMb
+    allocatedVramMb
+    gpuCount
+    gpuSummary
+    maxVmsFit
+    cpuUsagePct
+    ramUsagePct
+    vramUsagePct
+    bottleneck
+    estimatedBootSec
+  }
+}
+    `;
+
+/**
+ * __useEstimateBlueprintDensityQuery__
+ *
+ * To run a query within a React component, call `useEstimateBlueprintDensityQuery` and pass it any options that fit your needs.
+ * When your component renders, `useEstimateBlueprintDensityQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useEstimateBlueprintDensityQuery({
+ *   variables: {
+ *      input: // value for 'input'
+ *   },
+ * });
+ */
+export function useEstimateBlueprintDensityQuery(baseOptions: ApolloReactHooks.QueryHookOptions<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables> & ({ variables: EstimateBlueprintDensityQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>(EstimateBlueprintDensityDocument, options);
+      }
+export function useEstimateBlueprintDensityLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>(EstimateBlueprintDensityDocument, options);
+        }
+// @ts-ignore
+export function useEstimateBlueprintDensitySuspenseQuery(baseOptions?: ApolloReactHooks.SuspenseQueryHookOptions<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>;
+export function useEstimateBlueprintDensitySuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<EstimateBlueprintDensityQuery | undefined, EstimateBlueprintDensityQueryVariables>;
+export function useEstimateBlueprintDensitySuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>) {
+          const options = baseOptions === ApolloReactHooks.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useSuspenseQuery<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>(EstimateBlueprintDensityDocument, options);
+        }
+export type EstimateBlueprintDensityQueryHookResult = ReturnType<typeof useEstimateBlueprintDensityQuery>;
+export type EstimateBlueprintDensityLazyQueryHookResult = ReturnType<typeof useEstimateBlueprintDensityLazyQuery>;
+export type EstimateBlueprintDensitySuspenseQueryHookResult = ReturnType<typeof useEstimateBlueprintDensitySuspenseQuery>;
+export type EstimateBlueprintDensityQueryResult = ApolloReactCommon.QueryResult<EstimateBlueprintDensityQuery, EstimateBlueprintDensityQueryVariables>;
+export function refetchEstimateBlueprintDensityQuery(variables: EstimateBlueprintDensityQueryVariables) {
+      return { query: EstimateBlueprintDensityDocument, variables: variables }
     }
 export const MachineDocument = gql`
     query machine($id: String!) {
@@ -10006,6 +10783,9 @@ export const MachinesDocument = gql`
     id
     name
     configuration
+    cpuCores
+    ramGB
+    os
     status
     setupComplete
     nodeId
@@ -10567,46 +11347,6 @@ export const GetGraphicsDocument = gql`
 }
     `;
 
-export const GpuPoolTelemetryDocument = gql`
-    query GpuPoolTelemetry {
-  gpuPoolTelemetry {
-    enabled
-    driDir
-    maxVmsPerGpu
-    totalGpus
-    sharedReadyGpus
-    totalVramMb
-    usedVramMb
-    totalUsableVramMb
-    totalReservedMinVramMb
-    totalBurstFreeVramMb
-    totalActiveVms
-    totalCapacityVms
-    gpus {
-      renderNode
-      pciBus
-      model
-      vendor
-      sharedReady
-      vramTotalMb
-      vramUsedMb
-      vramUsableMb
-      vramReservedMinMb
-      vramAllocatedCurrentMb
-      vramBurstFreeMb
-      utilizationPercent
-      activeVmCount
-      maxSharedVms
-    }
-  }
-}
-    `;
-
-export function useGpuPoolTelemetryQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return ApolloReactHooks.useQuery<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>(GpuPoolTelemetryDocument, options);
-      }
-
 /**
  * __useGetGraphicsQuery__
  *
@@ -10644,12 +11384,85 @@ export type GetGraphicsQueryResult = ApolloReactCommon.QueryResult<GetGraphicsQu
 export function refetchGetGraphicsQuery(variables?: GetGraphicsQueryVariables) {
       return { query: GetGraphicsDocument, variables: variables }
     }
+export const GpuPoolTelemetryDocument = gql`
+    query GpuPoolTelemetry {
+  gpuPoolTelemetry {
+    enabled
+    driDir
+    maxVmsPerGpu
+    totalGpus
+    sharedReadyGpus
+    totalVramMb
+    usedVramMb
+    totalUsableVramMb
+    totalReservedMinVramMb
+    totalBurstFreeVramMb
+    totalActiveVms
+    totalCapacityVms
+    gpus {
+      renderNode
+      pciBus
+      model
+      vendor
+      sharedReady
+      vramTotalMb
+      vramUsedMb
+      vramUsableMb
+      vramReservedMinMb
+      vramAllocatedCurrentMb
+      vramBurstFreeMb
+      utilizationPercent
+      activeVmCount
+      maxSharedVms
+    }
+  }
+}
+    `;
+
+/**
+ * __useGpuPoolTelemetryQuery__
+ *
+ * To run a query within a React component, call `useGpuPoolTelemetryQuery` and pass it any options that fit your needs.
+ * When your component renders, `useGpuPoolTelemetryQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useGpuPoolTelemetryQuery({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useGpuPoolTelemetryQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>(GpuPoolTelemetryDocument, options);
+      }
+export function useGpuPoolTelemetryLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>(GpuPoolTelemetryDocument, options);
+        }
+// @ts-ignore
+export function useGpuPoolTelemetrySuspenseQuery(baseOptions?: ApolloReactHooks.SuspenseQueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>;
+export function useGpuPoolTelemetrySuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<GpuPoolTelemetryQuery | undefined, GpuPoolTelemetryQueryVariables>;
+export function useGpuPoolTelemetrySuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>) {
+          const options = baseOptions === ApolloReactHooks.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useSuspenseQuery<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>(GpuPoolTelemetryDocument, options);
+        }
+export type GpuPoolTelemetryQueryHookResult = ReturnType<typeof useGpuPoolTelemetryQuery>;
+export type GpuPoolTelemetryLazyQueryHookResult = ReturnType<typeof useGpuPoolTelemetryLazyQuery>;
+export type GpuPoolTelemetrySuspenseQueryHookResult = ReturnType<typeof useGpuPoolTelemetrySuspenseQuery>;
+export type GpuPoolTelemetryQueryResult = ApolloReactCommon.QueryResult<GpuPoolTelemetryQuery, GpuPoolTelemetryQueryVariables>;
+export function refetchGpuPoolTelemetryQuery(variables?: GpuPoolTelemetryQueryVariables) {
+      return { query: GpuPoolTelemetryDocument, variables: variables }
+    }
 export const GetSystemResourcesDocument = gql`
     query GetSystemResources {
   getSystemResources {
     cpu {
       total
       available
+      usagePercent
     }
     memory {
       total
@@ -13155,4 +13968,59 @@ export type GlobalPendingRecommendationsSuspenseQueryHookResult = ReturnType<typ
 export type GlobalPendingRecommendationsQueryResult = ApolloReactCommon.QueryResult<GlobalPendingRecommendationsQuery, GlobalPendingRecommendationsQueryVariables>;
 export function refetchGlobalPendingRecommendationsQuery(variables?: GlobalPendingRecommendationsQueryVariables) {
       return { query: GlobalPendingRecommendationsDocument, variables: variables }
+    }
+export const FleetRecommendationsSummaryDocument = gql`
+    query FleetRecommendationsSummary {
+  fleetRecommendationsSummary {
+    totalPending
+    criticalCount
+    highCount
+    mediumCount
+    lowCount
+    reclaimableRamGB
+    reclaimableCores
+    reclaimableDiskGB
+    unusedAppsCount
+    idleVmsCount
+    affectedVmCount
+  }
+}
+    `;
+
+/**
+ * __useFleetRecommendationsSummaryQuery__
+ *
+ * To run a query within a React component, call `useFleetRecommendationsSummaryQuery` and pass it any options that fit your needs.
+ * When your component renders, `useFleetRecommendationsSummaryQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useFleetRecommendationsSummaryQuery({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useFleetRecommendationsSummaryQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>(FleetRecommendationsSummaryDocument, options);
+      }
+export function useFleetRecommendationsSummaryLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>(FleetRecommendationsSummaryDocument, options);
+        }
+// @ts-ignore
+export function useFleetRecommendationsSummarySuspenseQuery(baseOptions?: ApolloReactHooks.SuspenseQueryHookOptions<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>;
+export function useFleetRecommendationsSummarySuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<FleetRecommendationsSummaryQuery | undefined, FleetRecommendationsSummaryQueryVariables>;
+export function useFleetRecommendationsSummarySuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>) {
+          const options = baseOptions === ApolloReactHooks.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useSuspenseQuery<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>(FleetRecommendationsSummaryDocument, options);
+        }
+export type FleetRecommendationsSummaryQueryHookResult = ReturnType<typeof useFleetRecommendationsSummaryQuery>;
+export type FleetRecommendationsSummaryLazyQueryHookResult = ReturnType<typeof useFleetRecommendationsSummaryLazyQuery>;
+export type FleetRecommendationsSummarySuspenseQueryHookResult = ReturnType<typeof useFleetRecommendationsSummarySuspenseQuery>;
+export type FleetRecommendationsSummaryQueryResult = ApolloReactCommon.QueryResult<FleetRecommendationsSummaryQuery, FleetRecommendationsSummaryQueryVariables>;
+export function refetchFleetRecommendationsSummaryQuery(variables?: FleetRecommendationsSummaryQueryVariables) {
+      return { query: FleetRecommendationsSummaryDocument, variables: variables }
     }

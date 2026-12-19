@@ -4,8 +4,8 @@ import {
   Alert,
   Button,
   Card,
-  Container,
   EmptyState,
+  Page,
   ResponsiveStack,
 } from '@infinibay/harbor';
 import { AlertTriangle, Home, RefreshCw } from 'lucide-react';
@@ -78,8 +78,7 @@ const ErrorState = ({ error, vmId, onRetry }) => {
   const errorInfo = getErrorInfo();
 
   return (
-    <Container size="md" padded>
-      <ResponsiveStack direction="col" gap={5}>
+    <Page size="md" gap="md">
         <Alert
           tone="danger"
           icon={<AlertTriangle size={14} />}
@@ -132,8 +131,7 @@ const ErrorState = ({ error, vmId, onRetry }) => {
               : 'If the problem persists, contact technical support.'
           }
         />
-      </ResponsiveStack>
-    </Container>
+    </Page>
   );
 };
 

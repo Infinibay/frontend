@@ -48,6 +48,22 @@ const DOMPURIFY_CONFIG = {
 };
 
 /**
+ * Ensure the root `<svg>` tag has a `viewBox` when numeric `width` and `height`
+ * attributes are present (e.g. Adobe Creative Cloud icon with `width="290"
+ * height="213.343"` and no `viewBox`). Without a `viewBox`, CSS sizing clips
+ * the artwork instead of scaling it down.
+ */
+function ensureSvgViewBox(svg) {
+  return svg.replace(/<svg\b([^>]*)>/i, (match, attrs) => {
+    if (/\bviewBox\s*=/i.test(attrs)) return match;
+    const wMatch = attrs.match(/\bwidth\s*=\s*["']?(\d+(?:\.\d+)?)(?:px)?["']?/i);
+    const hMatch = attrs.match(/\bheight\s*=\s*["']?(\d+(?:\.\d+)?)(?:px)?["']?/i);
+    if (!wMatch || !hMatch) return match;
+    return `<svg${attrs} viewBox="0 0 ${wMatch[1]} ${hMatch[1]}">`;
+  });
+}
+
+/**
  * Sanitize an untrusted SVG/icon string. Returns '' for non-string/empty input.
  * Uses DOMPurify in the browser; a conservative regex strip on the server.
  *
@@ -56,10 +72,11 @@ const DOMPURIFY_CONFIG = {
  */
 export function sanitizeSvg(input) {
   if (!input || typeof input !== 'string') return '';
-  if (typeof window === 'undefined' || typeof DOMPurify.sanitize !== 'function') {
-    return regexStrip(input);
-  }
-  return DOMPurify.sanitize(input, DOMPURIFY_CONFIG);
+  const sanitized =
+    typeof window === 'undefined' || typeof DOMPurify.sanitize !== 'function'
+      ? regexStrip(input)
+      : DOMPurify.sanitize(input, DOMPURIFY_CONFIG);
+  return ensureSvgViewBox(sanitized);
 }
 
 /**

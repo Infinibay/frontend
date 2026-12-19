@@ -29,7 +29,7 @@ import { Avatar, Button, Drawer, ResponsiveStack, Sidebar } from '@infinibay/har
 
 import { selectAppSettings } from '@/state/slices/appSettings';
 import { selectFeatureFlags } from '@/state/slices/featureFlags';
-import { isEndUserView } from '@/lib/roles';
+import { formatRoleLabel, isEndUserView } from '@/lib/roles';
 import { useMyPermissionsQuery } from '@/gql/hooks';
 import { resourceForNavId } from '@/lib/permissions';
 import {
@@ -270,7 +270,7 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
         >
           <ResponsiveStack direction="col" gap={0} align="start">
             <span>{displayName}</span>
-            {user.role ? <span>{user.role}</span> : null}
+            {user.role ? <span className="text-xs text-fg-muted">{formatRoleLabel(user.role)}</span> : null}
           </ResponsiveStack>
         </Button>
       ) : null}

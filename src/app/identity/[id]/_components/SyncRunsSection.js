@@ -7,10 +7,10 @@ import {
   DataTable,
   EmptyState,
   ResponsiveStack,
-  Skeleton,
-  StatusDot } from
+  Skeleton } from
 '@infinibay/harbor';
 import { RefreshCw } from 'lucide-react';
+import { StatusChip } from '@/components/common/StatusChip';
 
 import { timeAgo } from './utils';
 
@@ -20,11 +20,11 @@ export function SyncRunsSection({ runs, loading, error, onRetry }) {
     id: 'status',
     header: 'Status',
     width: 120,
-    cell: ({ row: r }) =>
-    <ResponsiveStack direction="row" gap={2} align="center">
-          <StatusDot status={r.status === 'SUCCESS' ? 'online' : r.status === 'ERROR' ? 'degraded' : 'provisioning'} size={8} />
-          <span className="text-sm">{r.status}</span>
-        </ResponsiveStack>
+    cell: ({ row: r }) => {
+      const chipStatus = r.status === 'SUCCESS' ? 'online' : r.status === 'ERROR' ? 'error' : 'provisioning';
+      const label = r.status === 'SUCCESS' ? 'Success' : r.status === 'ERROR' ? 'Failed' : 'Running';
+      return <StatusChip status={chipStatus} label={label} />;
+    }
 
   },
   { id: 'startedAt', header: 'Started', width: 150, cell: ({ row: r }) => <span className="text-sm">{timeAgo(r.startedAt)}</span> },

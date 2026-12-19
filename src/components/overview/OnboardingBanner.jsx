@@ -196,8 +196,13 @@ export function OnboardingBanner({
   return (
     <Card variant="default">
       <ResponsiveStack direction="col" gap={isCollapsed ? 0 : 4}>
-        <ResponsiveStack direction="row" justify="between" align="center" gap={3}>
-          <ResponsiveStack direction="row" align="center" gap={2} wrap>
+        <ResponsiveStack
+          direction={{ base: 'col', sm: 'row' }}
+          justify="between"
+          align={{ base: 'start', sm: 'center' }}
+          gap={2}
+        >
+          <div className="flex items-center gap-2 flex-wrap">
             <Rocket
               size={16}
               className={allComplete ? 'text-success shrink-0' : 'text-accent shrink-0'}
@@ -207,7 +212,7 @@ export function OnboardingBanner({
                 ? 'Quick-start setup complete'
                 : 'Get started with Infinibay'}
             </span>
-            <Badge tone={allComplete ? 'success' : 'info'}>
+            <Badge tone={allComplete ? 'success' : 'info'} className="whitespace-nowrap">
               {completedCount} of {steps.length} completed
             </Badge>
             {isCollapsed && !allComplete ? (
@@ -215,9 +220,9 @@ export function OnboardingBanner({
                 <Progress value={progressPct} tone="sky" />
               </div>
             ) : null}
-          </ResponsiveStack>
+          </div>
 
-          <ResponsiveStack direction="row" align="center" gap={1}>
+          <ResponsiveStack direction="row" align="center" gap={1} className="shrink-0">
             <Button
               size="sm"
               variant="ghost"

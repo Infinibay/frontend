@@ -270,7 +270,6 @@ const debug = createDebugger('frontend:auth');
 const isUnauthenticatedError = (error) => {
   if (!error) return false;
   const candidates = [
-    ...(error.graphQLErrors || []),
     ...(error.errors || []),
     ...(error.cause?.errors || []),
   ];

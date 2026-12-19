@@ -94,14 +94,13 @@ function QuotaLimitField({ label, value, max, step = 1, unit, onChange }) {
           ) : null}
         </span>
       }
-      helper={isUnlimited ? '0 or blank = Unlimited' : 'Set to 0 or clear for Unlimited'}
     >
       <TextField
         type="number"
         min={0}
         max={max}
         step={step}
-        placeholder="0 (Unlimited)"
+        placeholder="0"
         value={value}
         onChange={(e) => {
           const raw = e.target.value;
@@ -388,15 +387,15 @@ const DepartmentTeamQuotasTab = ({ department }) => {
                 key={m.key}
                 className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex flex-col gap-2"
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg min-w-0">
                     <Icon size={13} className="text-fg-muted shrink-0" />
                     <span className="truncate">{m.label}</span>
                   </span>
                   {pct != null ? (
-                    <Badge tone={badgeTone}>{pct}%</Badge>
+                    <Badge tone={badgeTone} className="shrink-0">{pct}%</Badge>
                   ) : (
-                    <Badge tone="neutral">Unlimited</Badge>
+                    <Badge tone="neutral" className="shrink-0">Unlimited</Badge>
                   )}
                 </div>
 
@@ -407,12 +406,14 @@ const DepartmentTeamQuotasTab = ({ department }) => {
                     </span>
                   ) : (
                     <span>
-                      <strong className="text-fg">{m.used}</strong> {m.unit} · Unlimited
+                      <strong className="text-fg">{m.used}</strong> {m.unit} allocated
                     </span>
                   )}
                 </div>
 
-                <Progress value={barValue} max={100} tone={barTone} />
+                {m.max != null ? (
+                  <Progress value={barValue} max={100} tone={barTone} />
+                ) : null}
               </div>
             );
           })}
@@ -477,7 +478,7 @@ const DepartmentTeamQuotasTab = ({ department }) => {
               />
               <QuotaLimitField
                 label="Max Desktops"
-                unit="VMs"
+                unit="desktops"
                 value={quotas.maxDesktops}
                 max={500}
                 step={1}
@@ -537,7 +538,7 @@ const DepartmentTeamQuotasTab = ({ department }) => {
                     value={selectedUserId}
                     onChange={setSelectedUserId}
                     options={[
-                      { value: '', label: '— choose user —' },
+                      { value: '', label: 'Select a user…' },
                       ...availableUsers.map((u) => ({
                         value: u.id,
                         label: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,

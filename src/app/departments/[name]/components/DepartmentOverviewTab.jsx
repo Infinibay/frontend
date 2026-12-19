@@ -33,6 +33,7 @@ import {
 import { toast } from 'sonner';
 
 import { StatusChip } from '@/components/common/StatusChip';
+import { useOpenConsole } from '@/hooks/useOpenConsole';
 import {
   DEPARTMENT_OVERVIEW_Q,
   STOP_IDLE_DESKTOPS_M,
@@ -71,6 +72,7 @@ const DepartmentOverviewTab = ({
   onNavigateTab,
 }) => {
   const [stoppingIdle, setStoppingIdle] = useState(false);
+  const openConsole = useOpenConsole();
 
   const { data, loading, refetch } = useQuery(DEPARTMENT_OVERVIEW_Q, {
     variables: { departmentId: department?.id },
@@ -139,10 +141,21 @@ const DepartmentOverviewTab = ({
     );
   }
 
-  const vcpuPct = pctOf(ov?.runningVcpus ?? 0, ov?.maxVcpus);
-  const ramPct = pctOf(ov?.runningRamGB ?? 0, ov?.maxRamGB);
-  const vramPct = pctOf(ov?.runningVramGB ?? 0, ov?.maxVramGB);
-  const storagePct = pctOf(ov?.allocatedStorageGB ?? 0, ov?.maxStorageGB);
+  const vcpuPct = ov?.maxVcpus
+    ? pctOf(ov?.runningVcpus ?? 0, ov.maxVcpus)
+    : pctOf(ov?.runningVcpus ?? 0, ov?.allocatedVcpus || 0);
+  const ramPct = ov?.maxRamGB
+    ? pctOf(ov?.runningRamGB ?? 0, ov.maxRamGB)
+    : pctOf(ov?.runningRamGB ?? 0, ov?.allocatedRamGB || 0);
+  const vramPct = ov?.maxVramGB
+    ? pctOf(ov?.runningVramGB ?? 0, ov.maxVramGB)
+    : pctOf(ov?.runningVramGB ?? 0, ov?.reservedVramMaxGB || ov?.reservedVramMinGB || 0);
+  const totalDesktopsCount = ov?.totalDesktops ?? machines.length;
+  const storagePct = ov?.maxStorageGB
+    ? pctOf(ov?.allocatedStorageGB ?? 0, ov.maxStorageGB)
+    : totalDesktopsCount > 0
+      ? Math.round(((ov?.protectedDesktops ?? 0) / totalDesktopsCount) * 100)
+      : 0;
 
   return (
     <ResponsiveStack direction="col" gap={5}>
@@ -213,7 +226,12 @@ const DepartmentOverviewTab = ({
           leadingIconTone="amber"
           title="Storage & Backup"
           description={
-            `${ov?.allocatedStorageGB ?? 0} GB disks · ${ov?.protectedDesktops ?? 0}/${ov?.totalDesktops ?? machines.length} backed up`
+            <>
+              {ov?.allocatedStorageGB ?? 0} GB disks ·{' '}
+              <span className="whitespace-nowrap">
+                {ov?.protectedDesktops ?? 0}/{totalDesktopsCount} backed up
+              </span>
+            </>
           }
         >
           <Progress
@@ -345,19 +363,34 @@ const DepartmentOverviewTab = ({
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <StatusChip
-                        status={isRunning ? 'online' : 'offline'}
-                        label={isRunning ? 'Running' : vm.status || 'Stopped'}
+                        status={
+                          isRunning
+                            ? 'online'
+                            : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
+                              ? 'degraded'
+                              : (vm.status || '').toLowerCase() === 'starting'
+                                ? 'provisioning'
+                                : (vm.status || '').toLowerCase() === 'error'
+                                  ? 'error'
+                                  : 'offline'
+                        }
                       />
                       <div className="min-w-0">
                         <div className="font-semibold text-sm text-fg truncate">
                           {vm.name}
                         </div>
                         <div className="text-xs text-fg-muted flex items-center gap-2 flex-wrap">
-                          <span>{vm.os || 'Desktop'}</span>
+                          <span className="capitalize">
+                            {vm.os || vm.configuration?.os || 'Desktop'}
+                          </span>
                           <span>·</span>
-                          <span>{vm.cpuCores || 0} vCPU</span>
+                          <span>
+                            {vm.cpuCores ?? vm.configuration?.cores ?? vm.template?.cores ?? 0} vCPU
+                          </span>
                           <span>·</span>
-                          <span>{vm.ramGB || 0} GB RAM</span>
+                          <span>
+                            {vm.ramGB ?? vm.configuration?.ram ?? vm.template?.ram ?? 0} GB RAM
+                          </span>
                           {hasGpu ? (
                             <>
                               <span>·</span>
@@ -386,9 +419,7 @@ const DepartmentOverviewTab = ({
                             size="sm"
                             variant="primary"
                             icon={<ExternalLink size={13} />}
-                            onClick={() =>
-                              window.open(`/console/${vm.id}`, '_blank', 'noopener,noreferrer')
-                            }
+                            onClick={() => openConsole(vm, vm.configuration?.graphic)}
                           >
                             Connect
                           </Button>
@@ -397,7 +428,10 @@ const DepartmentOverviewTab = ({
                             variant="ghost"
                             icon={<Square size={13} />}
                             onClick={() => onStop?.(vm)}
-                          />
+                            aria-label={`Stop ${vm.name}`}
+                          >
+                            Stop
+                          </Button>
                         </>
                       ) : (
                         <Button

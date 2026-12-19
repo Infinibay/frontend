@@ -15,9 +15,9 @@ import {
   EmptyState,
   ResourceMeter,
   ResponsiveStack,
-  Skeleton,
-  StatusDot
+  Skeleton
 } from '@infinibay/harbor';
+import { StatusChip } from '@/components/common/StatusChip';
 import { Ban, Cpu, Database, HardDrive, MemoryStick, RefreshCw, Server, Trash2, Wrench, Zap } from 'lucide-react';
 
 import {
@@ -60,8 +60,10 @@ function buildResources(resources) {
   if (!resources) return [];
 
   const cpuTotal = resources.cpu?.total ?? 0;
-  const cpuUsedCount = Math.max(0, cpuTotal - (resources.cpu?.available ?? 0));
-  const cpuUsed = pctUsed(cpuTotal, resources.cpu?.available);
+  const cpuUsed =
+    resources.cpu?.usagePercent != null && Number.isFinite(Number(resources.cpu.usagePercent))
+      ? Math.min(100, Math.max(0, Math.round(Number(resources.cpu.usagePercent) * 10) / 10))
+      : 0;
 
   const memTotal = resources.memory?.total ?? 0;
   const memUsedCount = Math.max(0, memTotal - (resources.memory?.available ?? 0));
@@ -73,7 +75,7 @@ function buildResources(resources) {
     {
       label: 'CPU',
       value: cpuUsed,
-      detail: `${formatNumber(cpuUsedCount)} / ${formatNumber(cpuTotal)} vCPU`,
+      detail: `${formatNumber(cpuTotal)} cores`,
       icon: <Cpu size={14} />
     },
     {
@@ -361,15 +363,19 @@ export default function InfrastructurePage() {
         id: 'name',
         header: 'Node',
         minWidth: 200,
-        cell: ({ row }) => (
-          <ResponsiveStack direction="row" gap={2} align="center">
-            <StatusDot status={row.status} size={8} />
-            <ResponsiveStack direction="col" gap={0}>
-              <span className="font-medium">{row.name}</span>
-              <span className="text-xs text-fg-subtle">{row.subtitle}</span>
+        cell: ({ row }) => {
+          const s = (row.status || '').toLowerCase();
+          const label = s === 'online' ? 'Online' : s === 'degraded' ? 'Degraded' : s === 'error' ? 'Error' : s === 'offline' ? 'Offline' : row.status;
+          return (
+            <ResponsiveStack direction="row" gap={2.5} align="center">
+              <StatusChip status={s || 'unknown'} label={label} />
+              <ResponsiveStack direction="col" gap={0}>
+                <span className="font-medium leading-tight">{row.name}</span>
+                <span className="text-xs text-fg-subtle leading-tight">{row.subtitle}</span>
+              </ResponsiveStack>
             </ResponsiveStack>
-          </ResponsiveStack>
-        )
+          );
+        }
       },
       {
         id: 'cpu',
@@ -589,8 +595,8 @@ export default function InfrastructurePage() {
                 }
               >
                 {staleNonMasterNodes.length === 1
-                  ? `“${staleNonMasterNodes[0].name}” has stopped sending heartbeats and is marked stale. If this machine was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.`
-                  : 'These compute nodes have stopped sending heartbeats and are marked stale. If a machine was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.'}
+                  ? `“${staleNonMasterNodes[0].name}” has stopped sending heartbeats and is marked stale. If this host was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.`
+                  : 'These compute nodes have stopped sending heartbeats and are marked stale. If a host was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.'}
               </Alert>
             ) : null}
 
@@ -600,7 +606,7 @@ export default function InfrastructurePage() {
                 columns={columns}
                 rowId={(row) => row.id}
                 rowActions={canEditNodes ? rowActions : undefined}
-                defaultDensity="compact"
+                defaultDensity="comfortable"
               />
             </div>
           </>

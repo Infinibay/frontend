@@ -92,3 +92,20 @@ export function landingRouteForRole(user: RoleHolder | null | undefined): string
   if (isEndUser(user)) return '/workspace';
   return '/auth/sign-in';
 }
+
+export function formatRoleLabel(role: string | null | undefined): string {
+  if (!role) return '';
+  switch (role.toUpperCase()) {
+    case 'SUPER_ADMIN':
+      return 'Super Admin';
+    case 'ADMIN':
+      return 'Admin';
+    case 'USER':
+      return 'User';
+    default:
+      return role
+        .replace(/_/g, ' ')
+        .toLowerCase()
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}

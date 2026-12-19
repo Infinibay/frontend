@@ -3,6 +3,7 @@ query GetSystemResources {
     cpu {
       total
       available
+      usagePercent
     }
     memory {
       total

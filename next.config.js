@@ -38,6 +38,7 @@ const nextConfig = {
   // `.next` from a container build blocks a local rebuild). Defaults to `.next`.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,
+  devIndicators: false,
   // Origins allowed to reach dev-server resources (HMR/WebSocket). localhost +
   // 127.0.0.1 cover local and Docker-published access; add LAN device IPs as
   // needed, or via NEXT_ALLOWED_DEV_ORIGINS (comma-separated).

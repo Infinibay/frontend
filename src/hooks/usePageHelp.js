@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useHelp } from "@/contexts/HelpProvider"
 
 /**
@@ -51,14 +51,27 @@ import { useHelp } from "@/contexts/HelpProvider"
  */
 export function usePageHelp(config) {
   const { setHelpConfig } = useHelp()
+  const lastKeyRef = useRef(undefined)
+  const configRef = useRef(config)
+  configRef.current = config
+
+  // Derive a lightweight structural key so an unmemoized inline object with the
+  // same help content never triggers an infinite re-render loop.
+  const key = config
+    ? `${config.title || ""}|${config.description || ""}|${(config.sections || []).map((s) => s?.id).join(",")}`
+    : null
 
   useEffect(() => {
-    // Register help configuration on mount
-    setHelpConfig(config || null)
+    if (lastKeyRef.current !== key) {
+      lastKeyRef.current = key
+      setHelpConfig(configRef.current || null)
+    }
+  }, [key, setHelpConfig])
 
-    // Clear help configuration on unmount
+  useEffect(() => {
     return () => {
+      lastKeyRef.current = undefined
       setHelpConfig(null)
     }
-  }, [config, setHelpConfig])
+  }, [setHelpConfig])
 }

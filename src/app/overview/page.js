@@ -99,8 +99,29 @@ export default function OverviewPage() {
       breadcrumbs: [
       { label: 'Home', href: '/' },
       { label: 'Overview', isCurrent: true }],
-      title: 'Overview',
-      actions: []
+      actions: [],
+      helpConfig: {
+        title: 'Overview',
+        description: 'At-a-glance status of your desktops, departments, hosts, and GPU pool.',
+        icon: <Activity size={20} />,
+        sections: [
+          {
+            id: 'what',
+            title: 'What it is',
+            content: 'Overview brings together fleet health alerts, your quick-start checklist, active departments, and live host CPU, memory, storage, and InfiniGPU usage.',
+          },
+          {
+            id: 'when',
+            title: 'When to use it',
+            content: 'Start here to spot nodes needing attention, apply self-heal recommendations, or jump into a running desktop.',
+          },
+          {
+            id: 'action',
+            title: 'Recommended action',
+            content: 'Resolve any highlighted health findings first, then complete the onboarding checklist to enable backups and starter tweaks.',
+          },
+        ],
+      },
     },
     []
   );
@@ -180,8 +201,10 @@ export default function OverviewPage() {
     const r = sysData?.getSystemResources;
     if (!r) return null;
     const cpuTotal = r.cpu?.total ?? 0;
-    const cpuAvailable = r.cpu?.available ?? 0;
-    const cpuUsedPct = cpuTotal > 0 ? Math.round((cpuTotal - cpuAvailable) / cpuTotal * 100) : 0;
+    const cpuUsedPct =
+      r.cpu?.usagePercent != null && Number.isFinite(Number(r.cpu.usagePercent))
+        ? Math.min(100, Math.max(0, Math.round(Number(r.cpu.usagePercent) * 10) / 10))
+        : 0;
 
     const memTotalGb = r.memory?.total ?? 0;
     const memAvailGb = r.memory?.available ?? 0;
@@ -193,7 +216,7 @@ export default function OverviewPage() {
     const diskUsedPct = diskTotalGb > 0 ? Math.round(diskUsedGb / diskTotalGb * 100) : 0;
 
     return [
-    { label: 'CPU', value: cpuUsedPct, detail: `${Math.max(0, cpuTotal - cpuAvailable)} / ${cpuTotal} vCPU` },
+    { label: 'CPU', value: cpuUsedPct, detail: `${cpuTotal} cores` },
     { label: 'Memory', value: memUsedPct, detail: formatMemoryPairGB(memUsedGb, memTotalGb) },
     { label: 'Disk', value: diskUsedPct, detail: formatStoragePairGB(diskUsedGb, diskTotalGb) }];
 
@@ -233,11 +256,11 @@ export default function OverviewPage() {
         if (r.total === 0) return <span className="text-fg-subtle text-xs">—</span>;
         const pct = Math.round(r.running / r.total * 100);
         return (
-          <ResponsiveStack direction="col" gap={0}>
-              <span className="font-mono text-xs text-fg-muted">
+          <ResponsiveStack direction="col" gap={1.5} className="w-24">
+              <span className="font-mono text-xs text-fg-muted leading-none">
                 {r.running} / {r.total}
               </span>
-              <div className="h-1 rounded-full bg-white/5 overflow-hidden">
+              <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
                 <div
                 className={[
                 'h-full transition-all duration-300',

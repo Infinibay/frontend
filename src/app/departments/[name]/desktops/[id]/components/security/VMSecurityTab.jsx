@@ -28,7 +28,6 @@ import {
   EmptyState,
   IconButton,
   LoadingOverlay,
-  Page,
   ResponsiveStack,
   Skeleton,
   StatusDot,
@@ -418,7 +417,7 @@ const VMSecurityTab = ({
       {
         id: 'actions',
         header: '',
-        width: 56,
+        width: 72,
         align: 'right',
         cell: ({ row }) =>
           row.source === 'custom' ? (
@@ -444,11 +443,11 @@ const VMSecurityTab = ({
   // updates in place instead of flashing three skeletons on every event.
   if (initialLoading) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <Skeleton width="100%" height={120} />
         <Skeleton width="100%" height={160} />
         <Skeleton width="100%" height={220} />
-      </Page>
+      </ResponsiveStack>
     );
   }
 
@@ -457,7 +456,7 @@ const VMSecurityTab = ({
   // (see the banner in the main return) instead of tearing down the table.
   if (error && !hasLoaded) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <Alert
           tone="danger"
           title="Failed to load firewall configuration"
@@ -474,7 +473,7 @@ const VMSecurityTab = ({
         >
           We couldn&apos;t load the firewall rules for this desktop.
         </Alert>
-      </Page>
+      </ResponsiveStack>
     );
   }
 
@@ -482,7 +481,7 @@ const VMSecurityTab = ({
 
   return (
     <>
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <VMStatusWarning
           vmStatus={vmStatus}
           vmSetupComplete={vmSetupComplete}
@@ -809,7 +808,7 @@ const VMSecurityTab = ({
             )}
           </ResponsiveStack>
         </Card>
-      </Page>
+      </ResponsiveStack>
 
       <CreateFirewallRuleDialog
         vmId={vmId}

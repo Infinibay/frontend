@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Alert, Badge, Button, ResponsiveStack, Skeleton } from '@infinibay/harbor';
 import {
-  Copy,
   Cpu,
   Download,
   ExternalLink,
+  FileDown,
+  Globe,
   Maximize2,
   Minimize2,
   Monitor,
@@ -17,15 +18,22 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useGraphicConnectionLazyQuery, useMachineQuery } from '@/gql/hooks';
+import { extractConsoleErrorMessage } from '@/hooks/useOpenConsole';
+import { ConnectInfiniGpuDialog } from '@/components/workspace/ConnectInfiniGpuDialog';
+import { WebCodecsViewer } from '@/components/console/WebCodecsViewer';
 import {
   DISPLAY_PROTOCOLS,
+  downloadInfiniGpuConnectionFile,
   downloadSpiceVvFile,
   getDisplayProtocol,
+  openInfiniGpuUri,
   parseInfinigpuUrl,
 } from '@/utils/displayProtocol';
 import { parseSpiceUrl } from '@/utils/spiceConnect';
-
+import { createDebugger } from '@/utils/debug';
 import { getBackendBaseUrl } from '@/lib/backendUrl';
+
+const debug = createDebugger('frontend:console:page');
 const getBackendHost = () => getBackendBaseUrl();
 
 function extractTicketFromUrl(url) {
@@ -34,6 +42,25 @@ function extractTicketFromUrl(url) {
   if (parsed.token) return parsed.token;
   const match = parsed.path?.match(/\/infinigpu\/session\/([^/?#]+)/i);
   return match ? decodeURIComponent(match[1]) : null;
+}
+
+function buildCanonicalClientUri({ ticket, machineId, machineName }) {
+  if (!ticket) return null;
+  const host =
+    (typeof window !== 'undefined' && window.location?.hostname) || '127.0.0.1';
+  const port =
+    (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_INFINIGPU_PORT) ||
+    '9443';
+  const params = new URLSearchParams({
+    host,
+    port: String(port),
+    vm: machineId || 'session',
+    ticket,
+  });
+  if (machineName) {
+    params.set('name', String(machineName).slice(0, 64));
+  }
+  return `infinibay://connect?${params.toString()}`;
 }
 
 function formatRemainingTtl(expiresAtIso, nowMs) {
@@ -51,15 +78,22 @@ export default function InfiniGpuConsolePage() {
   const searchParams = useSearchParams();
   const machineId = typeof params?.id === 'string' ? params.id : '';
   const initialTicket = searchParams?.get('ticket') || '';
+  const initialWebMode =
+    searchParams?.get('mode') === 'web' && Boolean(machineId && machineId !== 'session');
 
   const viewportRef = useRef(null);
+  const cancelLaunchRef = useRef(null);
+  const [webMode, setWebMode] = useState(initialWebMode);
   const [ticket, setTicket] = useState(initialTicket);
+  const [connectionUri, setConnectionUri] = useState(null);
   const [session, setSession] = useState(null);
   const [fallbackSpiceUrl, setFallbackSpiceUrl] = useState(null);
   const [fallbackPassword, setFallbackPassword] = useState('');
   const [validating, setValidating] = useState(true);
   const [error, setError] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [connectDialogOpen, setConnectDialogOpen] = useState(false);
+  const [downloadingFile, setDownloadingFile] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [fetchGraphicConnection] = useGraphicConnectionLazyQuery({
@@ -73,6 +107,16 @@ export default function InfiniGpuConsolePage() {
   });
 
   const machine = machineData?.machine || null;
+  const machineName = machine?.name;
+
+  useEffect(() => {
+    return () => {
+      if (typeof cancelLaunchRef.current === 'function') {
+        cancelLaunchRef.current();
+        cancelLaunchRef.current = null;
+      }
+    };
+  }, []);
 
   // Update TTL countdown every second while a session is active
   useEffect(() => {
@@ -103,60 +147,122 @@ export default function InfiniGpuConsolePage() {
         throw new Error(body?.error || `Session verification failed (HTTP ${res.status})`);
       }
       setSession(body);
+      return true;
     } catch (err) {
+      debug.error('validate', 'Unable to verify InfiniGPU session ticket', {
+        machineId,
+        error: err?.message,
+      });
       setSession(null);
       setError(err?.message || 'Unable to verify InfiniGPU session ticket.');
+      return false;
     } finally {
       setValidating(false);
     }
+  }, [machineId]);
+
+  const launchUriWithDetection = useCallback((uri, endpointLabel) => {
+    if (!uri) return;
+    if (typeof cancelLaunchRef.current === 'function') {
+      cancelLaunchRef.current();
+      cancelLaunchRef.current = null;
+    }
+    cancelLaunchRef.current = openInfiniGpuUri(uri, {
+      onOpened: () => {
+        cancelLaunchRef.current = null;
+        toast('Opening InfiniGPU Client…', {
+          description: endpointLabel
+            ? `Connecting to ${endpointLabel}.`
+            : 'Handing off session to the native viewer.',
+          action: {
+            label: "Didn't open?",
+            onClick: () => setConnectDialogOpen(true),
+          },
+        });
+      },
+      onNotInstalled: () => {
+        cancelLaunchRef.current = null;
+        setConnectDialogOpen(true);
+      },
+    });
   }, []);
 
-  const mintAndConnect = useCallback(async () => {
-    if (!machineId || machineId === 'session') {
-      setValidating(false);
-      setError('No machine ID or session ticket provided.');
-      return;
-    }
-    setValidating(true);
-    setError(null);
-    try {
-      const { data } = await fetchGraphicConnection({ variables: { id: machineId } });
-      const conn = data?.graphicConnection;
-      if (!conn?.link) {
-        throw new Error('No console connection returned by backend.');
-      }
-
-      const proto = getDisplayProtocol(conn.link);
-      if (proto === DISPLAY_PROTOCOLS.SPICE) {
-        setFallbackSpiceUrl(conn.link);
-        setFallbackPassword(conn.password || '');
-        setSession(null);
+  const mintAndConnect = useCallback(
+    async ({ autoLaunch = false } = {}) => {
+      if (!machineId || machineId === 'session') {
         setValidating(false);
+        setError('No machine ID or session ticket provided.');
         return;
       }
+      setValidating(true);
+      setError(null);
+      try {
+        const { data, error: queryError } = await fetchGraphicConnection({
+          variables: { id: machineId },
+          fetchPolicy: 'network-only',
+        });
+        if (queryError) throw queryError;
+        const conn = data?.graphicConnection;
+        if (!conn?.link) {
+          throw new Error('No console connection returned by backend.');
+        }
 
-      const nextTicket = extractTicketFromUrl(conn.link);
-      if (!nextTicket) {
-        throw new Error('Invalid InfiniGPU session link returned by backend.');
+        const proto =
+          conn.protocol === DISPLAY_PROTOCOLS.INFINIGPU
+            ? DISPLAY_PROTOCOLS.INFINIGPU
+            : getDisplayProtocol(conn.link);
+
+        if (proto === DISPLAY_PROTOCOLS.SPICE) {
+          setFallbackSpiceUrl(conn.link);
+          setFallbackPassword(conn.password || '');
+          setConnectionUri(null);
+          setSession(null);
+          setValidating(false);
+          return;
+        }
+
+        const nextTicket = extractTicketFromUrl(conn.link);
+        if (!nextTicket) {
+          throw new Error('Invalid InfiniGPU session link returned by backend.');
+        }
+        setTicket(nextTicket);
+        setConnectionUri(conn.link);
+        if (conn.password) setFallbackPassword(conn.password);
+
+        const valid = await validateTicket(nextTicket);
+        if (autoLaunch && valid) {
+          const parsed = parseInfinigpuUrl(conn.link);
+          const endpointLabel = parsed
+            ? parsed.port
+              ? `${parsed.host}:${parsed.port}`
+              : parsed.host
+            : machineName || undefined;
+          launchUriWithDetection(conn.link, endpointLabel);
+        }
+      } catch (err) {
+        const message = extractConsoleErrorMessage(err);
+        debug.error('mint', 'Failed to establish InfiniGPU console session', {
+          machineId,
+          error: err?.message,
+        });
+        setSession(null);
+        setError(message);
+        setValidating(false);
       }
-      setTicket(nextTicket);
-      if (conn.password) setFallbackPassword(conn.password);
-      await validateTicket(nextTicket);
-    } catch (err) {
-      setSession(null);
-      setError(err?.message || 'Failed to establish InfiniGPU console session.');
-      setValidating(false);
-    }
-  }, [machineId, fetchGraphicConnection, validateTicket]);
+    },
+    [machineId, machineName, fetchGraphicConnection, validateTicket, launchUriWithDetection]
+  );
 
-  // Initial session validation or ticket minting
+  // Initial session validation or ticket minting (skipped while the WebCodecs
+  // relay owns its own session ticket on /api/machines/:id/stream).
   useEffect(() => {
+    if (webMode) return;
     if (initialTicket) {
       validateTicket(initialTicket);
     } else {
       mintAndConnect();
     }
-  }, [initialTicket, validateTicket, mintAndConnect]);
+  }, [webMode, initialTicket, validateTicket, mintAndConnect]);
 
   const resolvedSpiceConfig = useMemo(() => {
     const candidateUrl = fallbackSpiceUrl || machine?.configuration?.graphic || null;
@@ -195,7 +301,7 @@ export default function InfiniGpuConsolePage() {
         host: resolvedSpiceConfig.host,
         port: resolvedSpiceConfig.port,
         password: resolvedSpiceConfig.password,
-        title: machine?.name || machineId || 'Infinibay Desktop',
+        title: machineName || machineId || 'Infinibay Desktop',
       });
       toast.success('SPICE fallback file downloaded', {
         description: `Saved ${res.filename}. Open it with virt-viewer to connect via SPICE.`,
@@ -205,7 +311,7 @@ export default function InfiniGpuConsolePage() {
         description: err?.message || 'Invalid SPICE endpoint.',
       });
     }
-  }, [resolvedSpiceConfig, machine?.name, machineId]);
+  }, [resolvedSpiceConfig, machineName, machineId]);
 
   const handleToggleFullscreen = useCallback(async () => {
     try {
@@ -220,51 +326,100 @@ export default function InfiniGpuConsolePage() {
   }, []);
 
   const nativeClientUri = useMemo(() => {
-    if (!ticket) return null;
-    const host =
-      (typeof window !== 'undefined' && window.location?.hostname) || '127.0.0.1';
-    const port =
-      (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_INFINIGPU_PORT) ||
-      '9443';
-    return `infinigpu://${encodeURIComponent(ticket)}@${host}:${port}/${encodeURIComponent(machineId || 'session')}`;
-  }, [ticket, machineId]);
+    if (connectionUri) return connectionUri;
+    return buildCanonicalClientUri({
+      ticket,
+      machineId,
+      machineName,
+    });
+  }, [connectionUri, ticket, machineId, machineName]);
+
+  const parsedEndpoint = useMemo(() => {
+    const parsed = parseInfinigpuUrl(nativeClientUri);
+    if (!parsed) return undefined;
+    return parsed.port ? `${parsed.host}:${parsed.port}` : parsed.host;
+  }, [nativeClientUri]);
 
   const handleLaunchNativeClient = useCallback(() => {
     if (!nativeClientUri) {
-      toast.error('Session ticket not ready yet.');
+      toast.error('Session ticket not ready yet.', {
+        description: 'Click Reconnect to request a fresh session ticket.',
+      });
       return;
     }
-    window.location.href = nativeClientUri;
-    toast.info('Launching InfiniGPU Client…', {
-      description: 'If the app does not open, use "Copy CLI" or run infinigpu/scripts/install-uri-handler.sh once.',
-    });
-  }, [nativeClientUri]);
+    launchUriWithDetection(nativeClientUri, machineName || parsedEndpoint);
+  }, [nativeClientUri, machineName, parsedEndpoint, launchUriWithDetection]);
 
-  const handleCopyCli = useCallback(async () => {
-    if (!nativeClientUri) return;
-    const cmd = `infinigpu-client --uri "${nativeClientUri}"`;
+  const handleDownloadConnectionFile = useCallback(async () => {
+    if (!machineId || machineId === 'session' || downloadingFile) return;
+    setDownloadingFile(true);
     try {
-      await navigator.clipboard.writeText(cmd);
-      toast.success('InfiniGPU CLI command copied');
-    } catch {
-      toast.error('Could not copy command to clipboard');
+      const res = await downloadInfiniGpuConnectionFile(machineId, {
+        machineName,
+      });
+      toast.success('Connection file downloaded', {
+        description: `Saved ${res.filename}. Double-click it to open your desktop.`,
+      });
+    } catch (err) {
+      debug.error('download', 'Failed to download .infinibay file', {
+        machineId,
+        error: err?.message,
+      });
+      toast.error("Couldn't download connection file", {
+        description:
+          err?.message || 'Unable to generate a .infinibay file. Please try again.',
+      });
+    } finally {
+      setDownloadingFile(false);
     }
-  }, [nativeClientUri]);
+  }, [machineId, machineName, downloadingFile]);
+
+  const handleDialogRetry = useCallback(async () => {
+    setConnectDialogOpen(false);
+    await mintAndConnect({ autoLaunch: true });
+  }, [mintAndConnect]);
 
   const ttlLabel = formatRemainingTtl(session?.expiresAt, nowMs);
   const ttlExpired = ttlLabel === '0:00';
+  const hasRealMachineId = Boolean(machineId && machineId !== 'session');
+
+  if (webMode && hasRealMachineId) {
+    return (
+      <>
+        <WebCodecsViewer
+          machineId={machineId}
+          machineName={machine?.name}
+          onBack={() => setWebMode(false)}
+          onDownloadNative={() => setConnectDialogOpen(true)}
+          onDownloadFile={handleDownloadConnectionFile}
+        />
+        <ConnectInfiniGpuDialog
+          open={connectDialogOpen}
+          onClose={() => setConnectDialogOpen(false)}
+          machineId={machineId}
+          machineName={machine?.name}
+          endpoint={parsedEndpoint}
+          onRetry={() => {
+            setConnectDialogOpen(false);
+            setWebMode(false);
+          }}
+          retrying={validating}
+        />
+      </>
+    );
+  }
 
   return (
     <div
       ref={viewportRef}
-      className="min-h-screen w-full bg-[#090c12] text-white flex flex-col"
+      className="min-h-screen w-full bg-surface text-fg flex flex-col"
       data-testid="infinigpu-console-viewer"
     >
       {/* Top session toolbar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0e131d] px-4 py-2.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default bg-surface-toolbar px-4 py-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Monitor size={16} className="text-sky-400 shrink-0" />
+            <Monitor size={16} className="text-accent shrink-0" />
             <span className="text-sm font-semibold truncate">
               {machine?.name || `Desktop ${machineId || 'Session'}`}
             </span>
@@ -275,7 +430,7 @@ export default function InfiniGpuConsolePage() {
           </Badge>
 
           {session?.renderNode && (
-            <Badge tone="sky" icon={<Cpu size={12} />}>
+            <Badge tone="info" icon={<Cpu size={12} />}>
               {session.renderNode}
             </Badge>
           )}
@@ -289,24 +444,35 @@ export default function InfiniGpuConsolePage() {
 
         <ResponsiveStack direction="row" gap={2} align="center">
           {nativeClientUri && (
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<ExternalLink size={14} />}
-                onClick={handleLaunchNativeClient}
-              >
-                Launch InfiniGPU Client
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<Copy size={14} />}
-                onClick={handleCopyCli}
-              >
-                Copy CLI
-              </Button>
-            </>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<ExternalLink size={14} />}
+              onClick={handleLaunchNativeClient}
+            >
+              Launch InfiniGPU Client
+            </Button>
+          )}
+          {hasRealMachineId && session && (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Globe size={14} />}
+              onClick={() => setWebMode(true)}
+            >
+              Open in browser (WebCodecs)
+            </Button>
+          )}
+          {hasRealMachineId && session && (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<FileDown size={14} />}
+              onClick={handleDownloadConnectionFile}
+              loading={downloadingFile}
+            >
+              Download .infinibay
+            </Button>
           )}
           {canFallbackToSpice && (
             <Button
@@ -324,7 +490,7 @@ export default function InfiniGpuConsolePage() {
             size="sm"
             variant="secondary"
             icon={<RefreshCw size={14} />}
-            onClick={mintAndConnect}
+            onClick={() => mintAndConnect()}
             loading={validating}
           >
             Reconnect
@@ -344,7 +510,7 @@ export default function InfiniGpuConsolePage() {
       {/* Main accelerated session viewport */}
       <main className="flex-1 flex items-center justify-center p-6">
         {validating ? (
-          <div className="w-full max-w-md space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-6">
+          <div className="w-full max-w-md space-y-3 rounded-xl border border-border-default bg-surface-1 p-6">
             <Skeleton height={22} />
             <Skeleton height={16} />
             <Skeleton height={16} />
@@ -354,8 +520,8 @@ export default function InfiniGpuConsolePage() {
             <Alert tone="danger" title="InfiniGPU session unavailable">
               {error}
             </Alert>
-            <div className="flex items-center gap-3">
-              <Button variant="primary" icon={<RefreshCw size={14} />} onClick={mintAndConnect}>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="primary" icon={<RefreshCw size={14} />} onClick={() => mintAndConnect()}>
                 Mint new session ticket
               </Button>
               {resolvedSpiceConfig && (
@@ -366,29 +532,31 @@ export default function InfiniGpuConsolePage() {
             </div>
           </div>
         ) : session ? (
-          <div className="w-full max-w-4xl aspect-video rounded-xl border border-white/10 bg-gradient-to-b from-[#111827] to-[#0b0f19] shadow-2xl flex flex-col items-center justify-center p-8 text-center gap-4">
-            <div className="h-12 w-12 rounded-full bg-sky-500/15 border border-sky-400/30 flex items-center justify-center">
-              <ShieldCheck size={24} className="text-sky-400" />
+          <div className="w-full max-w-3xl rounded-xl border border-border-default bg-surface-raised shadow-2xl flex flex-col items-center justify-center p-8 text-center gap-5">
+            <div className="h-12 w-12 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center">
+              <ShieldCheck size={24} className="text-accent" />
             </div>
-            <div className="space-y-1">
-              <h1 className="text-lg font-semibold m-0">
-                InfiniGPU Accelerated Session Verified
+            <div className="space-y-1.5">
+              <h1 className="text-lg font-semibold m-0 text-fg">
+                InfiniGPU session ready
               </h1>
-              <p className="text-sm text-white/65 max-w-md m-0">
-                Session ticket authenticated for{' '}
-                <span className="font-mono text-white/90">{session.machineId}</span>
+              <p className="text-sm text-fg-muted max-w-md m-0">
+                Your one-time session ticket is verified for{' '}
+                <strong className="text-fg">
+                  {machine?.name || session.machineId}
+                </strong>
                 {session.renderNode ? (
                   <>
-                    {' '}on <span className="font-mono text-sky-300">{session.renderNode}</span>
+                    {' '}on <span className="font-mono text-fg">{session.renderNode}</span>
                   </>
                 ) : null}
-                .
+                . Click below to open it in the native InfiniGPU Client.
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-white/60 font-mono">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-fg-muted font-mono">
               <span>Protocol: {session.protocol}</span>
               <span>·</span>
-              <span>Ticket: {ticket ? `${ticket.slice(0, 12)}…` : 'active'}</span>
+              <span>Ticket: verified</span>
               {ttlLabel ? (
                 <>
                   <span>·</span>
@@ -396,11 +564,42 @@ export default function InfiniGpuConsolePage() {
                 </>
               ) : null}
             </div>
-            {ttlExpired && (
-              <Button size="sm" variant="primary" icon={<RefreshCw size={14} />} onClick={mintAndConnect}>
-                Renew expired session
+            <ResponsiveStack direction="row" gap={2} align="center" justify="center" wrap>
+              {ttlExpired ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<RefreshCw size={14} />}
+                  onClick={() => mintAndConnect({ autoLaunch: true })}
+                >
+                  Renew expired session
+                </Button>
+              ) : nativeClientUri ? (
+                <Button
+                  variant="primary"
+                  icon={<ExternalLink size={14} />}
+                  onClick={handleLaunchNativeClient}
+                >
+                  Open in InfiniGPU Client
+                </Button>
+              ) : null}
+              {hasRealMachineId && (
+                <Button
+                  variant="secondary"
+                  icon={<Globe size={14} />}
+                  onClick={() => setWebMode(true)}
+                >
+                  Open in browser (WebCodecs)
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                icon={<Download size={14} />}
+                onClick={() => setConnectDialogOpen(true)}
+              >
+                Need the app?
               </Button>
-            )}
+            </ResponsiveStack>
           </div>
         ) : (
           <div className="w-full max-w-lg space-y-4 text-center">
@@ -415,6 +614,16 @@ export default function InfiniGpuConsolePage() {
           </div>
         )}
       </main>
+
+      <ConnectInfiniGpuDialog
+        open={connectDialogOpen}
+        onClose={() => setConnectDialogOpen(false)}
+        machineId={hasRealMachineId ? machineId : undefined}
+        machineName={machine?.name}
+        endpoint={parsedEndpoint}
+        onRetry={hasRealMachineId ? handleDialogRetry : undefined}
+        retrying={validating}
+      />
     </div>
   );
 }

@@ -53,7 +53,9 @@ import NetworkHealthScore from './NetworkHealthScore';
 import NetworkFlowDiagram from './NetworkFlowDiagram';
 import ComponentStatusCards from './ComponentStatusCards';
 import DhcpTrafficCapture from './DhcpTrafficCapture';
+import DepartmentNetworkFilterCard from './DepartmentNetworkFilterCard';
 import { calculateNetworkHealth } from './networkDiagnosticsHelp';
+import { buildVmDnsHostname } from '@/utils/privateDns';
 import {
   ADD_DEPT_PORT_FORWARD_M,
   ADD_DEPT_VPN_PEER_M,
@@ -66,9 +68,28 @@ import {
   UPDATE_DEPT_NETWORK_POLICIES_M,
 } from './departmentGql';
 
+const buildDnsHostname = (lease, domain) =>
+  buildVmDnsHostname(lease?.machineName || lease?.hostname, domain, {
+    dnsHostname: lease?.dnsHostname || null,
+  });
+
 const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
   const [copiedCommand, setCopiedCommand] = useState(false);
+  const [copiedDns, setCopiedDns] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleCopyDns = (dnsName) => {
+    navigator.clipboard?.writeText(dnsName).then(
+      () => {
+        setCopiedDns(dnsName);
+        toast.success(`Copied ${dnsName}`);
+        setTimeout(() => setCopiedDns((prev) => (prev === dnsName ? null : prev)), 1800);
+      },
+      () => {
+        toast.error('Could not copy to clipboard');
+      },
+    );
+  };
 
   // WireGuard Add Device modal state
   const [vpnModalOpen, setVpnModalOpen] = useState(initialOpenVpn);
@@ -446,7 +467,10 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                   <Badge tone="neutral">*.{net?.privateDnsDomain || 'dept.local'}</Badge>
                 </div>
                 <p className="text-xs text-fg-muted m-0 mt-0.5">
-                  Reach desktops by name instead of memorizing IP addresses.
+                  Reach desktops by name instead of memorizing IP addresses
+                  {net?.privateDnsEnabled && net?.gatewayIP
+                    ? ` (resolves via ${net.gatewayIP} inside this subnet or over VPN).`
+                    : '.'}
                 </p>
               </div>
               <Switch
@@ -512,7 +536,12 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
         >
           {net?.dhcpLeases?.length ? (
             <div className="flex flex-col gap-2">
-              {net.dhcpLeases.map((lease) => (
+              {net.dhcpLeases.map((lease) => {
+                const dnsName = net.privateDnsEnabled
+                  ? buildDnsHostname(lease, net.privateDnsDomain)
+                  : null;
+                const isCopied = dnsName && copiedDns === dnsName;
+                return (
                 <div
                   key={lease.id}
                   className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs"
@@ -529,6 +558,24 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                         </span>
                       ) : null}
                     </div>
+                    {dnsName ? (
+                      <div className="mt-0.5 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyDns(dnsName)}
+                          title={`Copy ${dnsName}`}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] text-fg-muted hover:text-fg transition-colors cursor-pointer truncate max-w-full"
+                        >
+                          <Globe size={10} className="shrink-0" />
+                          <span className="truncate">{dnsName}</span>
+                          {isCopied ? (
+                            <Check size={10} className="text-success shrink-0" />
+                          ) : (
+                            <Copy size={10} className="shrink-0 opacity-70" />
+                          )}
+                        </button>
+                      </div>
+                    ) : null}
                     {lease.macAddress ? (
                       <div className="font-mono text-[11px] text-fg-muted mt-0.5">
                         {lease.macAddress}
@@ -546,7 +593,8 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                     </Button>
                   ) : null}
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <EmptyState
@@ -651,6 +699,16 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
           )}
         </Card>
       </ResponsiveGrid>
+
+      {/* Content & Network Filter (DNS block/redirect + IP block/DNAT) */}
+      {net ? (
+        <DepartmentNetworkFilterCard
+          departmentId={departmentId}
+          gatewayIP={net.gatewayIP}
+          filters={net.networkFilters || []}
+          onChanged={() => netQ.refetch()}
+        />
+      ) : null}
 
       {/* Advanced Diagnostics Accordion (collapsed by default so main view stays clean) */}
       {diagnostics ? (

@@ -6,19 +6,18 @@ import {
   Alert,
   Badge,
   Button,
-  Container,
   Dialog,
   DialogBody,
   DialogButtons,
   DialogDescription,
   DialogTitle,
   IconButton,
+  LoadingOverlay,
   Menu,
   MenuItem,
   MenuSeparator,
   Page,
   ResponsiveStack,
-  StatusDot,
   Tab,
   TabList,
   TabPanel,
@@ -59,6 +58,7 @@ import {
 import { useOpenConsole } from '@/hooks/useOpenConsole';
 import { isSupportedGraphicUrl } from '@/utils/displayProtocol';
 import { usePageHeader } from '@/hooks/usePageHeader';
+import { StatusChip } from '@/components/common/StatusChip';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { toast } from 'sonner';
 import { useDispatch } from 'react-redux';
@@ -98,7 +98,7 @@ const VMInstallLogsTab = dynamic(
 );
 
 function TabLoading({ label }) {
-  return <Container size="md" padded>{label}</Container>;
+  return <LoadingOverlay label={label} />;
 }
 
 function toHarborStatus(state, setupComplete) {
@@ -373,21 +373,20 @@ const VMDetailPage = () => {
         { label: 'Home', href: '/' },
         { label: 'Departments', href: '/departments' },
         {
-          label: departmentName || 'Department',
-          href: `/departments/${departmentName}`,
+          label: vm?.department?.name || departmentName || 'Department',
+          href: `/departments/${encodeURIComponent(vm?.department?.name || departmentName || '')}`,
         },
         { label: vm?.name || 'Desktop', isCurrent: true },
       ],
-      title: vm?.name || 'Desktop',
       backButton: {
-        href: `/departments/${departmentName}`,
+        href: `/departments/${encodeURIComponent(vm?.department?.name || departmentName || '')}`,
         label: 'Back',
       },
       actions: [],
       helpConfig,
       helpTooltip: 'Desktop detail help',
     },
-    [vm?.name, departmentName, activeTab],
+    [vm?.name, vm?.department?.name, departmentName, activeTab],
   );
 
   // Only block the WHOLE page on the first load (no VM yet). useVMDetail refetches
@@ -538,20 +537,15 @@ const VMDetailPage = () => {
           title={
             <span className="inline-flex items-center gap-2.5 flex-wrap">
               <span>{vm.name}</span>
-              <Badge
-                tone={statusTone(isLocked ? 'locked' : isMoving ? 'moving' : status)}
+              <StatusChip
+                status={isLocked ? 'locked' : isMoving ? 'moving' : status}
                 pulse={isRunning || isLocked || isMoving}
-              >
-                <StatusDot
-                  status={isLocked ? 'degraded' : isMoving ? 'provisioning' : status}
-                  label={null}
-                />
-                {statusLabel(
+                label={statusLabel(
                   isLocked ? 'locked' : isMoving ? 'moving' : status,
                   isInstalling,
                   vm?.status,
                 )}
-              </Badge>
+              />
               {vm.template?.name ? (
                 <Badge tone="purple">{vm.template.name}</Badge>
               ) : null}
@@ -733,7 +727,6 @@ const VMDetailPage = () => {
               vmId={vmId}
               vm={vm}
               hostNodeName={hostNodeName}
-              onNavigateTab={setActiveTab}
             />
           </TabPanel>
           <TabPanel value="recommendations">

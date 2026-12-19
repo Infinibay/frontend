@@ -1,10 +1,10 @@
 'use client';
 
-import { Skeleton, ResponsiveStack, Card } from '@infinibay/harbor';
+import { Skeleton, Page, Card } from '@infinibay/harbor';
 
 export default function DesktopDetailLoading() {
   return (
-    <ResponsiveStack direction="col" gap={6} className="w-full py-2">
+    <Page>
       <Card variant="default" spotlight={false} glow={false}>
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -31,6 +31,6 @@ export default function DesktopDetailLoading() {
           <Skeleton className="h-24 w-full rounded-md" />
         </div>
       </Card>
-    </ResponsiveStack>
+    </Page>
   );
 }

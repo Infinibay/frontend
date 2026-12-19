@@ -26,6 +26,7 @@ import { Plus, RefreshCcw, Layers } from 'lucide-react';
 import client from '@/apollo-client';
 import { PageHeader } from '@/components/common/PageHeader';
 import { RowContextMenu } from '@/components/common/RowContextMenu';
+import { usePageHeader } from '@/hooks/usePageHeader';
 import IsosTab from '@/components/settings/IsosTab';
 import { createDebugger } from '@/utils/debug';
 import {
@@ -54,6 +55,34 @@ const debug = createDebugger('frontend:pages:images');
 // ---------------------------------------------------------------------------
 
 export default function GoldenImagesPage() {
+  usePageHeader({
+    breadcrumbs: [
+      { label: 'Home', href: '/overview' },
+      { label: 'Images & ISOs', isCurrent: true },
+    ],
+    helpConfig: {
+      title: 'Images & ISOs',
+      description: 'Manage reusable Golden Images and base OS installer ISOs.',
+      icon: <Layers size={20} />,
+      sections: [
+        {
+          id: 'what',
+          title: 'What it is',
+          content: 'ISOs are operating system installers (Ubuntu, Fedora, Windows). Golden Images are pre-configured snapshots of a desktop you can clone in seconds.',
+        },
+        {
+          id: 'when',
+          title: 'When to use it',
+          content: 'Upload or download an ISO to build your first desktop. Create a Golden Image once a desktop has your apps and updates ready.',
+        },
+        {
+          id: 'action',
+          title: 'Recommended action',
+          content: 'Switch to Base OS ISOs to get an installer, or click New Golden Image to capture an existing desktop.',
+        },
+      ],
+    },
+  }, []);
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -381,7 +410,7 @@ export default function GoldenImagesPage() {
           <EmptyState
             icon={<Layers size={20} />}
             title="No golden images yet"
-            description="Seal a base disk into a reusable image to bootstrap thin-clone desktops."
+            description="Save a configured desktop as a reusable image to launch new ones in seconds."
             actions={
               <Button variant="primary" icon={<Plus size={14} />} onClick={() => setDialogOpen(true)}>
                 New Golden Image

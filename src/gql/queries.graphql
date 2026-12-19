@@ -53,6 +53,45 @@ query machineTemplate($id: String!) {
     createdAt
     categoryId
     totalMachines
+    osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
+    wallpaperUrl
+    powerPlan
+    encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
+    applications {
+      applicationId
+      name
+      parameters
+    }
+    scripts {
+      scriptId
+      name
+      order
+      inputValues
+    }
   }
 }
 
@@ -68,9 +107,33 @@ query machineTemplates($orderBy: MachineTemplateOrderBy, $pagination: Pagination
     categoryId
     totalMachines
     osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
     wallpaperUrl
     powerPlan
     encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
     applications {
       applicationId
       name
@@ -82,6 +145,28 @@ query machineTemplates($orderBy: MachineTemplateOrderBy, $pagination: Pagination
       order
       inputValues
     }
+  }
+}
+
+query estimateBlueprintDensity($input: BlueprintDensityInput!) {
+  estimateBlueprintDensity(input: $input) {
+    nodeId
+    nodeName
+    nodeStatus
+    totalCores
+    totalRamGb
+    allocatedCores
+    allocatedRamGb
+    totalVramMb
+    allocatedVramMb
+    gpuCount
+    gpuSummary
+    maxVmsFit
+    cpuUsagePct
+    ramUsagePct
+    vramUsagePct
+    bottleneck
+    estimatedBootSec
   }
 }
 
@@ -135,6 +220,9 @@ query machines($orderBy: MachineOrderBy, $pagination: PaginationInputType) {
     id
     name
     configuration
+    cpuCores
+    ramGB
+    os
     status
     setupComplete
     nodeId
@@ -336,6 +424,7 @@ query GetSystemResources {
     cpu {
       total
       available
+      usagePercent
     }
     memory {
       total

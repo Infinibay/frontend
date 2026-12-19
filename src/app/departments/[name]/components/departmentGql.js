@@ -1,5 +1,21 @@
 import { gql } from '@apollo/client';
 
+export const DEPARTMENT_DNS_Q = gql`
+  query DepartmentDns($id: String!) {
+    department(id: $id) {
+      id
+      name
+      privateDnsEnabled
+      privateDnsDomain
+    }
+    machines {
+      id
+      departmentId
+      dnsHostname
+    }
+  }
+`;
+
 export const DEPARTMENT_OVERVIEW_Q = gql`
   query DepartmentOverview($departmentId: String!) {
     departmentOverview(departmentId: $departmentId) {
@@ -121,6 +137,7 @@ export const DEPARTMENT_NETWORK_CONFIG_Q = gql`
         macAddress
         ipAddress
         hostname
+        dnsHostname
         machineId
         machineName
         machineStatus
@@ -139,6 +156,19 @@ export const DEPARTMENT_NETWORK_CONFIG_Q = gql`
         label
         enabled
         createdAt
+      }
+      networkFilters {
+        id
+        departmentId
+        target
+        targetType
+        action
+        redirectTo
+        category
+        note
+        enabled
+        createdAt
+        updatedAt
       }
     }
   }
@@ -236,6 +266,58 @@ export const ADD_DEPT_PORT_FORWARD_M = gql`
 export const REMOVE_DEPT_PORT_FORWARD_M = gql`
   mutation RemoveDepartmentPortForward($id: String!) {
     removeDepartmentPortForward(id: $id) {
+      departmentId
+    }
+  }
+`;
+
+export const ADD_DEPT_NETWORK_FILTER_M = gql`
+  mutation AddDepartmentNetworkFilter(
+    $departmentId: String!
+    $input: AddDepartmentNetworkFilterInput!
+  ) {
+    addDepartmentNetworkFilter(departmentId: $departmentId, input: $input) {
+      departmentId
+    }
+  }
+`;
+
+export const BULK_IMPORT_DEPT_NETWORK_FILTERS_M = gql`
+  mutation BulkImportDepartmentNetworkFilters(
+    $departmentId: String!
+    $input: BulkImportDepartmentNetworkFiltersInput!
+  ) {
+    bulkImportDepartmentNetworkFilters(departmentId: $departmentId, input: $input) {
+      added
+      duplicates
+      skipped
+    }
+  }
+`;
+
+export const UPDATE_DEPT_NETWORK_FILTER_M = gql`
+  mutation UpdateDepartmentNetworkFilter(
+    $departmentId: String!
+    $id: String!
+    $input: UpdateDepartmentNetworkFilterInput!
+  ) {
+    updateDepartmentNetworkFilter(departmentId: $departmentId, id: $id, input: $input) {
+      departmentId
+    }
+  }
+`;
+
+export const REMOVE_DEPT_NETWORK_FILTER_M = gql`
+  mutation RemoveDepartmentNetworkFilter($departmentId: String!, $id: String!) {
+    removeDepartmentNetworkFilter(departmentId: $departmentId, id: $id) {
+      departmentId
+    }
+  }
+`;
+
+export const CLEAR_DEPT_NETWORK_FILTERS_M = gql`
+  mutation ClearDepartmentNetworkFilters($departmentId: String!, $category: String) {
+    clearDepartmentNetworkFilters(departmentId: $departmentId, category: $category) {
       departmentId
     }
   }

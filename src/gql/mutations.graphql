@@ -55,9 +55,33 @@ mutation createMachineTemplate($input: MachineTemplateInputType!) {
     categoryId
     totalMachines
     osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
     wallpaperUrl
     powerPlan
     encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
     applications {
       applicationId
       name
@@ -84,9 +108,33 @@ mutation updateMachineTemplate($input: MachineTemplateInputType!, $id: String!) 
     categoryId
     totalMachines
     osType
+    goldenImageId
+    goldenImage {
+      id
+      name
+      status
+      version
+      sizeBytes
+      sealedAt
+    }
     wallpaperUrl
     powerPlan
     encryptDisk
+    thinProvisioned
+    copyOnWrite
+    gpuEnabled
+    gpuMode
+    gpuVendor
+    gpuVramMinMb
+    gpuVramMaxMb
+    gpuScheduling
+    gpuEncoder
+    displayMaxRes
+    displayFps
+    displayMonitors
+    displayCodec
+    status
+    estimatedBootSec
     applications {
       applicationId
       name

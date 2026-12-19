@@ -12,6 +12,7 @@ const vmDetailedInfo = gql`
     machine(id: $id) {
       id
       name
+      dnsHostname
       status
       setupComplete
       nodeId
@@ -28,6 +29,8 @@ const vmDetailedInfo = gql`
       department {
         id
         name
+        privateDnsEnabled
+        privateDnsDomain
       }
       template {
         id

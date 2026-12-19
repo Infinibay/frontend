@@ -174,12 +174,7 @@ export default function BrandingSection() {
         <div>
           <span className="text-fg-muted text-sm">Palette preset</span>
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
-              gap: 10,
-              marginTop: 8,
-            }}
+            className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5"
           >
             {THEME_PRESETS.map((p) => {
               const active = preset === p.id;

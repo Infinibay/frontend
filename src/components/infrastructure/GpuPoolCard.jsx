@@ -62,7 +62,7 @@ export function GpuPoolCard({ compact = false }) {
               ? 'Disabled'
               : gpus.length === 0
                 ? 'No GPUs'
-                : `${telemetry.totalActiveVms ?? 0} ${(telemetry.totalActiveVms ?? 0) === 1 ? 'Active VM' : 'Active VMs'} · Elastic VRAM`}
+                : `${telemetry.totalActiveVms ?? 0} ${(telemetry.totalActiveVms ?? 0) === 1 ? 'Active Desktop' : 'Active Desktops'} · Elastic VRAM`}
           </Badge>
         ) : null}
       </div>
@@ -96,10 +96,12 @@ export function GpuPoolCard({ compact = false }) {
             const vramTotal = Number(gpu.vramTotalMb) || 0;
             const vramUsable = Number(gpu.vramUsableMb ?? gpu.vramTotalMb) || 0;
             const vramReservedMin = gpu.vramReservedMinMb != null ? Number(gpu.vramReservedMinMb) : null;
-            const vramCurrent = Number(gpu.vramAllocatedCurrentMb ?? gpu.vramUsedMb) || 0;
-            const vramBurstFree = gpu.vramBurstFreeMb != null
-              ? Number(gpu.vramBurstFreeMb)
-              : (vramUsable > 0 ? Math.max(0, vramUsable - vramCurrent) : null);
+            const vramUsed = Number(gpu.vramUsedMb) || 0;
+            const vramAllocated = Number(gpu.vramAllocatedCurrentMb) || 0;
+            const vramCurrent = Math.max(vramUsed, vramAllocated);
+            const vramBurstFree = vramUsable > 0
+              ? Math.max(0, vramUsable - vramCurrent)
+              : (gpu.vramBurstFreeMb != null ? Number(gpu.vramBurstFreeMb) : null);
             const vramDenominator = vramUsable > 0 ? vramUsable : vramTotal;
             const vramPct = vramDenominator > 0
               ? Math.min(100, Math.round((vramCurrent / vramDenominator) * 100))
@@ -130,7 +132,7 @@ export function GpuPoolCard({ compact = false }) {
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-xs text-fg-muted tabular-nums">
-                    <span>Used / Burst</span>
+                    <span>VRAM Used</span>
                     <span className="font-mono text-fg">
                       {vramDenominator > 0
                         ? `${formatVramMb(vramCurrent)} / ${formatVramMb(vramDenominator)}`
@@ -162,7 +164,7 @@ export function GpuPoolCard({ compact = false }) {
                     </span>
                   </span>
                   <span className="text-right">
-                    Active VMs:{' '}
+                    Active Desktops:{' '}
                     <span className="font-mono text-fg">
                       {activeVms}
                     </span>

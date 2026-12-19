@@ -354,11 +354,11 @@ const DepartmentsPage = () => {
                     if (total === 0) return <span className="text-fg-subtle text-xs">—</span>;
                     const pct = Math.round(running / total * 100);
                     return (
-                      <ResponsiveStack direction="col" gap={0}>
-                      <span className="font-mono text-xs text-fg-muted">
+                      <ResponsiveStack direction="col" gap={1.5} className="w-24">
+                      <span className="font-mono text-xs text-fg-muted leading-none">
                         {running} / {total}
                       </span>
-                      <div className="h-1 rounded-full bg-white/5 overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
                         <div
                             className={[
                             'h-full transition-all duration-300',
@@ -383,7 +383,7 @@ const DepartmentsPage = () => {
                 {
                   id: 'actions',
                   header: '',
-                  width: 50,
+                  width: 72,
                   align: 'end',
                   cell: ({ row }) =>
                   <Tooltip content={canDelete ? `Delete ${row.name}` : "You don't have permission to delete departments"}>

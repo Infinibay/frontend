@@ -75,7 +75,7 @@ export function PoolsList({
       <EmptyState
         icon={<Layers size={18} />}
         title="No pools yet"
-        description="A pool keeps a group of identical desktops ready to use from a reusable template, so users can connect right away."
+        description="A pool keeps a group of identical desktops ready to use from a reusable blueprint, so users can connect right away."
         actions={
         <Button variant="primary" icon={<Plus size={14} />} onClick={onNew}>
             New Pool

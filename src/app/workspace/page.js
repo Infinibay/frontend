@@ -210,6 +210,16 @@ export default function WorkspacePage() {
     }) || null;
   }, [myDesktops]);
 
+  const firstInfiniGpuDesktop = useMemo(() => {
+    return myDesktops.find((d) => {
+      if (d?.goldenImageBuildId) return false;
+      const meta = statusMeta(d.status);
+      const graphic =
+        typeof d?.configuration?.graphic === 'string' ? d.configuration.graphic : null;
+      return meta.dot === 'online' && getDisplayProtocol(graphic) === DISPLAY_PROTOCOLS.INFINIGPU;
+    }) || null;
+  }, [myDesktops]);
+
   const [pools, setPools] = useState([]);
   const [poolsLoading, setPoolsLoading] = useState(true);
   const [poolsError, setPoolsError] = useState(null);
@@ -425,6 +435,8 @@ export default function WorkspacePage() {
       <ConnectHelpDialog
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
+        machineId={firstInfiniGpuDesktop?.id}
+        infinigpuMachineName={firstInfiniGpuDesktop?.name}
         machineName={firstSpiceDesktop?.name}
         onDownloadVv={
           firstSpiceDesktop

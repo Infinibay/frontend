@@ -16,7 +16,6 @@ import {
   EmptyState,
   FormField,
   LoadingOverlay,
-  Page,
   ResponsiveGrid,
   ResponsiveStack,
   Select,
@@ -388,9 +387,8 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, vmOs, de
 
   return (
     <>
-      <Page>
-        <ResponsiveStack direction="col" gap={5}>
-          {!isReady ? (
+      <ResponsiveStack direction="col" gap={5}>
+        {!isReady ? (
             <Alert tone="info" title="Desktop is not currently running">
               Any tweak you apply right now will be queued automatically and executed via InfiniService as soon as this desktop starts.
             </Alert>
@@ -589,8 +587,7 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, vmOs, de
               <Timeline events={timelineEvents} />
             )}
           </Card>
-        </ResponsiveStack>
-      </Page>
+      </ResponsiveStack>
 
       <Dialog
         open={showExecuteDialog}

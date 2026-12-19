@@ -16,7 +16,6 @@ import {
   Button,
   Card,
   EmptyState,
-  Page,
   PropertyList,
   ResourceMeter,
   ResponsiveStack,
@@ -25,8 +24,6 @@ import {
 import {
   AlertTriangle,
   Cpu,
-  Database,
-  FileCode,
   Gauge,
   HardDrive,
   Heart,
@@ -34,11 +31,10 @@ import {
   MemoryStick,
   Network,
   RefreshCw,
-  ScrollText,
-  Shield,
   UserCog,
 } from 'lucide-react';
 import useVMProblems from '@/hooks/useVMProblems';
+import { buildVmDnsHostname, resolveDepartmentDnsDomain } from '@/utils/privateDns';
 
 function formatFriendlyHealthError(rawError, isPaused, isRunning) {
   if (isPaused) {
@@ -63,7 +59,7 @@ function formatFriendlyHealthError(rawError, isPaused, isRunning) {
   return 'We could not reach this desktop to check its health right now. Please try again in a moment.';
 }
 
-const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) => {
+const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
   const dispatch = useDispatch();
   const currentUser = useSelector((state) => state.auth.user);
   const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'SUPER_ADMIN';
@@ -156,7 +152,17 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) 
     () => [
       { key: 'cores', section: 'Hardware', label: 'vCPU cores', value: vm?.cpuCores ?? '—' },
       { key: 'ram', section: 'Hardware', label: 'RAM', value: vm?.ramGB ? `${vm.ramGB} GB` : '—' },
-      { key: 'disk', section: 'Hardware', label: 'Disk', value: vm?.template?.storage ? `${vm.template.storage} GB` : '—' },
+      {
+        key: 'disk',
+        section: 'Hardware',
+        label: 'Disk',
+        value:
+          vm?.template?.storage
+            ? `${vm.template.storage} GB`
+            : vm?.configuration?.storage || vm?.configuration?.diskSizeGB
+              ? `${vm.configuration.storage || vm.configuration.diskSizeGB} GB`
+              : '—',
+      },
       // Show InfiniGPU Shared elastic VRAM policy, VFIO passthrough PCI address, or None.
       {
         key: 'gpu',
@@ -166,11 +172,25 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) 
           ? `${formatVramGb(gpuVramMinMb)} Guaranteed minimum · ${formatVramGb(gpuVramMaxMb)} Burst maximum`
           : vm?.gpuPciAddress || 'None',
       },
-      { key: 'os', section: 'Hardware', label: 'OS', value: vm?.os || '—' },
+      {
+        key: 'os',
+        section: 'Hardware',
+        label: 'OS',
+        value: vm?.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : '—',
+      },
       { key: 'template', section: 'Hardware', label: 'Blueprint', value: vm?.template?.name || '—' },
       // Local IP is populated by infiniservice telemetry once the guest agent is
       // connected; blank until then.
       { key: 'localIP', section: 'Network', label: 'Local IP', value: vm?.localIP || '—', copyable: !!vm?.localIP },
+      ...(() => {
+        if (!vm?.localIP || vm?.department?.privateDnsEnabled === false) return [];
+        const domain = resolveDepartmentDnsDomain(vm?.department);
+        const dnsHostname = buildVmDnsHostname(vm?.name, domain, {
+          dnsHostname: vm?.dnsHostname || null,
+        });
+        if (!dnsHostname) return [];
+        return [{ key: 'privateDns', section: 'Network', label: 'Private DNS', value: dnsHostname, copyable: true }];
+      })(),
       { key: 'department', section: 'Identity', label: 'Department', value: vm?.department?.name || '—' },
       {
         key: 'owner',
@@ -190,9 +210,17 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) 
         key: 'created',
         section: 'Identity',
         label: 'Created',
-        value: vm?.createdAt ? new Date(vm.createdAt).toLocaleString() : '—',
+        value: vm?.createdAt
+          ? new Date(vm.createdAt).toLocaleString('en-US', {
+              year: 'numeric',
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '—',
       },
-      { key: 'id', section: 'Identity', label: 'VM ID', value: vm?.id || '—', copyable: !!vm?.id },
+      { key: 'id', section: 'Identity', label: 'Desktop ID', value: vm?.id || '—', copyable: !!vm?.id },
     ],
     [vm, hostNodeName, isSharedGpu, gpuVramMinMb, gpuVramMaxMb],
   );
@@ -246,43 +274,8 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) 
     if (vmId && healthCheckReady) dispatch(fetchVMHealthSnapshot({ vmId }));
   };
 
-  const quickActions = [
-    { id: 'scripts', label: 'Apply Tweaks', icon: <FileCode size={14} /> },
-    { id: 'firewall', label: 'Firewall', icon: <Shield size={14} /> },
-    { id: 'backups', label: 'Backups', icon: <Database size={14} /> },
-    { id: 'install-logs', label: 'Install Logs', icon: <ScrollText size={14} /> },
-  ];
-
   return (
-    <Page>
-        {onNavigateTab ? (
-          <Card variant="default" spotlight={false} glow={false}>
-            <ResponsiveStack
-              direction={{ base: 'col', sm: 'row' }}
-              gap={3}
-              align={{ base: 'start', sm: 'center' }}
-              justify="between"
-            >
-              <span className="text-xs font-medium uppercase tracking-wider text-fg-muted">
-                Quick actions
-              </span>
-              <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                {quickActions.map((item) => (
-                  <Button
-                    key={item.id}
-                    size="sm"
-                    variant="secondary"
-                    icon={item.icon}
-                    onClick={() => onNavigateTab(item.id)}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-              </ResponsiveStack>
-            </ResponsiveStack>
-          </Card>
-        ) : null}
-
+    <ResponsiveStack direction="col" gap={6}>
         <Card
           variant="default"
           spotlight={false}
@@ -545,7 +538,7 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null, onNavigateTab = null }) 
             ) : null}
           </>
         ) : null}
-    </Page>
+    </ResponsiveStack>
   );
 };
 

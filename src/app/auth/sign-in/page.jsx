@@ -60,8 +60,13 @@ const fineprint = {
   textAlign: "center",
   fontSize: "0.8125rem",
   lineHeight: 1.5,
-  color: "rgb(var(--harbor-text-muted))",
-  opacity: 0.85,
+  color: "rgb(var(--harbor-text))",
+  opacity: 0.78,
+  background: "rgb(var(--harbor-bg) / 0.55)",
+  backdropFilter: "blur(6px)",
+  padding: "4px 12px",
+  borderRadius: "9999px",
+  alignSelf: "center",
   marginTop: "1rem",
 };
 
@@ -151,14 +156,14 @@ const Page_ = () => {
             ...brandRow,
             position: "relative",
             zIndex: 2,
-            transform: introDone ? "translateY(0) scale(1)" : "translateY(165px) scale(2.55)",
+            transform: introDone ? "translateY(0) scale(1)" : "translateY(150px) scale(1.7)",
             transition: "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)",
             willChange: "transform",
           }}
         >
           <InfinibayLogoAnimated
             key={replayKey}
-            width={132}
+            width={200}
             animate
             onComplete={finishIntro}
             onClick={introDone ? () => setReplayKey((k) => k + 1) : undefined}

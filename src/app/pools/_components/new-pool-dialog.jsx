@@ -136,7 +136,7 @@ export function NewPoolDialog({ onClose, onCreated }) {
     <Dialog open onClose={submitting ? () => {} : onClose} size="lg">
       <DialogTitle>New Pool</DialogTitle>
       <DialogDescription>
-        Launch a group of identical desktops from a reusable template, kept ready in the background for instant access.
+        Launch a group of identical desktops from a reusable blueprint, kept ready in the background for instant access.
       </DialogDescription>
       <DialogBody>
         <div className="flex flex-col gap-4">

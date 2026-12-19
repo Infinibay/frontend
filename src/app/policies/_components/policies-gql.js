@@ -46,14 +46,20 @@ export const REMOVE_MEMBER_M = gql`
 `;
 
 export const AUDIT_Q = gql`
-  query PolicyAuditLog($input: PolicyAuditQueryInput) {
-    policyAuditLog(input: $input) {
-      id
-      actorName
-      action
-      targetType
-      summary
-      createdAt
+  query PolicyAuditEvents($filter: AuditEventFilterInput, $limit: Int) {
+    auditEvents(filter: $filter, limit: $limit) {
+      items {
+        id
+        timestamp
+        actorName
+        actorEmail
+        action
+        resourceType
+        resourceId
+        summary
+        metadata
+      }
+      hasMore
     }
   }
 `;

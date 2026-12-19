@@ -251,7 +251,7 @@ function UserFormFields({ form, setForm, mode, errors = {}, clearError, canEditR
           options={roleOptions}
           disabled={roleSelectDisabled} />
         {ROLE_SUMMARIES[form.role] ? (
-          <div className="mt-2 flex items-start gap-2 rounded-md border border-border-subtle bg-surface-raised/60 px-3 py-2 text-xs text-fg-muted">
+          <div className="mt-2 flex items-start gap-2 rounded-md border border-border-subtle bg-surface-raised px-3 py-2 text-xs text-fg-muted">
             <Shield size={13} className="mt-0.5 shrink-0 text-fg-subtle" />
             <span>
               <strong className="text-fg">
@@ -674,14 +674,15 @@ export default function UsersPage() {
         title="Users"
         count={countText}
         secondary={
-        <IconButton
+        <Button
           size="sm"
-          variant="ghost"
-          label="Refresh"
+          variant="secondary"
           icon={<RefreshCw size={14} />}
           onClick={refresh}
-          disabled={isLoading} />
-
+          disabled={isLoading}
+        >
+          Refresh
+        </Button>
         }
         primary={
         <Tooltip content={canCreate ? "Create a new user" : "You don't have permission to create users"}>

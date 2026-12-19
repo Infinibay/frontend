@@ -8,7 +8,6 @@ import {
   Card,
   EmptyState,
   LoadingOverlay,
-  Page,
   ResponsiveStack,
   Select,
   TextField,
@@ -358,17 +357,17 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
 
   if (isInitialLoading) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <Card variant="default" spotlight={false} glow={false}>
           <LoadingOverlay label="Loading recommendations from last scan…" />
         </Card>
-      </Page>
+      </ResponsiveStack>
     );
   }
 
   if (error && recommendations.length === 0) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <Alert
           tone="danger"
           icon={<AlertTriangle size={14} />}
@@ -387,13 +386,13 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
           We couldn&apos;t load recommendations from the last health scan for this
           VM.
         </Alert>
-      </Page>
+      </ResponsiveStack>
     );
   }
 
   if (recommendations.length === 0) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <RecommendationActivityPanel vmId={vmId} />
         <Alert
           tone="success"
@@ -414,12 +413,12 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
         >
           No pending optimizations for this desktop. Resources and health checks look great.
         </Alert>
-      </Page>
+      </ResponsiveStack>
     );
   }
 
   return (
-    <Page>
+    <ResponsiveStack direction="col" gap={6}>
       {renderHeader()}
 
       <RecommendationActivityPanel vmId={vmId} />
@@ -591,7 +590,7 @@ const VMRecommendationsTab = ({ vmId, vmStatus, vmSetupComplete }) => {
           })
         )}
       </ResponsiveStack>
-    </Page>
+    </ResponsiveStack>
   );
 };
 

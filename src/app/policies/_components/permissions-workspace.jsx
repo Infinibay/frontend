@@ -109,7 +109,7 @@ export const PermissionsWorkspace = ({
       <Toolbar query={query} setQuery={setQuery} viewFilter={viewFilter} setViewFilter={setViewFilter} />
       <ScopeLegend />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-[14rem_1fr]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[17rem_1fr]">
         <div className="md:border-r md:border-[color:var(--harbor-border-subtle)] md:pr-3">
           <ResourceNav
             groups={resourcesByGroup}

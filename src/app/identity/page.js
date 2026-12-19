@@ -18,7 +18,6 @@ import {
   ResponsiveStack,
   Select,
   Skeleton,
-  StatusDot,
   Textarea,
   TextField } from
 '@infinibay/harbor';
@@ -37,6 +36,8 @@ import { toast } from 'sonner';
 
 import { PageHeader } from '@/components/common/PageHeader';
 import { RowContextMenu } from '@/components/common/RowContextMenu';
+import { StatusChip } from '@/components/common/StatusChip';
+import { usePageHeader } from '@/hooks/usePageHeader';
 import { fetchUsers } from '@/state/slices/users';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
@@ -107,6 +108,34 @@ function roleLabel(role) {
 
 export default function IdentityListPage() {
   const router = useRouter();
+  usePageHeader({
+    breadcrumbs: [
+      { label: 'Home', href: '/overview' },
+      { label: 'Identity', isCurrent: true },
+    ],
+    helpConfig: {
+      title: 'Identity & Sign-in Sources',
+      description: 'Manage local accounts and external directory connectors (Active Directory / LDAP).',
+      icon: <Fingerprint size={20} />,
+      sections: [
+        {
+          id: 'what',
+          title: 'What it is',
+          content: 'Identity shows where user accounts come from — the built-in local directory plus any connected external LDAP/Active Directory providers.',
+        },
+        {
+          id: 'when',
+          title: 'When to use it',
+          content: 'Connect an external directory when you want staff to sign in with existing company credentials instead of managing local passwords.',
+        },
+        {
+          id: 'action',
+          title: 'Recommended action',
+          content: 'Click Add directory to configure LDAP/AD, or use Manage users to add local operators and workspace users.',
+        },
+      ],
+    },
+  }, []);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [connectorForm, setConnectorForm] = useState(EMPTY_CONNECTOR_FORM);
   // Tracks whether the user has manually edited name/port so the Type/TLS
@@ -354,19 +383,16 @@ export default function IdentityListPage() {
     {
       id: 'status',
       header: 'Sync status',
-      width: 170,
+      width: 190,
       cell: ({ row }) => {
         const meta = statusMeta(row.status);
         return (
           <ResponsiveStack direction="col" gap={1} align="start">
-            <ResponsiveStack direction="row" gap={2} align="center">
-              <StatusDot status={meta.dot} size={8} />
-              <span className="text-sm">{meta.label}</span>
-            </ResponsiveStack>
+            <StatusChip status={meta.dot} label={meta.label} />
             {row.lastError ? (
               <ResponsiveStack direction="row" gap={1} align="center">
                 <AlertCircle size={12} className="text-warning shrink-0" />
-                <span className="text-xs text-warning truncate max-w-[140px]" title={row.lastError}>
+                <span className="text-xs text-warning truncate max-w-[160px]" title={row.lastError}>
                   {row.lastError}
                 </span>
               </ResponsiveStack>
@@ -394,7 +420,7 @@ export default function IdentityListPage() {
     {
       id: 'groupsSynced',
       header: 'Groups',
-      width: 80,
+      width: 105,
       align: 'right',
       cell: ({ row }) => (
         <span className="font-mono text-xs">{row.groupsSynced == null ? '—' : row.groupsSynced}</span>
@@ -562,7 +588,7 @@ export default function IdentityListPage() {
                       </>
                     ) : (
                       <>
-                        <Badge tone={providerCount ? 'success' : 'warning'}>
+                        <Badge tone={providerCount ? 'success' : 'warning'} className="w-fit">
                           {providerCount} configured
                         </Badge>
                         <span className="text-sm text-fg-muted">

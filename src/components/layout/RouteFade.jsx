@@ -1,25 +1,28 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { ContentSwap } from '@infinibay/harbor';
+import { motion, useReducedMotion } from 'framer-motion';
 
 /**
- * Thin wrapper over Harbor's <ContentSwap> that supplies the Next.js
- * pathname as the discriminator. Sidebar and header live OUTSIDE this
- * wrapper (they are AppShell props, not children) so they stay pinned
- * across navigation — only the body dissolves and recomposes.
+ * Lightweight route fade-in keyed by Next.js pathname.
+ *
+ * Avoids `AnimatePresence mode="wait"`, which can occasionally stall on an
+ * empty `<main>` during overlapping App Router client-side transitions or
+ * chunk/suspense mounts (observed navigating to `/events`).
  */
 export function RouteFade({ children }) {
   const pathname = usePathname();
+  const prefersReduced = useReducedMotion();
+
   return (
-    <ContentSwap
-      id={pathname}
-      variant="fade"
-      mode="wait"
-      duration={100}
+    <motion.div
+      key={pathname}
+      initial={prefersReduced ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: prefersReduced ? 0 : 0.1, ease: 'easeOut' }}
       style={{ minHeight: '100%' }}
     >
       {children}
-    </ContentSwap>
+    </motion.div>
   );
 }

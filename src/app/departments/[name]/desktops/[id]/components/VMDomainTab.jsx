@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   EmptyState,
-  Page,
   ResponsiveStack,
   Select,
   Switch,
@@ -136,7 +135,7 @@ const VMDomainTab = ({ vmId, vm, vmStatus, vmSetupComplete, onJoined }) => {
   }, [currentStatus, onJoined]);
 
   return (
-    <Page>
+    <ResponsiveStack direction="col" gap={6}>
       <Card
         variant="default"
         spotlight={false}
@@ -271,7 +270,7 @@ const VMDomainTab = ({ vmId, vm, vmStatus, vmSetupComplete, onJoined }) => {
           }
         </ResponsiveStack>
       </Card>
-    </Page>);
+    </ResponsiveStack>);
 
 };
 

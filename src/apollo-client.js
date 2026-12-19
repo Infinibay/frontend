@@ -1,8 +1,11 @@
-import { ApolloClient, InMemoryCache, createHttpLink, from, CombinedGraphQLErrors } from '@apollo/client';
+import { ApolloClient, InMemoryCache, createHttpLink, from, split, CombinedGraphQLErrors } from '@apollo/client';
 import { setContext } from '@apollo/client/link/context';
 import { onError } from '@apollo/client/link/error';
-import { getGraphqlUrl } from '@/lib/backendUrl';
 import { RetryLink } from '@apollo/client/link/retry';
+import { GraphQLWsLink } from '@apollo/client/link/subscriptions';
+import { getMainDefinition } from '@apollo/client/utilities';
+import { createClient } from 'graphql-ws';
+import { getGraphqlUrl } from '@/lib/backendUrl';
 import { createDebugger } from '@/utils/debug';
 import { refreshAccessToken } from '@/utils/auth';
 import { timeoutForRequestBody } from '@/utils/requestTimeout';
@@ -170,24 +173,37 @@ const errorLink = onError(({ error, operation }) => {
 // never go out with an already-expired token.
 const REFRESH_SKEW_MS = 30000;
 
+export const getValidAccessToken = async () => {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+
+  let token = localStorage.getItem('token') || '';
+  if (!token) {
+    return '';
+  }
+
+  const expiresAt = Number(localStorage.getItem('tokenExpiresAt') || 0);
+  if (expiresAt && Date.now() > expiresAt - REFRESH_SKEW_MS) {
+    const refreshed = await refreshAccessToken();
+    token = refreshed || '';
+  }
+
+  return token;
+};
+
 const authLink = setContext(async (operation, { headers }) => {
   // Only touch localStorage in the browser.
   if (typeof window === 'undefined') {
     return { headers };
   }
 
-  let token = localStorage.getItem('token') || '';
-
   // Proactively rotate the access token when it is at/near expiry. Skip the auth
   // operations themselves as a defensive guard. (refreshAccessToken() itself runs
   // on the dedicated client in utils/auth.js, not this link.) It is single-flight.
-  if (token && !AUTH_OPERATION_NAMES.includes(operation.operationName)) {
-    const expiresAt = Number(localStorage.getItem('tokenExpiresAt') || 0);
-    if (expiresAt && Date.now() > expiresAt - REFRESH_SKEW_MS) {
-      const refreshed = await refreshAccessToken();
-      token = refreshed || '';
-    }
-  }
+  const token = AUTH_OPERATION_NAMES.includes(operation.operationName)
+    ? localStorage.getItem('token') || ''
+    : await getValidAccessToken();
 
   return {
     headers: {
@@ -243,13 +259,92 @@ const cache = new InMemoryCache({
   }
 });
 
-// Combine all links
-const link = from([
+// Track GraphQL-WS connection state so subscribers (e.g. /events) can render
+// an accurate live status indicator. Starts 'disconnected' because the client
+// is lazy and opens only when a subscription is active.
+let wsStatus = 'disconnected';
+const wsStatusListeners = new Set();
+
+const setWsStatus = (next) => {
+  if (wsStatus === next) return;
+  wsStatus = next;
+  wsStatusListeners.forEach((listener) => {
+    try {
+      listener(wsStatus);
+    } catch (err) {
+      debug.warn('ws', 'wsStatus listener threw an error', err);
+    }
+  });
+};
+
+export const getWsStatus = () => wsStatus;
+
+export const subscribeWsStatus = (listener) => {
+  wsStatusListeners.add(listener);
+  listener(wsStatus);
+  return () => {
+    wsStatusListeners.delete(listener);
+  };
+};
+
+const wsLink = typeof window !== 'undefined'
+  ? new GraphQLWsLink(
+      createClient({
+        url: () => getGraphqlUrl().replace(/^http/, 'ws'),
+        connectionParams: async () => {
+          const token = await getValidAccessToken();
+          return token ? { authorization: token } : {};
+        },
+        lazy: true,
+        retryAttempts: 5,
+        shouldRetry: (errOrCloseEvent) => {
+          const code = errOrCloseEvent?.code;
+          if (code === 4401 || code === 4403) return false;
+          return true;
+        },
+        on: {
+          connecting: () => {
+            debug.info('ws', 'GraphQL WebSocket connecting');
+            setWsStatus('connecting');
+          },
+          connected: () => {
+            debug.info('ws', 'GraphQL WebSocket connected');
+            setWsStatus('connected');
+          },
+          closed: (event) => {
+            debug.warn('ws', 'GraphQL WebSocket closed', {
+              code: event?.code,
+              reason: event?.reason,
+            });
+            setWsStatus('disconnected');
+          },
+          error: (err) => {
+            debug.warn('ws', 'GraphQL WebSocket error', err);
+            setWsStatus('disconnected');
+          },
+        },
+      })
+    )
+  : null;
+
+// Combine HTTP links untouched and route subscriptions over GraphQL-WS in the browser.
+const httpChain = from([
   errorLink,
   retryLink,
   authLink,
-  httpLink
+  httpLink,
 ]);
+
+const link = wsLink
+  ? split(
+      ({ query }) => {
+        const definition = getMainDefinition(query);
+        return definition.kind === 'OperationDefinition' && definition.operation === 'subscription';
+      },
+      wsLink,
+      httpChain
+    )
+  : httpChain;
 
 // Initialize ApolloClient
 const client = new ApolloClient({

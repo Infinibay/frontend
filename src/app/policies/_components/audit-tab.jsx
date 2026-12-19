@@ -1,4 +1,4 @@
-import { Alert, Button, DataTable, EmptyState } from '@infinibay/harbor';
+import { Alert, Button, DataTable, EmptyState, ResponsiveStack, Skeleton } from '@infinibay/harbor';
 import { History, RefreshCw } from 'lucide-react';
 
 import { SectionCard } from './section-card';
@@ -23,14 +23,20 @@ export const AuditTab = ({ audit, auditColumns, loading, error, onRetry }) => {
           {error}
         </Alert>
       ) : loading && !audit.length ? (
-        <span className="text-fg-muted text-sm">Loading audit log…</span>
+        <ResponsiveStack direction="col" gap={2}>
+          <Skeleton height={36} />
+          <Skeleton height={36} />
+          <Skeleton height={36} />
+          <Skeleton height={36} />
+          <Skeleton height={36} />
+        </ResponsiveStack>
       ) : audit.length ? (
         <DataTable rows={audit} columns={auditColumns} rowId={(r) => r.id} defaultDensity="compact" />
       ) : (
         <EmptyState
           icon={<History size={18} />}
           title="No changes recorded yet"
-          description="Permission and department-role changes will appear here as they happen." />
+          description="Role and permission policy changes will appear here as they happen." />
       )}
     </SectionCard>
   );

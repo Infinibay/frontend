@@ -68,7 +68,7 @@ export const RolesTab = ({
         department-role change is recorded in the Audit log tab.
       </Alert>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[17rem_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[20rem_1fr]">
         {/* LEFT — roles */}
         <SectionCard
           icon={<ShieldCheck size={16} className="text-fg-muted" />}

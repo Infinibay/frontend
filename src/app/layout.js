@@ -32,6 +32,7 @@ import { createThemeScript } from '@/utils/theme';
 import { ThemeProvider, useAppTheme, useResolvedTheme } from '@/contexts/ThemeProvider';
 import { HarborThemeBridge } from '@/components/layout/HarborThemeBridge';
 import { HelpProvider } from '@/contexts/HelpProvider';
+import { InfiniGpuConnectProvider } from '@/contexts/InfiniGpuConnectProvider';
 import { HeaderActionProvider } from '@/contexts/HeaderActionContext';
 import { GlobalHeader } from '@/components/layout/GlobalHeader';
 import { GlobalCommandPalette } from '@/components/layout/GlobalCommandPalette';
@@ -276,18 +277,20 @@ export default function RootLayout({ children }) {
               <HelpProvider>
                 <HeaderActionProvider>
                     <ApolloProvider client={client}>
-                      <InitialDataLoader>
-                        <SocketNamespaceGuard>
-                          <RealTimeProvider>
-                            <AppContent
-                              authChecked={isAuthenticated !== null}
-                              isAuthenticated={isAuthenticated === true}
-                            >
-                              {children}
-                            </AppContent>
-                          </RealTimeProvider>
-                        </SocketNamespaceGuard>
-                      </InitialDataLoader>
+                      <InfiniGpuConnectProvider>
+                        <InitialDataLoader>
+                          <SocketNamespaceGuard>
+                            <RealTimeProvider>
+                              <AppContent
+                                authChecked={isAuthenticated !== null}
+                                isAuthenticated={isAuthenticated === true}
+                              >
+                                {children}
+                              </AppContent>
+                            </RealTimeProvider>
+                          </SocketNamespaceGuard>
+                        </InitialDataLoader>
+                      </InfiniGpuConnectProvider>
                       {/* Toasts standardize on Sonner. The harbor ToastProvider
                           is removed; its consumers are migrated by group STATES. */}
                       <ThemedToaster />

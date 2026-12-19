@@ -5,22 +5,21 @@ import { useDispatch } from 'react-redux';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
   Check,
-  Code2,
-  Database,
-  Globe,
+  Columns2,
+  Layers,
   Lock,
-  Monitor,
-  Pencil,
   Plus,
   RefreshCw,
   Shield,
-  ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  SlidersHorizontal,
+  Table2,
   Trash2,
-  Unlock,
-  Zap,
 } from 'lucide-react';
 import {
   Alert,
@@ -35,280 +34,38 @@ import {
   DialogTitle,
   Drawer,
   EmptyState,
+  IconButton,
   LoadingOverlay,
-  Page,
+  ResponsiveGrid,
   ResponsiveStack,
   SegmentedControl,
   Skeleton,
-  StatusDot,
   Switch,
+  Tooltip,
 } from '@infinibay/harbor';
 
 import { createDebugger } from '@/utils/debug';
 import { ENTITY_TYPES } from '@/config/firewallEntityConfig';
 import { useFirewallData } from '@/hooks/useFirewallData';
 import {
-  FIREWALL_TEMPLATES,
-  expandTemplateToRules,
-  getFirewallTemplate,
-} from '@/config/firewallTemplates';
-import { useUpdateDepartmentFirewallPolicyMutation } from '@/gql/hooks';
+  useUpdateDepartmentFirewallPolicyMutation,
+  useUpdateFirewallRuleMutation,
+} from '@/gql/hooks';
 import { fetchDepartmentByName } from '@/state/slices/departments';
+import ApplySecurityPackDialog from './security/ApplySecurityPackDialog';
 import CreateDepartmentFirewallRuleDialog from './security/CreateDepartmentFirewallRuleDialog';
+import {
+  POLICY_CONFIG,
+  QUICK_MODES,
+  findShadowingRule,
+  formatFriendlyPort,
+  getDefaultConfigFor,
+  getLaneDefaults,
+  getPostureSummary,
+  shapeRules,
+} from './security/firewallUiHelpers';
 
 const debug = createDebugger('frontend:components:department-security-tab');
-
-const POLICY_CONFIG = {
-  BLOCK_ALL: {
-    label: 'Block by default',
-    tone: 'danger',
-    icon: ShieldCheck,
-    tagline:
-      'Blocks every incoming and outgoing connection unless a rule explicitly allows it.',
-    recommended: true,
-    configs: [
-      {
-        id: 'allow_outbound',
-        header: 'Standard Protection (allow internet)',
-        description:
-          'Blocks unexpected incoming connections while letting desktops reach the internet freely.',
-        icon: ShieldCheck,
-      },
-      {
-        id: 'allow_internet',
-        header: 'Strict (Web & DNS only)',
-        description:
-          'Only allows encrypted web browsing (HTTPS/HTTP) and DNS lookups. Needed for OS updates.',
-        icon: Lock,
-      },
-      {
-        id: 'block_all',
-        header: 'Locked Down (block everything)',
-        description:
-          'No traffic allowed at all unless you add a rule. May prevent automatic OS installation.',
-        icon: Lock,
-        risky: true,
-      },
-    ],
-  },
-  ALLOW_ALL: {
-    label: 'Allow by default',
-    tone: 'success',
-    icon: ShieldOff,
-    tagline: 'Allows every connection unless a rule explicitly blocks it.',
-    configs: [
-      {
-        id: 'none',
-        header: 'Open (no extra blocks)',
-        description:
-          'All incoming and outgoing traffic is allowed. Use only for trusted dev or lab networks.',
-        icon: Unlock,
-        risky: true,
-      },
-      {
-        id: 'block_ssh',
-        header: 'Block SSH & FTP (ports 22, 21)',
-        description: 'Blocks incoming remote terminal and legacy file transfer.',
-        icon: Lock,
-      },
-      {
-        id: 'block_smb',
-        header: 'Block Windows File Sharing (port 445)',
-        description: 'Blocks incoming SMB file sharing connections.',
-        icon: Lock,
-      },
-      {
-        id: 'block_databases',
-        header: 'Block database ports',
-        description: 'Blocks incoming MySQL, PostgreSQL, and MongoDB connections.',
-        icon: Lock,
-      },
-    ],
-  },
-};
-
-const QUICK_MODES = [
-  {
-    id: 'standard',
-    policy: 'BLOCK_ALL',
-    config: 'allow_outbound',
-    title: 'Standard Protection',
-    badge: 'Recommended',
-    description: 'Block incoming connections, allow internet access.',
-    icon: ShieldCheck,
-    risky: false,
-  },
-  {
-    id: 'strict',
-    policy: 'BLOCK_ALL',
-    config: 'allow_internet',
-    title: 'Strict',
-    badge: null,
-    description: 'Web (80/443) & DNS only. Blocks all other traffic.',
-    icon: Lock,
-    risky: false,
-  },
-  {
-    id: 'open',
-    policy: 'ALLOW_ALL',
-    config: 'none',
-    title: 'Open',
-    badge: 'Lab / Dev',
-    description: 'Allow all incoming and outgoing traffic.',
-    icon: Unlock,
-    risky: true,
-  },
-];
-
-const PROFILE_META = {
-  'database-server': {
-    icon: Database,
-    tone: 'bg-sky-500/10 text-sky-400',
-    summary: 'Opens MySQL (3306), PostgreSQL (5432), MongoDB, Redis & SSH; blocks web ports.',
-  },
-  'desktop-basic': {
-    icon: Monitor,
-    tone: 'bg-emerald-500/10 text-emerald-400',
-    summary: 'Opens web browsing (HTTP/HTTPS), DNS, file sharing & Remote Desktop (3389).',
-  },
-  'desktop-secure': {
-    icon: ShieldCheck,
-    tone: 'bg-indigo-500/10 text-indigo-400',
-    summary: 'HTTPS, DNS & Remote Desktop (3389) only; blocks insecure HTTP & file sharing.',
-  },
-  development: {
-    icon: Code2,
-    tone: 'bg-amber-500/10 text-amber-400',
-    summary: 'Opens dev ports (8000–9000), Node debug (9229), SSH & common databases.',
-  },
-  'web-server': {
-    icon: Globe,
-    tone: 'bg-cyan-500/10 text-cyan-400',
-    summary: 'Opens HTTP (80), HTTPS (443) & SSH (22); blocks direct database access.',
-  },
-  'web-server-secure': {
-    icon: Lock,
-    tone: 'bg-purple-500/10 text-purple-400',
-    summary: 'Encrypted HTTPS (443) & SSH (22) only; blocks unencrypted HTTP (80).',
-  },
-};
-
-const FRIENDLY_PORTS = {
-  '21': '21 (FTP)',
-  '22': '22 (SSH)',
-  '25': '25 (SMTP)',
-  '53': '53 (DNS)',
-  '80': '80 (HTTP)',
-  '110': '110 (POP3)',
-  '123': '123 (NTP)',
-  '143': '143 (IMAP)',
-  '443': '443 (HTTPS)',
-  '445': '445 (SMB)',
-  '2049': '2049 (NFS)',
-  '3306': '3306 (MySQL)',
-  '3389': '3389 (RDP)',
-  '5432': '5432 (PostgreSQL)',
-  '6379': '6379 (Redis)',
-  '27017': '27017 (MongoDB)',
-};
-
-const getDefaultConfigFor = (policy) =>
-  policy === 'BLOCK_ALL' ? 'allow_outbound' : 'none';
-
-const isSystemRule = (rule) =>
-  Boolean(rule?.isSystemGenerated) || /\(System\)\s*$/i.test(String(rule?.name || ''));
-
-const cleanRuleName = (name) =>
-  String(name || '')
-    .replace(/\s*\(System\)\s*$/i, '')
-    .trim() || '—';
-
-const formatFriendlyPort = (portVal) => {
-  const p = String(portVal ?? '').trim();
-  if (
-    !p ||
-    p === '—' ||
-    p === '-' ||
-    p === '*' ||
-    p.toLowerCase() === 'any' ||
-    p.toLowerCase() === 'all'
-  ) {
-    return 'All ports';
-  }
-  return FRIENDLY_PORTS[p] || p;
-};
-
-const getPostureSummary = (policyKey, policyCfgId) => {
-  if (policyKey === 'ALLOW_ALL') {
-    if (policyCfgId === 'none') {
-      return {
-        status: 'Open',
-        badgeTone: 'warning',
-        icon: ShieldOff,
-        iconTone: 'amber',
-        summary:
-          'All incoming and outgoing connections are allowed unless a rule below blocks them. Recommended only for trusted development or lab networks.',
-      };
-    }
-    return {
-      status: 'Open',
-      badgeTone: 'warning',
-      icon: ShieldAlert,
-      iconTone: 'amber',
-      summary:
-        'Most connections are allowed by default, with starter blocks on selected high-risk services. Add rules below to restrict more ports.',
-    };
-  }
-
-  if (policyCfgId === 'block_all') {
-    return {
-      status: 'Locked Down',
-      badgeTone: 'purple',
-      icon: Lock,
-      iconTone: 'purple',
-      summary:
-        'Every incoming and outgoing connection is blocked unless explicitly allowed by a rule below. Ideal for air-gapped or strictly isolated desktops.',
-    };
-  }
-
-  if (policyCfgId === 'allow_internet') {
-    return {
-      status: 'Protected',
-      badgeTone: 'success',
-      icon: ShieldCheck,
-      iconTone: 'green',
-      summary:
-        'Incoming connections are blocked by default. Desktops can only reach websites (HTTP/HTTPS) and DNS unless you add more rules below.',
-    };
-  }
-
-  return {
-    status: 'Protected',
-    badgeTone: 'success',
-    icon: ShieldCheck,
-    iconTone: 'green',
-    summary:
-      'Unexpected incoming connections are blocked by default, while desktops can browse the internet freely. Add rules below to open specific services.',
-  };
-};
-
-const shapeRules = (rules = []) =>
-  rules.map((r, i) => ({
-    id: r.id || `row-${i}`,
-    raw: r,
-    name: r.name,
-    displayName: cleanRuleName(r.name),
-    isSystem: isSystemRule(r),
-    direction: r.direction,
-    protocol: r.protocol,
-    port: r.dstPortStart
-      ? r.dstPortEnd && r.dstPortEnd !== r.dstPortStart
-        ? `${r.dstPortStart}–${r.dstPortEnd}`
-        : String(r.dstPortStart)
-      : '—',
-    action: r.action,
-    priority: r.priority ?? 500,
-  }));
 
 function PolicyEditor({ open, onClose, department, onSaved }) {
   const current = department?.firewallPolicy || 'BLOCK_ALL';
@@ -391,7 +148,7 @@ function PolicyEditor({ open, onClose, department, onSaved }) {
         <ResponsiveStack direction="col" gap={5}>
           <span className="text-sm text-fg-muted">
             Your default policy decides what happens to network traffic that does
-            not match any rule in your table. Custom rules always take priority.
+            not match any rule below. Rules are evaluated top-to-bottom by priority.
           </span>
 
           <ResponsiveStack direction="col" gap={2}>
@@ -420,7 +177,6 @@ function PolicyEditor({ open, onClose, department, onSaved }) {
               value={policy}
               onChange={handlePolicyChange}
             />
-
             <span className="text-xs text-fg-muted">{policyInfo.tagline}</span>
             {policyInfo.recommended ? (
               <div>
@@ -506,13 +262,114 @@ function PolicyEditor({ open, onClose, department, onSaved }) {
   );
 }
 
-const DepartmentSecurityTab = ({ department }) => {
+function RuleLaneCard({ row, shadow, movingId, disabled, onMoveAbove, onDelete }) {
+  const isAllow = row.action === 'ACCEPT';
+  const protoLabel = row.protocol === 'all' ? 'All protocols' : row.protocol.toUpperCase();
+  const portLabel = formatFriendlyPort(row.port);
+  const protoPort =
+    row.protocol === 'all' && portLabel === 'All ports'
+      ? 'All protocols & ports'
+      : row.protocol === 'icmp'
+        ? 'ICMP'
+        : `${protoLabel} · ${portLabel}`;
+  const peer =
+    row.directionNorm === 'IN'
+      ? `from ${row.srcCidr}`
+      : row.directionNorm === 'OUT'
+        ? `to ${row.dstCidr}`
+        : null;
+
+  return (
+    <div
+      className={`group rounded-lg border bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2.5 transition-colors flex flex-wrap items-center justify-between gap-2 ${
+        shadow
+          ? 'border-warning/40 border-l-2 border-l-warning'
+          : 'border-[color:var(--harbor-border-subtle)] hover:border-accent/45'
+      }`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <Badge tone={isAllow ? 'success' : 'danger'} className="shrink-0">
+          {isAllow ? 'Allow' : 'Block'}
+        </Badge>
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-fg truncate leading-tight">
+            {row.displayName}
+          </div>
+          <div className="text-xs text-fg-muted flex items-center gap-1.5 flex-wrap mt-0.5 leading-tight">
+            <span className="font-mono text-[11px]">{protoPort}</span>
+            {peer ? (
+              <>
+                <span className="text-fg-subtle">·</span>
+                <span>{peer}</span>
+              </>
+            ) : null}
+            <span className="text-fg-subtle">·</span>
+            <span className="font-mono text-[11px] text-fg-subtle">
+              #{row.priority}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        {shadow ? (
+          <>
+            <Tooltip
+              content={`Superseded by "${shadow.byRule.displayName}" (#${shadow.byRule.priority}).`}
+            >
+              <span>
+                <Badge tone="warning" icon={<AlertTriangle size={11} />}>
+                  Bypassed by #{shadow.byRule.priority}
+                </Badge>
+              </span>
+            </Tooltip>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={movingId === row.id}
+              disabled={disabled || !!movingId}
+              onClick={() => onMoveAbove?.(row, shadow.suggestedPriority)}
+            >
+              Move above
+            </Button>
+          </>
+        ) : null}
+
+        {row.isSystem ? (
+          <Badge tone="neutral" icon={<Lock size={11} />}>
+            System
+          </Badge>
+        ) : (
+          <Tooltip content={`Delete "${row.displayName}"`}>
+            <span>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label={`Delete ${row.displayName}`}
+                icon={<Trash2 size={14} />}
+                disabled={disabled}
+                onClick={() => onDelete?.(row)}
+              />
+            </span>
+          </Tooltip>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const DepartmentSecurityTab = ({ department, desktopCount = 0 }) => {
   const dispatch = useDispatch();
   const departmentId = department?.id;
-  const [applyingId, setApplyingId] = useState(null);
+  const resolvedDesktopCount =
+    desktopCount || department?.totalMachines || department?.machines?.length || 0;
+
+  const [viewMode, setViewMode] = useState('simple'); // 'simple' | 'table'
+  const [packOpen, setPackOpen] = useState(false);
+  const [applyingPack, setApplyingPack] = useState(false);
   const [applyingModeId, setApplyingModeId] = useState(null);
   const [pendingRiskyMode, setPendingRiskyMode] = useState(null);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createState, setCreateState] = useState({ open: false, direction: 'IN' });
   const [policyOpen, setPolicyOpen] = useState(false);
   const [showSystemRules, setShowSystemRules] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -521,8 +378,10 @@ const DepartmentSecurityTab = ({ department }) => {
   const [deleteProgress, setDeleteProgress] = useState({ done: 0, total: 0 });
   const [rowDelete, setRowDelete] = useState(null);
   const [isRowDeleting, setIsRowDeleting] = useState(false);
+  const [movingId, setMovingId] = useState(null);
 
   const [updatePolicy] = useUpdateDepartmentFirewallPolicyMutation();
+  const [updateFirewallRule] = useUpdateFirewallRuleMutation();
 
   const {
     rules = [],
@@ -540,11 +399,12 @@ const DepartmentSecurityTab = ({ department }) => {
   const policyCfgId =
     department?.firewallDefaultConfig || getDefaultConfigFor(policyKey);
   const posture = getPostureSummary(policyKey, policyCfgId);
+  const laneDefaults = getLaneDefaults(policyKey, policyCfgId);
   const PostureIcon = posture.icon;
+  const activeQuickMode = QUICK_MODES.find(
+    (m) => m.policy === policyKey && m.config === policyCfgId
+  )?.id || '';
 
-  // After a policy change the mutation returns the updated department, but the
-  // header card reads it from the Redux store, so refetch both the firewall
-  // rules and the department itself to keep the displayed policy in sync.
   const departmentName = department?.name;
   const handlePolicySaved = useCallback(() => {
     refetch();
@@ -576,9 +436,11 @@ const DepartmentSecurityTab = ({ department }) => {
     }
   };
 
-  const handleQuickModeClick = (mode) => {
+  const handleQuickModeSelect = (modeId) => {
+    const mode = QUICK_MODES.find((m) => m.id === modeId);
+    if (!mode || applyingModeId) return;
     const isActive = policyKey === mode.policy && policyCfgId === mode.config;
-    if (isActive || applyingModeId) return;
+    if (isActive) return;
     if (mode.risky) {
       setPendingRiskyMode(mode);
       return;
@@ -586,20 +448,17 @@ const DepartmentSecurityTab = ({ department }) => {
     applyQuickMode(mode);
   };
 
-  const applyTemplate = async (templateId) => {
-    setApplyingId(templateId);
+  const handleApplyPack = async (template, previewRules) => {
+    setApplyingPack(true);
     try {
-      const template = getFirewallTemplate(templateId);
-      if (!template) throw new Error(`Template ${templateId} not found`);
-      const templateRules = expandTemplateToRules(template);
-      for (const rule of templateRules) {
+      for (const rule of previewRules) {
         await createRule({
           variables: {
             departmentId,
             input: {
               action: rule.action,
               description:
-                rule.description || `From template: ${template.displayName}`,
+                rule.description || `From pack: ${template.displayName}`,
               direction: rule.direction,
               dstIpAddr: rule.dstIpAddr || null,
               dstIpMask: rule.dstIpMask || null,
@@ -607,7 +466,7 @@ const DepartmentSecurityTab = ({ department }) => {
               dstPortStart: rule.dstPortStart || null,
               name: rule.name,
               overridesDept: false,
-              priority: rule.priority,
+              priority: rule.effectivePriority ?? rule.priority ?? 200,
               protocol: rule.protocol,
               srcIpAddr: rule.srcIpAddr || null,
               srcIpMask: rule.srcIpMask || null,
@@ -618,37 +477,111 @@ const DepartmentSecurityTab = ({ department }) => {
         });
       }
       toast.success(
-        `${template.displayName} applied · ${templateRules.length} rules added`
+        `${template.displayName} applied · ${previewRules.length} rule${previewRules.length !== 1 ? 's' : ''} added`
       );
+      setPackOpen(false);
     } catch (err) {
-      debug.error('Template apply failed:', err);
-      toast.error(`Could not apply profile: ${err.message}`);
+      debug.error('Security pack apply failed:', err);
+      toast.error(`Could not apply pack: ${err.message}`);
     } finally {
-      setApplyingId(null);
-      // Reflect whatever rules were actually created — even on a partial
-      // failure — instead of waiting on a websocket event that may not arrive.
+      setApplyingPack(false);
       await refetch();
     }
   };
 
-  const allRows = useMemo(() => {
-    const shaped = shapeRules(rules);
-    // Keep custom rules at the top so users immediately see their own rules
-    return [...shaped].sort((a, b) => {
-      if (a.isSystem !== b.isSystem) return a.isSystem ? 1 : -1;
-      return (a.priority ?? 500) - (b.priority ?? 500);
-    });
-  }, [rules]);
+  // Strictly sorted by ascending priority (1 -> 1000) so UI order == evaluation order.
+  const allRows = useMemo(
+    () => shapeRules(rules).sort((a, b) => a.priority - b.priority),
+    [rules]
+  );
+
+  const shadowById = useMemo(() => {
+    const map = new Map();
+    for (const r of allRows) {
+      const s = findShadowingRule(r, allRows);
+      if (s) map.set(r.id, s);
+    }
+    return map;
+  }, [allRows]);
 
   const systemRuleCount = useMemo(
     () => allRows.filter((r) => r.isSystem).length,
     [allRows]
   );
-  const customRuleCount = allRows.length - systemRuleCount;
 
   const visibleRows = useMemo(
     () => (showSystemRules ? allRows : allRows.filter((r) => !r.isSystem)),
     [allRows, showSystemRules]
+  );
+
+  const bothRows = useMemo(
+    () => visibleRows.filter((r) => r.directionNorm === 'INOUT'),
+    [visibleRows]
+  );
+  const incomingRows = useMemo(
+    () => visibleRows.filter((r) => r.directionNorm === 'IN'),
+    [visibleRows]
+  );
+  const outgoingRows = useMemo(
+    () => visibleRows.filter((r) => r.directionNorm === 'OUT'),
+    [visibleRows]
+  );
+
+  const handleMoveAbove = useCallback(
+    async (row, targetPriority) => {
+      if (!row?.id || movingId) return;
+      setMovingId(row.id);
+      try {
+        await updateFirewallRule({
+          variables: {
+            ruleId: row.id,
+            input: { priority: targetPriority },
+          },
+        });
+        toast.success(`Moved "${row.displayName}" to priority #${targetPriority}`);
+        await refetch();
+      } catch (err) {
+        debug.error('Failed to update rule priority:', err);
+        toast.error(`Could not update priority: ${err.message}`);
+      } finally {
+        setMovingId(null);
+      }
+    },
+    [movingId, updateFirewallRule, refetch]
+  );
+
+  const handleRestoreRule = useCallback(
+    async (rawRule) => {
+      try {
+        await createRule({
+          variables: {
+            departmentId,
+            input: {
+              name: rawRule.name,
+              description: rawRule.description || null,
+              action: rawRule.action,
+              direction: rawRule.direction,
+              priority: rawRule.priority ?? 200,
+              protocol: rawRule.protocol || 'all',
+              dstPortStart: rawRule.dstPortStart ?? null,
+              dstPortEnd: rawRule.dstPortEnd ?? null,
+              srcPortStart: rawRule.srcPortStart ?? null,
+              srcPortEnd: rawRule.srcPortEnd ?? null,
+              srcIpAddr: rawRule.srcIpAddr ?? null,
+              srcIpMask: rawRule.srcIpMask ?? null,
+              dstIpAddr: rawRule.dstIpAddr ?? null,
+              dstIpMask: rawRule.dstIpMask ?? null,
+              overridesDept: Boolean(rawRule.overridesDept),
+            },
+          },
+        });
+        toast.success(`Restored "${rawRule.name}"`);
+        await refetch();
+      } catch (err) {
+        toast.error(`Could not restore rule: ${err.message}`);
+      }
+    },
+    [createRule, departmentId, refetch]
   );
 
   const handleBulkDelete = async () => {
@@ -662,8 +595,6 @@ const DepartmentSecurityTab = ({ department }) => {
     setDeleteProgress({ done: 0, total: ids.length });
     try {
       let done = 0;
-      // deleteFirewallRule resolves to a plain boolean — a `false` result is a
-      // silent server-side failure, so treat it as a rejection for this id.
       const results = await Promise.allSettled(
         ids.map((ruleId) =>
           deleteRule({ variables: { ruleId } }).then((res) => {
@@ -680,17 +611,12 @@ const DepartmentSecurityTab = ({ department }) => {
         .filter((r) => r.status === 'fulfilled')
         .map((r) => r.value);
       const failedCount = ids.length - deletedIds.length;
-
       if (deletedIds.length > 0) {
         setSelectedIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
       }
-
       if (failedCount > 0) {
-        const firstReason = results.find((r) => r.status === 'rejected')?.reason;
-        debug.error('Bulk delete partial failure:', firstReason);
         toast.error(
-          `Deleted ${deletedIds.length} of ${ids.length} rule` +
-            `${ids.length !== 1 ? 's' : ''} · ${failedCount} could not be removed`
+          `Deleted ${deletedIds.length} of ${ids.length} rules · ${failedCount} could not be removed`
         );
       } else {
         toast.success(
@@ -716,7 +642,15 @@ const DepartmentSecurityTab = ({ department }) => {
       if (res?.data?.deleteFirewallRule === false) {
         throw new Error('The server did not delete this rule.');
       }
-      toast.success(`Rule "${rule.displayName || 'rule'}" deleted`);
+      const rawBackup = rule.raw;
+      toast.success(`Rule "${rule.displayName || 'rule'}" deleted`, {
+        action: rawBackup
+          ? {
+              label: 'Undo',
+              onClick: () => handleRestoreRule(rawBackup),
+            }
+          : undefined,
+      });
       setSelectedIds((prev) => prev.filter((id) => id !== rule.id));
       setRowDelete(null);
       await refetch();
@@ -729,30 +663,59 @@ const DepartmentSecurityTab = ({ department }) => {
   };
 
   const rowActions = useMemo(
-    () => (row) => [
-      {
-        label: 'Delete',
-        icon: <Trash2 size={14} />,
-        danger: true,
-        disabled: isDeleting || isRowDeleting || !!applyingId,
-        onClick: () => setRowDelete(row),
-      },
-    ],
-    [isDeleting, isRowDeleting, applyingId]
+    () => (row) => {
+      const shadow = shadowById.get(row.id);
+      const items = [];
+      if (shadow && !row.isSystem) {
+        items.push({
+          label: `Move above (#${shadow.suggestedPriority})`,
+          icon: <ArrowUp size={14} />,
+          disabled: isDeleting || isRowDeleting || applyingPack || !!movingId,
+          onClick: () => handleMoveAbove(row, shadow.suggestedPriority),
+        });
+      }
+      if (!row.isSystem) {
+        items.push({
+          label: 'Delete',
+          icon: <Trash2 size={14} />,
+          danger: true,
+          disabled: isDeleting || isRowDeleting || applyingPack,
+          onClick: () => setRowDelete(row),
+        });
+      }
+      return items;
+    },
+    [shadowById, isDeleting, isRowDeleting, applyingPack, movingId, handleMoveAbove]
   );
 
   const columns = useMemo(
     () => [
+      {
+        id: 'priority',
+        header: '#',
+        width: 72,
+        sortable: true,
+        cell: ({ row: r }) => (
+          <span className="font-mono text-xs text-fg-muted">#{r.priority}</span>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        width: 112,
+        sortable: true,
+        cell: ({ row: r }) => (
+          <Badge tone={r.action === 'ACCEPT' ? 'success' : 'danger'}>
+            {r.action === 'ACCEPT' ? 'Allow' : 'Block'}
+          </Badge>
+        ),
+      },
       {
         id: 'name',
         header: 'Rule',
         sortable: true,
         cell: ({ row }) => (
           <ResponsiveStack direction="row" gap={2} align="center">
-            <StatusDot
-              status={row.action === 'ACCEPT' ? 'online' : 'offline'}
-              label={null}
-            />
             <span className="truncate font-medium text-fg">
               {row.displayName}
             </span>
@@ -767,352 +730,393 @@ const DepartmentSecurityTab = ({ department }) => {
       {
         id: 'direction',
         header: 'Direction',
-        width: 132,
-        sortable: true,
-        cell: ({ row: r }) => {
-          const d = String(r.direction || '').toUpperCase();
-          const label =
-            d === 'IN' || d === 'INGRESS' || d === 'INBOUND'
-              ? '↓ Incoming'
-              : d === 'OUT' || d === 'EGRESS' || d === 'OUTBOUND'
-                ? '↑ Outgoing'
-                : '⇅ Both';
-          return (
-            <span className="text-xs font-medium text-fg-muted whitespace-nowrap">
-              {label}
-            </span>
-          );
-        },
-      },
-      {
-        id: 'protocol',
-        header: 'Protocol',
-        width: 134,
+        width: 140,
         sortable: true,
         cell: ({ row: r }) => (
-          <span className="font-mono text-xs uppercase">
-            {(r.protocol || 'ALL').toUpperCase()}
+          <span className="text-xs font-medium text-fg-muted whitespace-nowrap">
+            {r.directionNorm === 'IN'
+              ? '↓ Incoming'
+              : r.directionNorm === 'OUT'
+                ? '↑ Outgoing'
+                : '⇄ Both'}
+          </span>
+        ),
+      },
+      {
+        id: 'cidr',
+        header: 'Source / Dest',
+        width: 135,
+        cell: ({ row: r }) => (
+          <span className="font-mono text-xs text-fg-muted whitespace-nowrap">
+            {r.directionNorm === 'IN'
+              ? r.srcCidr
+              : r.directionNorm === 'OUT'
+                ? r.dstCidr
+                : 'Any'}
           </span>
         ),
       },
       {
         id: 'port',
-        header: 'Port',
-        width: 152,
-        sortable: true,
+        header: 'Protocol / Port',
+        width: 165,
         cell: ({ row: r }) => (
           <span className="font-mono text-xs whitespace-nowrap">
-            {formatFriendlyPort(r.port)}
+            {r.protocol === 'all' && formatFriendlyPort(r.port) === 'All ports'
+              ? 'ALL · All ports'
+              : `${r.protocol.toUpperCase()} · ${formatFriendlyPort(r.port)}`}
           </span>
         ),
       },
       {
-        id: 'action',
-        header: 'Action',
-        width: 108,
-        sortable: true,
-        cell: ({ row: r }) =>
-          r.action === 'ACCEPT' ? (
-            <Badge tone="success">Allow</Badge>
+        id: 'status',
+        header: 'Status',
+        width: 130,
+        cell: ({ row: r }) => {
+          const shadow = shadowById.get(r.id);
+          return shadow ? (
+            <Badge tone="warning" icon={<AlertTriangle size={11} />}>
+              Bypassed #{shadow.byRule.priority}
+            </Badge>
           ) : (
-            <Badge tone="danger">Block</Badge>
-          ),
-      },
-      {
-        id: 'priority',
-        header: 'Priority',
-        width: 112,
-        sortable: true,
-        align: 'right',
-        cell: ({ row: r }) => (
-          <span className="font-mono text-xs text-fg-muted">{r.priority}</span>
-        ),
+            <span className="text-xs text-fg-subtle">Active</span>
+          );
+        },
       },
     ],
-    []
+    [shadowById]
   );
 
   if (loading && rules.length === 0) {
     return (
-      <Page>
-        <Skeleton width="100%" height={180} />
-        <Skeleton width="100%" height={160} />
-        <Skeleton width="100%" height={240} />
-      </Page>
+      <ResponsiveStack direction="col" gap={4}>
+        <Skeleton width="100%" height={88} />
+        <ResponsiveGrid columns={{ base: 1, xl: 2 }} gap={4}>
+          <Skeleton width="100%" height={220} />
+          <Skeleton width="100%" height={220} />
+        </ResponsiveGrid>
+      </ResponsiveStack>
     );
   }
 
   if (error) {
     return (
-      <Page>
-        <Alert
-          tone="danger"
-          title="Firewall unavailable"
-          actions={
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<RefreshCw size={14} />}
-              onClick={refetch}
-            >
-              Retry
-            </Button>
-          }
-        >
-          We couldn&apos;t load the firewall rules for this department.
-        </Alert>
-      </Page>
+      <Alert
+        tone="danger"
+        title="Firewall unavailable"
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<RefreshCw size={14} />}
+            onClick={refetch}
+          >
+            Retry
+          </Button>
+        }
+      >
+        We couldn&apos;t load the firewall rules for this department.
+      </Alert>
     );
   }
 
+  const busy = isDeleting || isRowDeleting || applyingPack || !!applyingModeId;
+
   return (
     <>
-      <Page>
-        {/* Visual Protection Posture Hero Card */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<PostureIcon size={22} />}
-          leadingIconTone={posture.iconTone}
-          title={
-            <ResponsiveStack direction="row" gap={2} align="center" wrap>
-              <span>Protection Posture</span>
-              <Badge tone={posture.badgeTone}>{posture.status}</Badge>
-            </ResponsiveStack>
-          }
-          description={posture.summary}
-          footer={
-            <ResponsiveStack direction="row" justify="between" align="center" wrap gap={2}>
-              <span className="text-xs text-fg-muted">
-                Applies automatically to every desktop in{' '}
-                <strong className="text-fg">
-                  {department?.name || 'this department'}
-                </strong>
-                .
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Pencil size={14} />}
-                disabled={!!applyingModeId}
-                onClick={() => setPolicyOpen(true)}
-              >
-                Edit policy
-              </Button>
-            </ResponsiveStack>
-          }
-        >
-          <div className="space-y-2">
-            <span className="text-xs font-medium text-fg-muted">
-              1-click protection mode
-            </span>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {QUICK_MODES.map((mode) => {
-                const ModeIcon = mode.icon;
-                const isActive =
-                  policyKey === mode.policy && policyCfgId === mode.config;
-                const isBusy = applyingModeId === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    disabled={!!applyingModeId}
-                    onClick={() => handleQuickModeClick(mode)}
-                    className={`text-left rounded-xl border p-3.5 transition-colors flex flex-col gap-2 disabled:opacity-60 ${
-                      isActive
-                        ? 'border-[rgb(var(--harbor-accent))] bg-[rgb(var(--harbor-accent)/0.10)]'
-                        : 'border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] hover:border-[rgb(var(--harbor-accent)/0.55)] hover:bg-[rgb(var(--harbor-accent)/0.05)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0 ${
-                            isActive
-                              ? 'bg-[rgb(var(--harbor-accent)/0.2)] text-[rgb(var(--harbor-accent))]'
-                              : mode.risky
-                                ? 'bg-amber-500/10 text-amber-400'
-                                : 'bg-sky-500/10 text-sky-400'
-                          }`}
-                        >
-                          <ModeIcon size={15} />
-                        </span>
-                        <span className="text-sm font-semibold text-fg truncate">
-                          {mode.title}
-                        </span>
-                      </div>
-                      {isBusy ? (
-                        <Badge tone="purple">Applying…</Badge>
-                      ) : isActive ? (
-                        <Badge tone="success" icon={<Check size={11} />}>
-                          Active
-                        </Badge>
-                      ) : mode.badge ? (
-                        <Badge tone={mode.risky ? 'warning' : 'info'}>
-                          {mode.badge}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-fg-muted m-0 leading-relaxed">
-                      {mode.description}
-                    </p>
-                  </button>
-                );
-              })}
+      <ResponsiveStack direction="col" gap={4}>
+        {/* 1. Compact Posture Bar */}
+        <Card variant="default" spotlight={false} glow={false}>
+          <ResponsiveStack direction="col" gap={2.5}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={posture.badgeTone} icon={<PostureIcon size={12} />}>
+                  {posture.status}
+                </Badge>
+                <SegmentedControl
+                  size="sm"
+                  value={activeQuickMode}
+                  onChange={handleQuickModeSelect}
+                  items={QUICK_MODES.map((m) => ({
+                    value: m.id,
+                    label: applyingModeId === m.id ? 'Applying…' : m.label,
+                  }))}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<SlidersHorizontal size={13} />}
+                  disabled={busy}
+                  onClick={() => setPolicyOpen(true)}
+                >
+                  Fine-tune
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Layers size={13} />}
+                  disabled={busy}
+                  onClick={() => setPackOpen(true)}
+                >
+                  Apply pack
+                </Button>
+                <SegmentedControl
+                  size="sm"
+                  value={viewMode}
+                  onChange={setViewMode}
+                  items={[
+                    { value: 'simple', label: 'Simple', icon: <Columns2 size={12} /> },
+                    { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
+                  ]}
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Plus size={14} />}
+                  disabled={busy}
+                  onClick={() => setCreateState({ open: true, direction: 'IN' })}
+                >
+                  Add rule
+                </Button>
+              </div>
             </div>
-          </div>
+
+            <div className="text-xs text-fg-muted">
+              Applies to{' '}
+              {resolvedDesktopCount > 0 ? (
+                <>
+                  all <strong className="text-fg">{resolvedDesktopCount}</strong>{' '}
+                  desktop{resolvedDesktopCount !== 1 ? 's' : ''}
+                </>
+              ) : (
+                'every desktop'
+              )}{' '}
+              in <strong className="text-fg">{departmentName || 'this department'}</strong> ·{' '}
+              {posture.shortSummary}
+            </div>
+          </ResponsiveStack>
         </Card>
 
-        {/* Visual Quick Security Profile Cards */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Zap size={18} />}
-          leadingIconTone="amber"
-          title="Quick security profiles"
-          description="Apply a ready-made set of rules in one click. Existing rules are kept — nothing is removed."
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {FIREWALL_TEMPLATES.map((tpl) => {
-              const meta = PROFILE_META[tpl.id] || {};
-              const Icon = meta.icon || Shield;
-              const ruleCount = expandTemplateToRules(tpl).length;
-              const isBusy = applyingId === tpl.id;
+        {posture.isOpenRisky ? (
+          <Alert tone="warning" size="sm" icon={<AlertTriangle size={14} />}>
+            Open mode allows incoming traffic by default. Use only for trusted
+            development or lab networks.
+          </Alert>
+        ) : null}
+
+        {isDeleting && deleteProgress.total > 0 ? (
+          <LoadingOverlay label="Deleting rules…" progress={deleteProgress} />
+        ) : viewMode === 'simple' ? (
+          <ResponsiveStack direction="col" gap={3}>
+            {/* 2. Bridge row(s) for INOUT (Both) rules */}
+            {bothRows.map((row) => {
+              const shadow = shadowById.get(row.id);
               return (
                 <div
-                  key={tpl.id}
-                  className="rounded-xl border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3.5 flex flex-col justify-between gap-3"
+                  key={row.id}
+                  className="rounded-xl border border-[color:var(--harbor-border-subtle)] bg-surface-raised px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
-                            meta.tone || 'bg-sky-500/10 text-sky-400'
-                          }`}
-                        >
-                          <Icon size={16} />
-                        </span>
-                        <span className="text-sm font-semibold text-fg leading-tight">
-                          {tpl.displayName}
-                        </span>
-                      </div>
-                      <Badge tone="neutral">{ruleCount} rules</Badge>
-                    </div>
-                    <p className="text-xs text-fg-muted m-0 leading-relaxed">
-                      {meta.summary || tpl.description}
-                    </p>
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <Badge tone="purple" icon={<ArrowLeftRight size={11} />}>
+                      Both
+                    </Badge>
+                    <Badge tone={row.action === 'ACCEPT' ? 'success' : 'danger'}>
+                      {row.action === 'ACCEPT' ? 'Allow' : 'Block'}
+                    </Badge>
+                    <span className="text-sm font-medium text-fg">
+                      {row.displayName}
+                    </span>
+                    <span className="font-mono text-xs text-fg-subtle">
+                      #{row.priority}
+                    </span>
                   </div>
-                  <div className="flex justify-end">
-                    <Button
-                      size="sm"
-                      variant={isBusy ? 'primary' : 'secondary'}
-                      loading={isBusy}
-                      disabled={!!applyingId}
-                      onClick={() => applyTemplate(tpl.id)}
-                    >
-                      {isBusy ? 'Applying…' : 'Apply'}
-                    </Button>
+                  <div className="flex items-center gap-1.5">
+                    {shadow ? (
+                      <>
+                        <Badge tone="warning" icon={<AlertTriangle size={11} />}>
+                          Bypassed by #{shadow.byRule.priority}
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={movingId === row.id}
+                          disabled={busy || !!movingId}
+                          onClick={() => handleMoveAbove(row, shadow.suggestedPriority)}
+                        >
+                          Move above
+                        </Button>
+                      </>
+                    ) : null}
+                    {row.isSystem ? (
+                      <Badge tone="neutral" icon={<Lock size={11} />}>
+                        System
+                      </Badge>
+                    ) : (
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        label={`Delete ${row.displayName}`}
+                        icon={<Trash2 size={14} />}
+                        disabled={busy}
+                        onClick={() => setRowDelete(row)}
+                      />
+                    )}
                   </div>
                 </div>
               );
             })}
-          </div>
-        </Card>
 
-        {/* Clean, Beginner-Friendly Rules Table */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Shield size={18} />}
-          leadingIconTone="sky"
-          title="Department rules"
-          description={`${customRuleCount} custom rule${customRuleCount !== 1 ? 's' : ''} · ${systemRuleCount} built-in safety rule${systemRuleCount !== 1 ? 's' : ''} · inherited by every desktop in ${department?.name || 'this department'}`}
-          footer={
-            <ResponsiveStack direction="row" justify="between" align="center">
-              {selectedIds.length > 0 ? (
+            {/* 3. Split Lanes: Coming In | Going Out */}
+            <div className="rounded-xl border border-[color:var(--harbor-border-subtle)] bg-surface-raised p-4 relative">
+              <ResponsiveGrid columns={{ base: 1, xl: 2 }} gap={6}>
+                {/* Left Lane: Coming In */}
+                <div className="flex flex-col gap-3 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                        <ArrowDown size={15} className="text-fg-muted" />
+                        <span>Coming In</span>
+                      </div>
+                      <p className="text-xs text-fg-muted m-0 mt-0.5">
+                        Traffic reaching your desktops
+                      </p>
+                    </div>
+                    <Badge
+                      tone={laneDefaults.incomingAllowed ? 'success' : 'danger'}
+                      className="shrink-0"
+                    >
+                      {laneDefaults.incomingLabel}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    {incomingRows.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-[color:var(--harbor-border-subtle)] px-3 py-4 text-center text-xs text-fg-subtle">
+                        No incoming exceptions — {laneDefaults.incomingLabel.toLowerCase()}.
+                      </div>
+                    ) : (
+                      incomingRows.map((row) => (
+                        <RuleLaneCard
+                          key={row.id}
+                          row={row}
+                          shadow={shadowById.get(row.id)}
+                          movingId={movingId}
+                          disabled={busy}
+                          onMoveAbove={handleMoveAbove}
+                          onDelete={setRowDelete}
+                        />
+                      ))
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setCreateState({ open: true, direction: 'IN' })}
+                    className="mt-auto rounded-lg border border-dashed border-[color:var(--harbor-border-default)] px-3 py-2 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent/50 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Plus size={13} />
+                    Add incoming rule
+                  </button>
+                </div>
+
+                {/* Right Lane: Going Out */}
+                <div className="flex flex-col gap-3 min-w-0 xl:border-l xl:border-[color:var(--harbor-border-subtle)] xl:pl-6">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                        <ArrowUp size={15} className="text-fg-muted" />
+                        <span>Going Out</span>
+                      </div>
+                      <p className="text-xs text-fg-muted m-0 mt-0.5">
+                        Traffic leaving your desktops
+                      </p>
+                    </div>
+                    <Badge
+                      tone={
+                        laneDefaults.outgoingAllowed
+                          ? 'success'
+                          : policyCfgId === 'allow_internet'
+                            ? 'info'
+                            : 'danger'
+                      }
+                      className="shrink-0"
+                    >
+                      {laneDefaults.outgoingLabel}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    {outgoingRows.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-[color:var(--harbor-border-subtle)] px-3 py-4 text-center text-xs text-fg-subtle">
+                        No outgoing exceptions — {laneDefaults.outgoingLabel.toLowerCase()}.
+                      </div>
+                    ) : (
+                      outgoingRows.map((row) => (
+                        <RuleLaneCard
+                          key={row.id}
+                          row={row}
+                          shadow={shadowById.get(row.id)}
+                          movingId={movingId}
+                          disabled={busy}
+                          onMoveAbove={handleMoveAbove}
+                          onDelete={setRowDelete}
+                        />
+                      ))
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setCreateState({ open: true, direction: 'OUT' })}
+                    className="mt-auto rounded-lg border border-dashed border-[color:var(--harbor-border-default)] px-3 py-2 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent/50 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Plus size={13} />
+                    Add outgoing rule
+                  </button>
+                </div>
+              </ResponsiveGrid>
+            </div>
+          </ResponsiveStack>
+        ) : (
+          /* Technical Table View */
+          <ResponsiveStack direction="col" gap={3}>
+            {selectedIds.length > 0 ? (
+              <div className="flex items-center justify-between rounded-lg border border-[color:var(--harbor-border-subtle)] bg-surface-raised px-3 py-2">
+                <span className="text-xs text-fg-muted">
+                  <strong className="text-fg">{selectedIds.length}</strong> selected
+                </span>
                 <Button
                   size="sm"
                   variant="destructive"
-                  icon={<Trash2 size={14} />}
+                  icon={<Trash2 size={13} />}
+                  disabled={busy}
                   onClick={() => setBulkDeleteOpen(true)}
-                  disabled={isDeleting || !!applyingId}
                 >
-                  Delete {selectedIds.length} selected
+                  Delete selected
                 </Button>
-              ) : (
-                <span />
-              )}
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus size={14} />}
-                onClick={() => setCreateOpen(true)}
-                disabled={isDeleting || !!applyingId}
-              >
-                Add rule
-              </Button>
-            </ResponsiveStack>
-          }
-        >
-          <ResponsiveStack direction="col" gap={3}>
-            {systemRuleCount > 0 ? (
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <Switch
-                  label={`Show built-in safety rules (${systemRuleCount})`}
-                  checked={showSystemRules}
-                  onChange={(e) => setShowSystemRules(e.target.checked)}
-                />
-                {!showSystemRules ? (
-                  <span className="text-xs text-fg-muted">
-                    Showing only your custom rules
-                  </span>
-                ) : null}
               </div>
             ) : null}
 
-            {isDeleting && deleteProgress.total > 0 ? (
-              <LoadingOverlay
-                label="Deleting rules…"
-                progress={deleteProgress}
-              />
-            ) : visibleRows.length === 0 ? (
+            {visibleRows.length === 0 ? (
               <EmptyState
                 variant="dashed"
                 icon={<Shield size={18} />}
-                title={
-                  systemRuleCount > 0 && !showSystemRules
-                    ? 'No custom rules yet'
-                    : 'No rules yet'
-                }
-                description={
-                  systemRuleCount > 0 && !showSystemRules
-                    ? `${systemRuleCount} built-in safety rule${systemRuleCount !== 1 ? 's are' : ' is'} active. Apply a Quick Security Profile above or add your own custom rule.`
-                    : 'Pick a Quick Security Profile above, or add your first rule manually.'
-                }
+                title="No firewall rules"
+                description="Apply a security pack or add your first custom rule."
                 actions={
-                  <ResponsiveStack direction="row" gap={2}>
-                    {systemRuleCount > 0 && !showSystemRules ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setShowSystemRules(true)}
-                      >
-                        Show built-in rules
-                      </Button>
-                    ) : null}
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Plus size={14} />}
-                      onClick={() => setCreateOpen(true)}
-                    >
-                      Add rule
-                    </Button>
-                  </ResponsiveStack>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Plus size={14} />}
+                    onClick={() => setCreateState({ open: true, direction: 'IN' })}
+                  >
+                    Add rule
+                  </Button>
                 }
               />
             ) : (
@@ -1121,15 +1125,32 @@ const DepartmentSecurityTab = ({ department }) => {
                 columns={columns}
                 rowId={(r) => r.id}
                 selectable
+                isRowSelectable={(r) => !r.isSystem}
                 selected={selectedIds}
                 onSelectionChange={setSelectedIds}
                 rowActions={rowActions}
-                defaultDensity="compact"
+                defaultDensity="comfortable"
               />
             )}
           </ResponsiveStack>
-        </Card>
-      </Page>
+        )}
+
+        {/* 4. Subtle Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          {systemRuleCount > 0 ? (
+            <Switch
+              label={`Show built-in system rules (${systemRuleCount})`}
+              checked={showSystemRules}
+              onChange={(e) => setShowSystemRules(e.target.checked)}
+            />
+          ) : (
+            <span />
+          )}
+          <span className="text-xs text-fg-subtle">
+            Evaluated top-to-bottom by priority (1 → 1000)
+          </span>
+        </div>
+      </ResponsiveStack>
 
       <PolicyEditor
         open={policyOpen}
@@ -1138,18 +1159,30 @@ const DepartmentSecurityTab = ({ department }) => {
         onSaved={handlePolicySaved}
       />
 
+      <ApplySecurityPackDialog
+        open={packOpen}
+        onClose={() => setPackOpen(false)}
+        onApply={handleApplyPack}
+        applying={applyingPack}
+        departmentName={departmentName}
+        desktopCount={resolvedDesktopCount}
+        existingRules={rules}
+      />
+
       <CreateDepartmentFirewallRuleDialog
         departmentId={departmentId}
-        isOpen={createOpen}
-        onClose={() => setCreateOpen(false)}
+        departmentName={departmentName}
+        desktopCount={resolvedDesktopCount}
+        defaultDirection={createState.direction}
+        isOpen={createState.open}
+        onClose={() => setCreateState((s) => ({ ...s, open: false }))}
         onSuccess={() => {
-          setCreateOpen(false);
+          setCreateState((s) => ({ ...s, open: false }));
           refetch();
         }}
         existingRules={rules}
       />
 
-      {/* Confirmation dialog when switching to Open mode via 1-click card */}
       <Dialog
         open={!!pendingRiskyMode}
         onClose={() => !applyingModeId && setPendingRiskyMode(null)}
@@ -1158,8 +1191,7 @@ const DepartmentSecurityTab = ({ department }) => {
         <DialogTitle>Switch to Open mode?</DialogTitle>
         <DialogDescription>
           Open mode allows all incoming and outgoing traffic to every desktop in
-          this department. Only use this for trusted lab or development
-          networks.
+          this department. Only use this for trusted lab or development networks.
         </DialogDescription>
         <DialogBody>
           <Alert tone="warning" size="sm" icon={<AlertTriangle size={14} />}>
@@ -1227,12 +1259,13 @@ const DepartmentSecurityTab = ({ department }) => {
         <DialogTitle>Delete rule?</DialogTitle>
         <DialogDescription>
           {rowDelete
-            ? `Remove "${rowDelete.displayName || 'this rule'}" from this department? This cannot be undone.`
-            : 'This action cannot be undone.'}
+            ? `Remove "${rowDelete.displayName || 'this rule'}" from this department?`
+            : 'Remove this rule?'}
         </DialogDescription>
         <DialogBody>
           <Alert tone="warning" size="sm" icon={<AlertTriangle size={14} />}>
-            Desktops inheriting this rule will lose it immediately.
+            Desktops inheriting this rule will lose it immediately. You can undo
+            from the toast notification right after deleting.
           </Alert>
         </DialogBody>
         <DialogButtons align="end">

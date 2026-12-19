@@ -2,15 +2,14 @@ import {
   Bento,
   BentoItem,
   Card,
-  Container,
+  Page,
   ResponsiveStack,
   Skeleton,
 } from '@infinibay/harbor';
 
 const LoadingState = () => {
   return (
-    <Container size="xl" padded>
-      <ResponsiveStack direction="col" gap={6}>
+    <Page>
         <Card variant="default" spotlight={false} glow={false}>
           <ResponsiveStack direction="col" gap={3}>
             <ResponsiveStack direction="row" gap={3} align="center">
@@ -39,8 +38,7 @@ const LoadingState = () => {
             </BentoItem>
           ))}
         </Bento>
-      </ResponsiveStack>
-    </Container>
+    </Page>
   );
 };
 

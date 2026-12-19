@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import {
   Camera,
@@ -31,8 +31,10 @@ import {
 import { toast } from 'sonner';
 
 import { StatusChip } from '@/components/common/StatusChip';
+import { useOpenConsole } from '@/hooks/useOpenConsole';
 import { POOLS_QUERY, SCALE_POOL } from '@/app/pools/_components/pools-gql';
-import { BULK_DEPT_VM_ACTION_M } from './departmentGql';
+import { BULK_DEPT_VM_ACTION_M, DEPARTMENT_DNS_Q } from './departmentGql';
+import { buildVmDnsHostname, resolveDepartmentDnsDomain } from '@/utils/privateDns';
 
 const DepartmentDesktopsTab = ({
   department,
@@ -52,12 +54,42 @@ const DepartmentDesktopsTab = ({
   const [copiedIp, setCopiedIp] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(null);
   const [spawningPoolId, setSpawningPoolId] = useState(null);
+  const openConsole = useOpenConsole();
 
   const [bulkAction] = useMutation(BULK_DEPT_VM_ACTION_M);
   const { data: poolsData, refetch: refetchPools } = useQuery(POOLS_QUERY, {
     fetchPolicy: 'cache-and-network',
   });
+  const { data: deptDnsData } = useQuery(DEPARTMENT_DNS_Q, {
+    variables: { id: department?.id },
+    skip: !department?.id,
+    fetchPolicy: 'cache-and-network',
+  });
   const [scalePool] = useMutation(SCALE_POOL);
+
+  const dnsDept = deptDnsData?.department;
+  const privateDnsDomain =
+    dnsDept?.privateDnsEnabled !== false && (dnsDept || department)
+      ? resolveDepartmentDnsDomain(dnsDept || department)
+      : null;
+
+  const dnsHostnameById = useMemo(() => {
+    const map = new Map();
+    for (const m of deptDnsData?.machines || []) {
+      if (m.id && m.dnsHostname) map.set(m.id, m.dnsHostname);
+    }
+    return map;
+  }, [deptDnsData?.machines]);
+
+  const getVmDnsName = useCallback(
+    (vm) =>
+      vm?.localIP
+        ? buildVmDnsHostname(vm.name, privateDnsDomain, {
+            dnsHostname: vm.dnsHostname || dnsHostnameById.get(vm.id) || null,
+          })
+        : null,
+    [privateDnsDomain, dnsHostnameById],
+  );
 
   const deptPools = useMemo(
     () => (poolsData?.pools || []).filter((p) => p.departmentId === department?.id),
@@ -81,14 +113,16 @@ const DepartmentDesktopsTab = ({
       const owner = vm.user
         ? `${vm.user.firstName || ''} ${vm.user.lastName || ''} ${vm.user.email || ''}`
         : '';
+      const dnsName = getVmDnsName(vm);
       return (
         (vm.name || '').toLowerCase().includes(q) ||
         (vm.os || '').toLowerCase().includes(q) ||
         (vm.localIP || '').toLowerCase().includes(q) ||
+        (dnsName || '').toLowerCase().includes(q) ||
         owner.toLowerCase().includes(q)
       );
     });
-  }, [machines, search, statusFilter]);
+  }, [machines, search, statusFilter, getVmDnsName]);
 
   const allSelected =
     filtered.length > 0 && filtered.every((vm) => selectedIds.includes(vm.id));
@@ -357,13 +391,22 @@ const DepartmentDesktopsTab = ({
                     <td className="py-2.5 px-2">
                       <div className="flex items-center gap-2.5">
                         <StatusChip
-                          status={isRunning ? 'online' : 'offline'}
-                          label={isRunning ? 'Running' : vm.status || 'Stopped'}
+                          status={
+                            isRunning
+                              ? 'online'
+                              : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
+                                ? 'degraded'
+                                : (vm.status || '').toLowerCase() === 'starting'
+                                  ? 'provisioning'
+                                  : (vm.status || '').toLowerCase() === 'error'
+                                    ? 'error'
+                                    : 'offline'
+                          }
                         />
                         <div>
                           <div className="font-semibold text-fg">{vm.name}</div>
                           <div className="text-xs text-fg-muted">
-                            {vm.os || 'Desktop'} · {nodeNameById[vm.nodeId] || 'master'}
+                            <span className="capitalize">{vm.os || 'Desktop'}</span> · {nodeNameById[vm.nodeId] || 'master'}
                           </div>
                         </div>
                       </div>
@@ -384,21 +427,41 @@ const DepartmentDesktopsTab = ({
                       className="py-2.5 px-2 font-mono text-xs"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {vm.localIP ? (
-                        <button
-                          type="button"
-                          onClick={() => copyIp(vm.localIP)}
-                          className="inline-flex items-center gap-1 text-fg-muted hover:text-fg"
-                          title="Copy IP"
-                        >
-                          <span>{vm.localIP}</span>
-                          {copiedIp === vm.localIP ? (
-                            <Check size={12} className="text-emerald-400" />
-                          ) : (
-                            <Copy size={11} />
-                          )}
-                        </button>
-                      ) : (
+                      {vm.localIP ? (() => {
+                        const dnsName = getVmDnsName(vm);
+                        return (
+                          <div className="flex flex-col items-start gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => copyIp(vm.localIP)}
+                              className="inline-flex items-center gap-1 text-fg-muted hover:text-fg"
+                              title="Copy IP"
+                            >
+                              <span>{vm.localIP}</span>
+                              {copiedIp === vm.localIP ? (
+                                <Check size={12} className="text-emerald-400" />
+                              ) : (
+                                <Copy size={11} />
+                              )}
+                            </button>
+                            {dnsName ? (
+                              <button
+                                type="button"
+                                onClick={() => copyIp(dnsName)}
+                                className="inline-flex items-center gap-1 text-[11px] text-fg-subtle hover:text-fg"
+                                title={`Copy ${dnsName}`}
+                              >
+                                <span>{dnsName}</span>
+                                {copiedIp === dnsName ? (
+                                  <Check size={10} className="text-emerald-400" />
+                                ) : (
+                                  <Copy size={10} className="opacity-70" />
+                                )}
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })() : (
                         <span className="text-fg-muted">—</span>
                       )}
                     </td>
@@ -413,9 +476,7 @@ const DepartmentDesktopsTab = ({
                               size="sm"
                               variant="primary"
                               icon={<ExternalLink size={12} />}
-                              onClick={() =>
-                                window.open(`/console/${vm.id}`, '_blank', 'noopener,noreferrer')
-                              }
+                              onClick={() => openConsole(vm, vm.configuration?.graphic)}
                             >
                               Connect
                             </Button>
@@ -491,12 +552,32 @@ const DepartmentDesktopsTab = ({
                       </button>
                     </div>
                     <StatusChip
-                      status={isRunning ? 'online' : 'offline'}
-                      label={isRunning ? 'Running' : vm.status || 'Stopped'}
+                      status={
+                        isRunning
+                          ? 'online'
+                          : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
+                            ? 'degraded'
+                            : (vm.status || '').toLowerCase() === 'starting'
+                              ? 'provisioning'
+                              : (vm.status || '').toLowerCase() === 'error'
+                                ? 'error'
+                                : 'offline'
+                      }
                     />
                   </div>
                 }
-                description={`${vm.os || 'Desktop'} · ${vm.cpuCores || 0} vCPU · ${vm.ramGB || 0} GB RAM${vm.localIP ? ` · ${vm.localIP}` : ''}`}
+                description={(() => {
+                  const dnsName = getVmDnsName(vm);
+                  return [
+                    vm.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : 'Desktop',
+                    `${vm.cpuCores || 0} vCPU`,
+                    `${vm.ramGB || 0} GB RAM`,
+                    vm.localIP,
+                    dnsName,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                })()}
                 footer={
                   <div className="flex items-center justify-between gap-2">
                     {hasGpu ? (
@@ -512,9 +593,7 @@ const DepartmentDesktopsTab = ({
                           size="sm"
                           variant="primary"
                           icon={<ExternalLink size={12} />}
-                          onClick={() =>
-                            window.open(`/console/${vm.id}`, '_blank', 'noopener,noreferrer')
-                          }
+                          onClick={() => openConsole(vm, vm.configuration?.graphic)}
                         >
                           Connect
                         </Button>

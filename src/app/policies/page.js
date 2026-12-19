@@ -63,9 +63,39 @@ import { RolesTab } from './_components/roles-tab';
 import { UsersTab } from './_components/users-tab';
 import { DepartmentsTab } from './_components/departments-tab';
 import { AuditTab } from './_components/audit-tab';
+import { parseApolloError } from '@/app/events/_components/audit-utils';
+import { usePageHeader } from '@/hooks/usePageHeader';
 
 export default function PoliciesListPage() {
   const router = useRouter();
+  usePageHeader({
+    breadcrumbs: [
+      { label: 'Home', href: '/overview' },
+      { label: 'Roles & Permissions', isCurrent: true },
+    ],
+    helpConfig: {
+      title: 'Roles & Permissions',
+      description: 'Control what operators and users can view, edit, and run across Infinibay.',
+      icon: <ShieldCheck size={20} />,
+      sections: [
+        {
+          id: 'what',
+          title: 'What it is',
+          content: 'Policies define reusable roles, per-user overrides, and department-scoped access. Every change is recorded in the Audit log tab.',
+        },
+        {
+          id: 'when',
+          title: 'When to use it',
+          content: 'Create custom roles to delegate department administration without granting full Super Admin access.',
+        },
+        {
+          id: 'action',
+          title: 'Recommended action',
+          content: 'Pick a role on the left to inspect its permissions, or click + New to create a scoped role.',
+        },
+      ],
+    },
+  }, []);
 
   const {
     data: users,
@@ -347,6 +377,7 @@ export default function PoliciesListPage() {
   const [newDeptRole, setNewDeptRole] = useState('MEMBER');
   const [savingMember, setSavingMember] = useState(false);
   const [audit, setAudit] = useState([]);
+  const [auditHasMore, setAuditHasMore] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState(null);
 
@@ -413,15 +444,32 @@ export default function PoliciesListPage() {
     setAuditLoading(true);
     setAuditError(null);
     try {
-      const { data } = await client.query({
+      const res = await client.query({
         query: AUDIT_Q,
-        variables: { input: { limit: 100 } },
-        fetchPolicy: force ? 'network-only' : 'cache-first'
+        variables: { filter: { categories: ['policy'] }, limit: 100 },
+        fetchPolicy: force ? 'network-only' : 'cache-first',
+        errorPolicy: 'none',
       });
-      setAudit(data?.policyAuditLog ?? []);
+      if (res.error) throw res.error;
+      const items = res.data?.auditEvents?.items ?? [];
+      setAuditHasMore(Boolean(res.data?.auditEvents?.hasMore));
+      setAudit(
+        items.map((item) => ({
+          id: item.id,
+          createdAt: item.timestamp,
+          actorName: item.actorName || item.actorEmail || 'System',
+          action: item.action,
+          targetType: item.resourceType,
+          targetId: item.resourceId,
+          summary: item.summary,
+          metadata: item.metadata,
+        }))
+      );
     } catch (err) {
+      const parsed = parseApolloError(err);
+      if (parsed?.isAbort) return;
       // Distinguish a failed fetch from a genuinely empty log.
-      setAuditError(err?.message || 'Could not load the audit log');
+      setAuditError(parsed?.message || 'Could not load the audit log');
     } finally {
       setAuditLoading(false);
     }
@@ -689,7 +737,7 @@ export default function PoliciesListPage() {
         <PageHeader
           title="Roles & Permissions"
           count="action-based access"
-          description="Define roles from the permission registry, assign them to users, layer per-user overrides, and manage department-scoped roles — all audited."
+          description="Define roles, assign them to users, layer per-user overrides, and manage department-scoped access — all audited."
           primary={
             <Button variant="primary" onClick={() => router.push('/users')}>
               <Users size={14} />
@@ -842,7 +890,7 @@ export default function PoliciesListPage() {
 
           {/* Audit log */}
           <TabPanel value="audit" className="flex flex-col gap-4">
-            {audit.length >= 100 ? (
+            {auditHasMore && !auditError ? (
               <Alert tone="info">
                 Showing the most recent 100 changes. Older history is not loaded.
               </Alert>

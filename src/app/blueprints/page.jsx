@@ -14,6 +14,7 @@ import {
   Trash2,
   RefreshCw,
   AlertCircle,
+  ChevronRight,
   Monitor,
 } from 'lucide-react';
 import {
@@ -34,9 +35,11 @@ import {
   ContextMenu,
   Menu,
   MenuItem,
+  Badge,
 } from '@infinibay/harbor';
 import { PageHeader } from '@/components/common/PageHeader';
 import { OsIcon } from '@/components/common/OsBadge';
+import { formatVramRange } from './lib/blueprint-model';
 
 // Create/Edit drawers retired in favour of dedicated pages — see
 // /blueprints/new and /blueprints/[id]/edit. Keeping the category
@@ -105,8 +108,21 @@ function BlueprintRow({ template, onEdit, onDelete }) {
         )}
       </div>
       <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="font-medium truncate">{template.name}</span>
+          {template.status === 'draft' ? (
+            <Badge tone="warning" size="sm">Draft</Badge>
+          ) : null}
+          {template.gpuEnabled ? (
+            <Badge tone="accent" size="sm">
+              InfiniGPU {formatVramRange(template.gpuVramMinMb, template.gpuVramMaxMb, template.gpuMode)}
+            </Badge>
+          ) : null}
+          {template.goldenImage?.status === 'published' ? (
+            <Badge tone="success" size="sm">
+              Baked · ~{template.estimatedBootSec || 14}s
+            </Badge>
+          ) : null}
           {inUse ? (
             <span className="text-fg-muted text-xs shrink-0">
               · {template.totalMachines} in use
@@ -121,7 +137,7 @@ function BlueprintRow({ template, onEdit, onDelete }) {
       </div>
       <div className="hidden sm:flex items-center gap-1.5 font-mono text-xs text-fg-muted whitespace-nowrap">
         <span className="text-fg">{template.cores}</span>
-        <span className="text-fg-subtle">c</span>
+        <span className="text-fg-subtle">vCPU</span>
         <span className="text-fg-subtle">·</span>
         <span className="text-fg">{template.ram}</span>
         <span className="text-fg-subtle">GB</span>
@@ -167,6 +183,7 @@ function BlueprintRow({ template, onEdit, onDelete }) {
           />
         )}
       </div>
+      <ChevronRight size={14} className="text-fg-subtle shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
     </div>
     </ContextMenu>
   );
@@ -365,21 +382,37 @@ export default function TemplatesPage() {
       title="Blueprints"
       count={countText}
       secondary={
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label="Refresh"
-          icon={<RefreshCw size={14} />}
-          onClick={handleRefresh}
-          disabled={loading}
-        />
+        <div className="flex items-center gap-2">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label="Refresh"
+            icon={<RefreshCw size={14} />}
+            onClick={handleRefresh}
+            disabled={loading}
+          />
+          <CreateCategoryDialog>
+            <Button size="sm" variant="secondary" icon={<Plus size={14} />}>
+              New Category
+            </Button>
+          </CreateCategoryDialog>
+        </div>
       }
       primary={
-        <CreateCategoryDialog>
-          <Button size="sm" variant="primary" icon={<Plus size={14} />}>
-            New Category
-          </Button>
-        </CreateCategoryDialog>
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<Plus size={14} />}
+          onClick={() =>
+            router.push(
+              categories?.[0]?.id
+                ? `/blueprints/new?category=${categories[0].id}`
+                : '/blueprints/new'
+            )
+          }
+        >
+          New Blueprint
+        </Button>
       }
     />
   );
@@ -457,7 +490,7 @@ export default function TemplatesPage() {
                   </div>
                   {category.description ? (
                     <span className="text-fg-muted text-xs">
-                      {category.description}
+                      {category.description.replace(/machine templates/gi, 'blueprints')}
                     </span>
                   ) : null}
                 </div>

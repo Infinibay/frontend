@@ -309,7 +309,7 @@ export function DesktopListView({
       {
         id: 'node',
         header: 'Node',
-        width: 135,
+        width: 190,
         cell: ({ row }) => {
           const nodeId = row._raw?.nodeId;
           const nodeName = nodeId ? nodeNameById[nodeId] || nodeId : null;

@@ -46,12 +46,12 @@ function timeAgo(ts) {
 
 function StatusIcon({ status }) {
   if (status === 'success') {
-    return <CheckCircle2 size={16} style={{ color: '#34d399' }} />;
+    return <CheckCircle2 size={16} className="text-success" />;
   }
   if (status === 'error') {
-    return <AlertCircle size={16} style={{ color: '#fb7185' }} />;
+    return <AlertCircle size={16} className="text-danger" />;
   }
-  return <Loader2 size={16} className="animate-spin" style={{ color: '#38bdf8' }} />;
+  return <Loader2 size={16} className="animate-spin text-info" />;
 }
 
 function TaskRow({ task, onDismiss }) {
@@ -67,7 +67,7 @@ function TaskRow({ task, onDismiss }) {
         padding: '10px 12px',
         borderRadius: 10,
         background: 'rgb(var(--harbor-bg-elev-1))',
-        border: '1px solid rgb(var(--harbor-border-subtle))',
+        border: '1px solid var(--harbor-border-subtle)',
       }}
     >
       <div style={{ paddingTop: 1 }}>
@@ -76,12 +76,12 @@ function TaskRow({ task, onDismiss }) {
 
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <KindIcon size={12} style={{ color: 'rgb(var(--harbor-fg-muted))', flexShrink: 0 }} />
+          <KindIcon size={12} style={{ color: 'rgb(var(--harbor-text-muted))', flexShrink: 0 }} />
           <span
             style={{
               fontSize: 13,
               fontWeight: 600,
-              color: 'rgb(var(--harbor-fg))',
+              color: 'rgb(var(--harbor-text))',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
@@ -89,7 +89,7 @@ function TaskRow({ task, onDismiss }) {
           >
             {task.title}
           </span>
-          <span style={{ marginLeft: 'auto', fontSize: 11, color: 'rgb(var(--harbor-fg-muted))', flexShrink: 0 }}>
+          <span style={{ marginLeft: 'auto', fontSize: 11, color: 'rgb(var(--harbor-text-muted))', flexShrink: 0 }}>
             {timeAgo(task.updatedAt)}
           </span>
         </div>
@@ -97,7 +97,7 @@ function TaskRow({ task, onDismiss }) {
         <div
           style={{
             fontSize: 12,
-            color: task.status === 'error' ? '#fb7185' : 'rgb(var(--harbor-fg-muted))',
+            color: task.status === 'error' ? 'rgb(var(--harbor-danger))' : 'rgb(var(--harbor-text-muted))',
             marginTop: 2,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -130,7 +130,7 @@ function TaskRow({ task, onDismiss }) {
             background: 'transparent',
             border: 'none',
             cursor: 'pointer',
-            color: 'rgb(var(--harbor-fg-muted))',
+            color: 'rgb(var(--harbor-text-muted))',
             padding: 2,
             lineHeight: 0,
             borderRadius: 6,
@@ -231,14 +231,14 @@ export function BackgroundTasksMenu() {
               alignItems: 'center',
               gap: 8,
               padding: '12px 14px',
-              borderBottom: '1px solid rgb(var(--harbor-border-subtle))',
+              borderBottom: '1px solid var(--harbor-border-subtle)',
             }}
           >
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--harbor-fg))' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--harbor-text))' }}>
               Background tasks
             </span>
             {running > 0 ? (
-              <span style={{ fontSize: 12, color: 'rgb(var(--harbor-fg-muted))' }}>
+              <span style={{ fontSize: 12, color: 'rgb(var(--harbor-text-muted))' }}>
                 {running} running
               </span>
             ) : null}
@@ -252,7 +252,7 @@ export function BackgroundTasksMenu() {
                   border: 'none',
                   cursor: 'pointer',
                   fontSize: 12,
-                  color: 'rgb(var(--harbor-fg-muted))',
+                  color: 'rgb(var(--harbor-text-muted))',
                   padding: '2px 4px',
                 }}
               >

@@ -33,6 +33,7 @@
     "dompurify": "^3.4.1",
     "framer-motion": "^12.38.0",
     "graphql": "^16.9.0",
+    "graphql-ws": "^6.5.0",
     "js-yaml": "^4.1.0",
     "lucide-react": "^1.8.0",
     "next": "^16.2.6",

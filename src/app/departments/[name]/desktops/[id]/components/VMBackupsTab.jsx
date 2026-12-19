@@ -7,7 +7,6 @@ import {
   DataTable,
   EmptyState,
   LoadingOverlay,
-  Page,
   Progress,
   ResponsiveStack,
   Switch,
@@ -495,17 +494,17 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
 
   if (isInitialLoading) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <Card variant="default" spotlight={false} glow={false}>
           <LoadingOverlay label="Loading backups…" />
         </Card>
-      </Page>
+      </ResponsiveStack>
     );
   }
 
   if (backupsQ.error) {
     return (
-      <Page>
+      <ResponsiveStack direction="col" gap={6}>
         <Alert
           tone="danger"
           icon={<AlertTriangle size={14} />}
@@ -521,7 +520,7 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
           }>
           {backupsQ.error.message}
         </Alert>
-      </Page>
+      </ResponsiveStack>
     );
   }
 
@@ -581,7 +580,7 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
   };
 
   return (
-    <Page>
+    <ResponsiveStack direction="col" gap={6}>
       <Card
         variant="default"
         spotlight={false}
@@ -866,7 +865,7 @@ const VMBackupsTab = ({ vmId, vmStatus }) => {
         onConfirm={onConfirmDeleteSchedule}
         loading={deleteScheduleState.loading}
       />
-    </Page>
+    </ResponsiveStack>
   );
 };
 

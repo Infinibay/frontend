@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   EmptyState,
-  Page,
   ResponsiveStack,
   Spinner,
 } from '@infinibay/harbor';
@@ -313,7 +312,7 @@ export default function VMInstallLogsTab({
   };
 
   return (
-    <Page>
+    <ResponsiveStack direction="col" gap={6}>
       <Card
         variant="default"
         spotlight={false}
@@ -396,7 +395,7 @@ export default function VMInstallLogsTab({
             direction={{ base: 'col', md: 'row' }}
             gap={3}
             justify="between"
-            align={{ base: 'stretch', md: 'center' }}
+            className="items-stretch md:items-center"
           >
             <ResponsiveStack direction="row" gap={2} align="center" wrap>
               {FILTERS.map((item) => {
@@ -530,6 +529,6 @@ export default function VMInstallLogsTab({
           )}
         </ResponsiveStack>
       </Card>
-    </Page>
+    </ResponsiveStack>
   );
 }
