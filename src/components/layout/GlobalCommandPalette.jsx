@@ -293,7 +293,7 @@ export function GlobalCommandPalette() {
         label: 'Go to Sessions',
         section: 'Navigate',
         icon: <Terminal size={14} />,
-        keywords: ['agent', 'connections', 'live', 'infiniservice'],
+        keywords: ['agent', 'connections', 'live', 'infinibay agent'],
         action: () => go('/sessions'),
       },
       {

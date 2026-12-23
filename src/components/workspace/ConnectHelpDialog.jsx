@@ -76,7 +76,7 @@ export function ConnectHelpDialog({
     }
     return {
       primaryDownload: {
-        label: 'Download InfiniGPU Client',
+        label: 'Download Infinibay Client',
         url: releasesUrl,
         note: 'Available for Windows (.exe), macOS (.dmg), and Linux (.deb / .AppImage).',
       },
@@ -117,7 +117,7 @@ export function ConnectHelpDialog({
     <Dialog open={open} onClose={onClose} size="md">
       <DialogTitle>How to connect to your desktop</DialogTitle>
       <DialogDescription>
-        Use the native <strong>InfiniGPU Client</strong> for 1-click,
+        Use the native <strong>Infinibay Client</strong> for 1-click,
         GPU-accelerated streaming, or Remote Viewer (SPICE) for legacy SPICE
         desktops.
       </DialogDescription>
@@ -143,7 +143,7 @@ export function ConnectHelpDialog({
                 </div>
                 <ol className="list-decimal list-inside space-y-1.5 text-sm text-fg">
                   <li>
-                    Install the <strong>InfiniGPU Client</strong> once using the
+                    Install the <strong>Infinibay Client</strong> once using the
                     installer below. It registers{' '}
                     <code className="text-xs">infinibay://</code> links and{' '}
                     <code className="text-xs">.infinibay</code> files
@@ -160,7 +160,7 @@ export function ConnectHelpDialog({
                 <ResponsiveStack direction="col" gap={3}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                      Download InfiniGPU Client
+                      Download Infinibay Client
                     </span>
                     <span className="text-xs text-fg-subtle">
                       USB 3.0 · Audio/Mic · Drag &amp; drop files

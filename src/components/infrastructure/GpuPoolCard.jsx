@@ -42,7 +42,7 @@ export function GpuPoolCard({ compact = false }) {
       <div
         className={
           compact
-            ? 'flex items-center justify-between pb-2 border-b border-white/5'
+            ? 'flex items-center justify-between pb-2 border-b border-border-subtle'
             : 'flex items-center justify-between gap-2'
         }
       >
@@ -114,7 +114,7 @@ export function GpuPoolCard({ compact = false }) {
             return (
               <div
                 key={gpu.renderNode || gpu.pciBus}
-                className="rounded-md border border-white/10 bg-white/[0.02] p-3 flex flex-col gap-2"
+                className="rounded-md border border-border-subtle bg-surface-sunken p-3 flex flex-col gap-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">

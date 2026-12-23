@@ -40,9 +40,14 @@ function WizardContent({ children, onComplete, initialValues = {}, sidePanel = n
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const { setFieldError, clearAllErrors, clearFieldError } = useFormError();
 
-  const steps = React.useMemo(() => React.Children.toArray(children), [children]);
-  const isLastStep = currentStep === steps.length - 1;
-  const currentStepElement = steps[currentStep];
+  const allSteps = React.useMemo(() => React.Children.toArray(children), [children]);
+  const steps = React.useMemo(
+    () => allSteps.filter((step) => !step?.props?.skip?.(values)),
+    [allSteps, values],
+  );
+  const safeStep = Math.min(currentStep, Math.max(steps.length - 1, 0));
+  const isLastStep = safeStep === steps.length - 1;
+  const currentStepElement = steps[safeStep];
 
   React.useEffect(() => {
     debug.info('initialization', 'Wizard initialized:', {
@@ -183,7 +188,7 @@ function WizardContent({ children, onComplete, initialValues = {}, sidePanel = n
 
   const currentStepConfig = getStepConfig(
     currentStepElement.props.id,
-    currentStep,
+    safeStep,
   );
 
   const stepperSteps = steps.map((s, i) => {
@@ -195,7 +200,7 @@ function WizardContent({ children, onComplete, initialValues = {}, sidePanel = n
     <WizardContext.Provider value={contextValue}>
       <ResponsiveStack direction="col" gap={6}>
         <Card variant="glass" spotlight={false} glow={false}>
-          <Stepper steps={stepperSteps} current={currentStep} />
+          <Stepper steps={stepperSteps} current={safeStep} />
         </Card>
 
         <div
@@ -223,14 +228,14 @@ function WizardContent({ children, onComplete, initialValues = {}, sidePanel = n
                 <Button
                   variant="secondary"
                   onClick={previous}
-                  disabled={currentStep === 0 || isValidating || isSubmitting}
+                  disabled={safeStep === 0 || isValidating || isSubmitting}
                   icon={<ChevronLeft size={14} />}
                 >
                   Previous
                 </Button>
 
                 <Button variant="ghost" size="sm" disabled reactive={false} ripple={false}>
-                  {currentStep + 1} of {steps.length}
+                  {safeStep + 1} of {steps.length}
                 </Button>
 
                 <Button

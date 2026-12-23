@@ -31,7 +31,7 @@ export default function EditBlueprintPage({ params }) {
   const templates = useSelector((s) => s.templates?.items ?? []);
   const categories = useSelector((s) => s.templateCategories?.items ?? []);
   const template = templates.find((t) => t.id === id);
-  const [form, setForm] = useState(null);
+  const [form, setForm] = useState(() => (template ? templateToForm(template) : null));
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState(null);
   const ready = form !== null;
@@ -104,8 +104,8 @@ export default function EditBlueprintPage({ params }) {
     }
   };
 
-  if (!template && !ready) {
-    if (loading?.fetch) {
+  if (!ready) {
+    if (template || loading?.fetch) {
       return (
         <Page size="full">
           <ResponsiveStack direction="row" gap={3} align="center" justify="center" className="py-12">

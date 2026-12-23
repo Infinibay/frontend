@@ -77,7 +77,7 @@ export function ConnectInfiniGpuDialog({
     return {
       primaryDownload: {
         os: 'unknown',
-        label: 'Download InfiniGPU Client',
+        label: 'Download Infinibay Client',
         shortLabel: 'All downloads',
         format: '',
         url: releasesUrl,
@@ -147,21 +147,21 @@ export function ConnectInfiniGpuDialog({
       <DialogTitle>
         <ResponsiveStack direction="row" align="center" gap={2} wrap>
           <Monitor size={18} className="text-accent shrink-0" />
-          <span>Install InfiniGPU Client</span>
+          <span>Install Infinibay Client</span>
           <Badge tone="info">1-click</Badge>
         </ResponsiveStack>
       </DialogTitle>
       <DialogDescription>
         {machineName ? (
           <>
-            Your browser didn&apos;t launch the InfiniGPU Client for{' '}
+            Your browser didn&apos;t launch the Infinibay Client for{' '}
             <strong>{machineName}</strong>. Install the lightweight app once for
             60+ fps GPU streaming, USB redirection, audio, and drag-and-drop
             file sharing.
           </>
         ) : (
           <>
-            Your browser didn&apos;t launch the InfiniGPU Client. Install the
+            Your browser didn&apos;t launch the Infinibay Client. Install the
             lightweight app once for 60+ fps GPU streaming, USB redirection,
             audio, and drag-and-drop file sharing.
           </>
@@ -279,7 +279,7 @@ export function ConnectInfiniGpuDialog({
                   To launch a downloaded connection file manually from a
                   terminal, run:{' '}
                   <code className="text-xs text-fg">
-                    infinigpu-client --file &lt;desktop&gt;.infinibay
+                    infinibay-client --file &lt;desktop&gt;.infinibay
                   </code>
                 </li>
                 {endpoint ? (

@@ -48,7 +48,7 @@ export function extractConsoleErrorMessage(err) {
  * ticket). For InfiniGPU, it runs the standard 2-second `blur` /
  * `visibilitychange` heuristic:
  * - If the browser loses focus or hides, it shows a subtle toast
- *   (*"Opening InfiniGPU Client…"* with a *"Didn't open?"* action).
+ *   (*"Opening Infinibay Client…"* with a *"Didn't open?"* action).
  * - If 2 seconds elapse with no focus change, it opens `ConnectInfiniGpuDialog`
  *   (via `options.onNotInstalled` if provided, or the global
  *   `InfiniGpuConnectProvider` mounted in the root layout).
@@ -139,7 +139,7 @@ export function useOpenConsole(options = {}) {
             timeoutMs,
             onOpened: () => {
               cancelLaunchRef.current = null;
-              toast('Opening InfiniGPU Client…', {
+              toast('Opening Infinibay Client…', {
                 description: endpoint
                   ? `Connecting to ${vm?.name || endpoint}.`
                   : 'Handing off session to the native viewer.',

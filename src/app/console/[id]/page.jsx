@@ -60,6 +60,11 @@ function buildCanonicalClientUri({ ticket, machineId, machineName }) {
   if (machineName) {
     params.set('name', String(machineName).slice(0, 64));
   }
+  const normalizedHost = String(host).trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const isLoopback = normalizedHost === 'localhost' || normalizedHost === '127.0.0.1' || normalizedHost === '::1';
+  if (typeof window !== 'undefined' && window.location?.protocol === 'http:' && isLoopback) {
+    params.set('tls', '0');
+  }
   return `infinibay://connect?${params.toString()}`;
 }
 
@@ -170,7 +175,7 @@ export default function InfiniGpuConsolePage() {
     cancelLaunchRef.current = openInfiniGpuUri(uri, {
       onOpened: () => {
         cancelLaunchRef.current = null;
-        toast('Opening InfiniGPU Client…', {
+        toast('Opening Infinibay Client…', {
           description: endpointLabel
             ? `Connecting to ${endpointLabel}.`
             : 'Handing off session to the native viewer.',
@@ -450,7 +455,7 @@ export default function InfiniGpuConsolePage() {
               icon={<ExternalLink size={14} />}
               onClick={handleLaunchNativeClient}
             >
-              Launch InfiniGPU Client
+              Launch Infinibay Client
             </Button>
           )}
           {hasRealMachineId && session && (
@@ -550,7 +555,7 @@ export default function InfiniGpuConsolePage() {
                     {' '}on <span className="font-mono text-fg">{session.renderNode}</span>
                   </>
                 ) : null}
-                . Click below to open it in the native InfiniGPU Client.
+                . Click below to open it in the native Infinibay Client.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-fg-muted font-mono">
@@ -580,7 +585,7 @@ export default function InfiniGpuConsolePage() {
                   icon={<ExternalLink size={14} />}
                   onClick={handleLaunchNativeClient}
                 >
-                  Open in InfiniGPU Client
+                  Open in Infinibay Client
                 </Button>
               ) : null}
               {hasRealMachineId && (

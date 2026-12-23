@@ -390,7 +390,7 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, vmOs, de
       <ResponsiveStack direction="col" gap={5}>
         {!isReady ? (
             <Alert tone="info" title="Desktop is not currently running">
-              Any tweak you apply right now will be queued automatically and executed via InfiniService as soon as this desktop starts.
+              Any tweak you apply right now will be queued automatically and executed via Infinibay Agent as soon as this desktop starts.
             </Alert>
           ) : null}
 
@@ -427,7 +427,7 @@ export default function VMScriptsTab({ vmId, vmStatus, vmSetupComplete, vmOs, de
             leadingIcon={<Sparkles size={18} />}
             leadingIconTone="purple"
             title="Tweaks & scripts for this desktop"
-            description={`${scripts.length} compatible ${scripts.length === 1 ? 'option' : 'options'} — runs unattended via InfiniService`}
+            description={`${scripts.length} compatible ${scripts.length === 1 ? 'option' : 'options'} — runs unattended via Infinibay Agent`}
             footer={
               selectedTweakIds.length > 0 ? (
                 <ResponsiveStack direction="row" gap={2} align="center">

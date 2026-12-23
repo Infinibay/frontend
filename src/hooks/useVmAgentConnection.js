@@ -22,7 +22,7 @@ const SOCKET_CONNECTION_STATS_QUERY = gql`
 `
 
 /**
- * Hook to check if the infiniservice agent inside a specific VM is connected
+ * Hook to check if the Infinibay Agent inside a specific VM is connected
  * via the VirtioSocketWatcher. This indicates both that the VM is running
  * AND that the guest agent is reachable.
  *
@@ -41,7 +41,7 @@ export const useVmAgentConnection = (vmId, options = {}) => {
   })
 
   // No polling: the backend emits 'agent_connections:update' when this VM's
-  // InfiniService agent connects/disconnects — refetch on that instead of a 20s poll.
+  // Infinibay Agent connects/disconnects — refetch on that instead of a 20s poll.
   useRealtimeRefetch('agent_connections', refetch, {
     actions: ['update'],
     minIntervalMs: 2000,

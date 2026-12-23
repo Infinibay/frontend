@@ -257,7 +257,7 @@ export const TWEAK_PACKS = [
 ];
 
 export const SIMPLE_MAINTENANCE_SCHEDULES = [
-  { id: 'now', label: 'Run now (unattended)', description: 'Executes immediately via InfiniService on running desktops.' },
+  { id: 'now', label: 'Run now (unattended)', description: 'Executes immediately via Infinibay Agent on running desktops.' },
   { id: 'daily', label: 'Daily maintenance', repeatIntervalMinutes: 1440, description: 'Runs automatically once every 24 hours.' },
   { id: 'weekly', label: 'Weekly maintenance', repeatIntervalMinutes: 10080, description: 'Runs automatically once every 7 days.' },
 ];

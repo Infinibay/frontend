@@ -12,11 +12,12 @@ import {
   DialogBody,
   DialogButtons,
   OTPInput,
-  ResponsiveStack,
-  StatusDot
+  ResponsiveStack
 } from '@infinibay/harbor';
 import { ShieldCheck, ShieldQuestion } from 'lucide-react';
-import { toast } from 'sonner';
+import { StatusChip } from '@/components/common/StatusChip';
+import { extractHaGraphqlError } from '@/gql/ha';
+import { useToast } from '@/hooks/use-toast';
 
 import {
   usePendingNodesQuery,
@@ -60,6 +61,7 @@ function formatRequestedAt(value) {
  * avoids offering actions that would FORBID).
  */
 export function PendingNodesSection() {
+  const { toast } = useToast();
   const { can } = usePermissions();
   const canView = can('node:view');
   const canEdit = can('node:edit');
@@ -95,14 +97,19 @@ export function PendingNodesSection() {
     approveNode({
       variables: { id: approveTarget.id, pairingCode: typedCode },
       onCompleted: () => {
-        toast.success(`Node "${approveTarget.name}" approved — its certificate will be issued on the next poll.`);
+        toast({
+          variant: 'success',
+          title: 'Node approved',
+          description: `Node "${approveTarget.name}" approved — its certificate will be issued on the next poll.`
+        });
         closeModal();
         refetch();
       },
       onError: (err) => {
         // A mismatch here means the typed code does not match the master's — the
         // node may be talking to a MITM. Surface it, keep the modal open.
-        toast.error(err.message || 'Approval failed');
+        const msg = extractHaGraphqlError(err, 'Approval failed. Verify the 6-digit pairing code and try again.');
+        if (msg) toast({ variant: 'error', title: 'Approval failed', description: msg });
       }
     });
   };
@@ -113,12 +120,19 @@ export function PendingNodesSection() {
     rejectNode({
       variables: { id: node.id },
       onCompleted: () => {
-        toast.success(`Node "${node.name}" rejected.`);
+        toast({
+          variant: 'success',
+          title: 'Node rejected',
+          description: `Node "${node.name}" was rejected.`
+        });
         setRejectTarget(null);
         refetch();
       },
       // Keep the confirm dialog open on failure so the admin sees it did not go through.
-      onError: (err) => toast.error(err.message || 'Reject failed')
+      onError: (err) => {
+        const msg = extractHaGraphqlError(err, 'Could not reject the node. Try again.');
+        if (msg) toast({ variant: 'error', title: 'Reject failed', description: msg });
+      }
     });
   };
 
@@ -129,7 +143,7 @@ export function PendingNodesSection() {
         header: 'Node',
         cell: ({ row }) => (
           <ResponsiveStack direction="row" gap={2} align="center">
-            <StatusDot status="degraded" size={8} />
+            <StatusChip status="degraded" label="Pending" />
             <ResponsiveStack direction="col" gap={0}>
               <span className="font-medium">{row.name}</span>
               <span className="text-xs text-fg-subtle">
@@ -218,7 +232,7 @@ export function PendingNodesSection() {
   // Keep the section mounted while the approve dialog is open even if the poll
   // empties the list (approved/expired elsewhere), so the dialog doesn't vanish
   // mid-typing; otherwise stay out of the way when there's nothing pending.
-  if (pending.length === 0 && !approveTarget) return null;
+  if (pending.length === 0 && !approveTarget && !rejectTarget) return null;
 
   return (
     <section className="rounded-md border border-warning/30 bg-warning/5 p-4">

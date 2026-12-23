@@ -201,7 +201,7 @@ export function GpuSelectionStep({ id }) {
     return (
       <Page size="lg">
         <FormField label="Select a Graphics Card">
-          <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
+          <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={4}>
             {[...Array(4)].map((_, index) => (
               <Card key={index} variant="default" spotlight={false} glow={false}>
                 <ResponsiveStack direction="col" gap={3}>
@@ -254,7 +254,7 @@ export function GpuSelectionStep({ id }) {
           helper="Choose InfiniGPU Shared acceleration (elastic VRAM multi-VM) or Dedicated VFIO passthrough when available."
           error={getError('gpuId')}
         >
-          <ResponsiveGrid columns={{ base: 1, md: 2, lg: 3 }} gap={4}>
+          <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={4}>
             {allOptions.map((gpu) => {
               const isSelected = stepValues.gpuId === gpu.pciBus;
               const { isNoGpu, sharedReady, canShared, canVfio, sharedFull, blocked } =

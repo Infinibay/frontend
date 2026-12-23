@@ -706,7 +706,7 @@ export function ApplicationsScriptsStep({ id }) {
           spotlight={false}
           glow={false}
           title="Tweaks & scripts on first boot"
-          description="Applied automatically once the OS finishes installing and InfiniService connects — no manual login required."
+          description="Applied automatically once the OS finishes installing and Infinibay Agent connects — no manual login required."
           leadingIcon={<FileCode size={18} />}
           leadingIconTone="sky"
         >

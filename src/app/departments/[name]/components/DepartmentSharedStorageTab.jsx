@@ -338,7 +338,7 @@ const DepartmentSharedStorageTab = ({ department }) => {
             >
               <span className="text-xs text-fg-muted">
                 Mounts VirtIO-9p on Linux VMs and syncs files to Windows 11 / 10
-                VMs via InfiniService.
+                VMs via Infinibay Agent.
               </span>
               <Button
                 size="sm"
@@ -385,14 +385,14 @@ const DepartmentSharedStorageTab = ({ department }) => {
                   <Monitor size={14} className="text-sky-400 shrink-0" />
                   <span>Windows 11 / 10</span>
                 </div>
-                <Badge tone="success">InfiniService Sync</Badge>
+                <Badge tone="success">Infinibay Agent Sync</Badge>
               </div>
               <p className="text-xs text-fg-muted">
                 Synced to{' '}
                 <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
                   C:\Users\Public\Desktop\Shared
                 </code>{' '}
-                via InfiniService. Click{' '}
+                via Infinibay Agent. Click{' '}
                 <span className="font-medium text-fg">
                   Mount &amp; Sync on Running VMs
                 </span>{' '}

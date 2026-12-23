@@ -1,10 +1,10 @@
 /**
  * VM Status Utilities
  *
- * Maps QEMU/infinization VM states (Machine.status) to frontend display
+ * Maps QEMU/Infinibay Core VM states (Machine.status) to frontend display
  * categories and actions.
  *
- * Status Flow (from infinization/StateSync):
+ * Status Flow (from Infinibay Core/StateSync):
  *
  * QMP Status (QEMU)     →  DB Status (Machine.status)  →  Frontend Category
  * ───────────────────────────────────────────────────────────────────────────
@@ -27,13 +27,13 @@
  * 'updating_hardware'   →  'transitional'
  * 'powering_off_update' →  'transitional'
  *
- * "Is the OS installed and infiniservice handshaked?" is an orthogonal
+ * "Is the OS installed and Infinibay Agent handshaked?" is an orthogonal
  * dimension stored in MachineConfiguration.setupComplete. UI uses
  * isInstalling()/isReadyToUse() (declared below) for that distinction.
  */
 
 /**
- * All valid DB statuses from infinization (Machine.status only — does not
+ * All valid DB statuses from Infinibay Core (Machine.status only — does not
  * include the orthogonal setupComplete flag).
  * @type {string[]}
  */
@@ -276,7 +276,7 @@ export const isRunning = (status) => {
 }
 
 /**
- * True while the VM is running but the OS install / first infiniservice
+ * True while the VM is running but the OS install / first Infinibay Agent
  * handshake hasn't completed. UI shows "Installing…" in this state.
  * @param {string} status
  * @param {boolean} setupComplete

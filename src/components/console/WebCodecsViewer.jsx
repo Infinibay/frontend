@@ -650,8 +650,8 @@ export function WebCodecsViewer({
 
           <Alert tone="warning" title="WebCodecs API is not available">
             {!isSecure
-              ? 'Browsers disable WebCodecs on plain HTTP addresses other than localhost. Open Infinibay over HTTPS or use the native InfiniGPU Client instead.'
-              : 'Your current browser does not support the WebCodecs VideoDecoder API. Switch to a modern Chromium, Firefox, or Safari browser, or use the native InfiniGPU Client.'}
+              ? 'Browsers disable WebCodecs on plain HTTP addresses other than localhost. Open Infinibay over HTTPS or use the native Infinibay Client instead.'
+              : 'Your current browser does not support the WebCodecs VideoDecoder API. Switch to a modern Chromium, Firefox, or Safari browser, or use the native Infinibay Client.'}
           </Alert>
 
           <ResponsiveStack direction="row" gap={2} wrap>

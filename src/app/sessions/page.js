@@ -65,7 +65,7 @@ export default function SessionsListPage() {
     fetchPolicy: 'cache-and-network'
   });
   // No polling: the backend emits 'agent_connections:update' when any VM's
-  // InfiniService agent connects/disconnects — refetch the fleet stats on those
+  // Infinibay Agent connects/disconnects — refetch the fleet stats on those
   // instead of every 20s. No vmId filter here: this page shows ALL connections.
   useRealtimeRefetch('agent_connections', refetch, { actions: ['update'], minIntervalMs: 2000 });
 
@@ -165,7 +165,7 @@ export default function SessionsListPage() {
         <PageHeader
           title="Sessions"
           count={`${data?.socketConnectionStats?.activeConnections || 0} agent connection${data?.socketConnectionStats?.activeConnections === 1 ? '' : 's'}`}
-          description="Live InfiniService agent connections. Interactive desktop session control is planned for a future release."
+          description="Live Infinibay Agent connections. Interactive desktop session control is planned for a future release."
           secondary={
           <Button variant="secondary" onClick={() => refetch()} disabled={loading || vmsLoading}>
               <RefreshCw size={14} />
@@ -218,7 +218,7 @@ export default function SessionsListPage() {
         <EmptyState
           icon={<PlugZap size={22} />}
           title="No active agent connections"
-          description="Running VMs will appear here when InfiniService connects through the virtio socket." /> :
+          description="Running VMs will appear here when Infinibay Agent connects through the virtio socket." /> :
         null}
         
       </ResponsiveStack>

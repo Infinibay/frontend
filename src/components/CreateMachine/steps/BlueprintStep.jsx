@@ -130,7 +130,7 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export function BlueprintStep({ id }) {
   const dispatch = useDispatch();
   const router = useRouter();
-  const { setValue, values } = useWizardContext();
+  const { setValue, setStepValues, values } = useWizardContext();
   const { getError } = useFormError();
   const stepValues = values[id] || {};
 
@@ -257,6 +257,33 @@ export function BlueprintStep({ id }) {
     setValue(`${id}.customRam`, template.ram);
     setValue(`${id}.customStorage`, template.storage);
 
+    // Propagate blueprint GPU configuration so blueprints with InfiniGPU Shared
+    // VRAM bounds don't lose their GPU settings or force manual card selection.
+    const tplGpuMode = template.gpuMode || (template.gpuEnabled ? 'shared' : 'none');
+    if (tplGpuMode === 'shared') {
+      setStepValues('gpu', {
+        gpuId: 'auto-shared',
+        pciBus: null,
+        gpuMode: 'shared',
+        gpuRenderNode: null,
+        gpuVramMinMb: template.gpuVramMinMb ?? 2048,
+        gpuVramMaxMb: template.gpuVramMaxMb ?? 8192,
+        gpuInfo: null,
+        fromBlueprint: true,
+      });
+    } else {
+      setStepValues('gpu', {
+        gpuId: 'no-gpu',
+        pciBus: null,
+        gpuMode: tplGpuMode === 'vfio' ? 'vfio' : 'none',
+        gpuRenderNode: null,
+        gpuVramMinMb: null,
+        gpuVramMaxMb: null,
+        gpuInfo: null,
+        fromBlueprint: false,
+      });
+    }
+
     // Pre-fill applications and scripts for the later step
     if (template.applications?.length) {
       setValue(
@@ -293,6 +320,16 @@ export function BlueprintStep({ id }) {
     setValue(`${id}.customStorage`, customHardware.storage);
     setValue('applications.applications', []);
     setValue('applications.scripts', []);
+    setStepValues('gpu', {
+      gpuId: 'no-gpu',
+      pciBus: null,
+      gpuMode: 'none',
+      gpuRenderNode: null,
+      gpuVramMinMb: null,
+      gpuVramMaxMb: null,
+      gpuInfo: null,
+      fromBlueprint: false,
+    });
   };
 
   const updateCustomHardware = (key, value) => {

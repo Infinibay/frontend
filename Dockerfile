@@ -26,10 +26,10 @@ FROM base AS dev
 # Real command comes from the lxd compose stack (docker/entrypoint-frontend.sh).
 CMD ["bash", "-lc", "echo 'Run via the lxd dev stack (see ../lxd)'; sleep infinity"]
 
-# ── prod: compiled image (NEXT_PUBLIC_* are baked here, at build time) ────────
+# ── prod: compiled image (defaults to relative paths for Caddy / VIP / FQDN) ──
 FROM base AS prod
-ARG NEXT_PUBLIC_BACKEND_HOST=http://localhost:4000
-ARG NEXT_PUBLIC_GRAPHQL_API_URL=http://localhost:4000/graphql
+ARG NEXT_PUBLIC_BACKEND_HOST=""
+ARG NEXT_PUBLIC_GRAPHQL_API_URL="/graphql"
 ENV NEXT_PUBLIC_BACKEND_HOST=$NEXT_PUBLIC_BACKEND_HOST
 ENV NEXT_PUBLIC_GRAPHQL_API_URL=$NEXT_PUBLIC_GRAPHQL_API_URL
 COPY . /workspace/frontend

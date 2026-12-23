@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client'
-import { getBackendBaseUrl } from '@/lib/backendUrl'
+import { getSocketIoUrl } from '@/lib/backendUrl'
 import { createDebugger } from '@/utils/debug'
 
 /**
@@ -85,15 +85,15 @@ export class SocketService {
       // connect() runs (child effects fire before the provider's connect on a hard
       // reload); those queued subscriptions must survive to be flushed on 'connect'.
 
-      // Resolve backend host dynamically at runtime (works from localhost, LAN IP, or domain)
-      const backendHost = getBackendBaseUrl()
-      this.debug.info('connect', 'Using backend host:', backendHost)
+      // Resolve Socket.IO endpoint dynamically at runtime (same-origin behind Caddy, or :4000 in direct dev)
+      const backendHost = getSocketIoUrl()
+      this.debug.info('connect', 'Using Socket.IO endpoint:', backendHost || '(same-origin)')
 
       // Create Socket.io connection.
       // Use the FUNCTION form of `auth` so socket.io re-reads the freshest token
       // from localStorage on every (re)connect. Never fall back to a stale closure
       // token: if localStorage has no token (e.g. after logout), tear down the socket.
-      this.socket = io(backendHost, {
+      const socketOptions = {
         auth: (cb) => {
           const freshToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null
           if (!freshToken) {
@@ -113,7 +113,8 @@ export class SocketService {
         reconnectionAttempts: Infinity,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 5000
-      })
+      }
+      this.socket = backendHost ? io(backendHost, socketOptions) : io(socketOptions)
 
       // Connection successful
       this.socket.on('connect', () => {

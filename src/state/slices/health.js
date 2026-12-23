@@ -10,7 +10,7 @@ import { GetVmHealthStatusDocument } from '@/gql/hooks';
 //
 // Keys are the snake_case string VALUES of the backend HealthCheckName enum
 // (backend/app/graphql/types/HealthCheckTypes.ts). getVMHealthStatus emits
-// checkName straight from the InfiniService "RunAllHealthChecks" response keys,
+// checkName straight from the Infinibay Agent "RunAllHealthChecks" response keys,
 // so these are the strings that actually arrive.
 const CHECK_NAME_CATEGORY_MAP = {
   // Disk and storage

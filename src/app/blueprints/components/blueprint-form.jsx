@@ -439,7 +439,7 @@ export function BlueprintForm({ form, onChange, errors = {}, categories = [], on
           <ResponsiveStack direction="col" gap={3}>
             <Alert tone="info" size="sm">
               Apps installed on every desktop created from this blueprint, as
-              first-boot tasks via InfiniService. Showing {filteredApps.length}
+              first-boot tasks via Infinibay Agent. Showing {filteredApps.length}
               {' '}compatible with <Badge tone="neutral">{osType}</Badge>.
             </Alert>
             {appsLoading && apps.length === 0 ? (

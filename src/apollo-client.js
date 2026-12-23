@@ -5,7 +5,7 @@ import { RetryLink } from '@apollo/client/link/retry';
 import { GraphQLWsLink } from '@apollo/client/link/subscriptions';
 import { getMainDefinition } from '@apollo/client/utilities';
 import { createClient } from 'graphql-ws';
-import { getGraphqlUrl } from '@/lib/backendUrl';
+import { getGraphqlUrl, getGraphqlWsUrl } from '@/lib/backendUrl';
 import { createDebugger } from '@/utils/debug';
 import { refreshAccessToken } from '@/utils/auth';
 import { timeoutForRequestBody } from '@/utils/requestTimeout';
@@ -290,7 +290,7 @@ export const subscribeWsStatus = (listener) => {
 const wsLink = typeof window !== 'undefined'
   ? new GraphQLWsLink(
       createClient({
-        url: () => getGraphqlUrl().replace(/^http/, 'ws'),
+        url: () => getGraphqlWsUrl(),
         connectionParams: async () => {
           const token = await getValidAccessToken();
           return token ? { authorization: token } : {};

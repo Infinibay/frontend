@@ -140,7 +140,6 @@ const nextConfig = {
                       'wss://localhost:4000',
                     ]
                   : []),
-                process.env.NEXT_PUBLIC_BACKEND_HOST,
                 process.env.NEXT_PUBLIC_BACKEND_HOST
                   ? safeOrigin(process.env.NEXT_PUBLIC_BACKEND_HOST)
                   : null,
@@ -174,10 +173,14 @@ const nextConfig = {
     },
   },
   async rewrites() {
+    const backendOrigin =
+      process.env.BACKEND_INTERNAL_URL ||
+      safeOrigin(process.env.NEXT_PUBLIC_BACKEND_HOST) ||
+      'http://localhost:4000';
     return [
       {
         source: '/api/:path*',
-        destination: `${process.env.NEXT_PUBLIC_BACKEND_HOST || 'http://localhost:4000'}/api/:path*`,
+        destination: `${backendOrigin}/api/:path*`,
       },
     ];
   },

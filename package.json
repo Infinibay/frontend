@@ -1,5 +1,5 @@
 {
-  "name": "infinibay",
+  "name": "@infinibay/frontend",
   "version": "0.18.0",
   "private": true,
   "scripts": {

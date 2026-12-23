@@ -244,7 +244,14 @@ export default function CreateMachineWizard({ departmentId }) {
             if (Object.keys(errors).length > 0) throw errors;
           }}
         />
-        <GpuSelectionStep id="gpu" />
+        <GpuSelectionStep
+          id="gpu"
+          skip={(vals) =>
+            vals.blueprint?.mode === 'blueprint' &&
+            vals.gpu?.fromBlueprint === true &&
+            vals.gpu?.gpuMode === 'shared'
+          }
+        />
         <ApplicationsScriptsStep id="applications" />
         <ReviewStep id="review" />
       </Wizard>

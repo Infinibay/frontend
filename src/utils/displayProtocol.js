@@ -4,7 +4,7 @@ import { getBackendBaseUrl } from '@/lib/backendUrl';
 /**
  * Supported remote display protocols for VM consoles.
  * - `spice`: Classic SPICE protocol (launched via virt-viewer `.vv` download).
- * - `infinigpu`: Low-latency GPU-accelerated streaming protocol (InfiniGPU client).
+ * - `infinigpu`: Low-latency GPU-accelerated streaming protocol (Infinibay Client).
  */
 export const DISPLAY_PROTOCOLS = Object.freeze({
   SPICE: 'spice',
@@ -18,7 +18,7 @@ const PROTOCOL_PREFIXES = Object.freeze([
 ]);
 
 /**
- * Default base URL for InfiniGPU native client downloads.
+ * Default base URL for Infinibay Client native downloads.
  * Can be overridden at build/runtime via `NEXT_PUBLIC_CLIENT_DOWNLOAD_URL`.
  */
 export const DEFAULT_CLIENT_DOWNLOAD_URL =
@@ -334,7 +334,7 @@ export const downloadInfiniGpuConnectionFile = async (machineId, { machineName }
 /**
  * Launch an `infinibay://` (or legacy `infinigpu://`) URI using the standard
  * `window.blur` + `document.visibilitychange` + timeout heuristic to detect
- * whether the OS handed the URI off to an installed InfiniGPU Client.
+ * whether the OS handed the URI off to an installed Infinibay Client.
  *
  * Listeners and timers are registered before navigating to `uri` and cleaned up
  * on every exit path. Returns a `cancel()` function to abort detection early.
@@ -476,8 +476,8 @@ export const openDisplayClient = (connection, options = {}) => {
       connection: parsed,
       endpoint,
       cancel,
-      title: 'Opening InfiniGPU Client…',
-      description: `Connecting native InfiniGPU viewer to ${endpoint}.`,
+      title: 'Opening Infinibay Client…',
+      description: `Connecting Infinibay Client to ${endpoint}.`,
     };
   }
 

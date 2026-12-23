@@ -445,7 +445,7 @@ export function BlueprintStudio({
                               Pre-installed Applications
                             </h3>
                             <p className="text-xs text-fg-muted mt-0.5 mb-0">
-                              Installed via InfiniService on desktops created from this blueprint ({filteredApps.length} compatible with {osType}).
+                              Installed via Infinibay Agent on desktops created from this blueprint ({filteredApps.length} compatible with {osType}).
                             </p>
                           </div>
                           <div className="w-full sm:w-64">

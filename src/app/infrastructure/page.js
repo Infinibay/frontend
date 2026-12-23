@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { useQuery } from '@apollo/client/react';
 import {
   Page,
   Alert,
@@ -18,7 +19,22 @@ import {
   Skeleton
 } from '@infinibay/harbor';
 import { StatusChip } from '@/components/common/StatusChip';
-import { Ban, Cpu, Database, HardDrive, MemoryStick, RefreshCw, Server, Trash2, Wrench, Zap } from 'lucide-react';
+import {
+  Ban,
+  Cpu,
+  Database,
+  HardDrive,
+  MemoryStick,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Server,
+  Shield,
+  Tag,
+  Trash2,
+  Wrench,
+  Zap
+} from 'lucide-react';
 
 import {
   useGetNodeInventoryQuery,
@@ -27,13 +43,21 @@ import {
   useRejectNodeMutation,
   useDeleteNodeMutation
 } from '@/gql/hooks';
-import { toast } from 'sonner';
+import { GET_CLUSTER_HA_STATUS, extractHaGraphqlError } from '@/gql/ha';
+import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/hooks/usePermissions';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PendingNodesSection } from '@/components/infrastructure/PendingNodesSection';
 import { GpuPoolCard } from '@/components/infrastructure/GpuPoolCard';
+import { ClusterHealthBar } from '@/components/infrastructure/ClusterHealthBar';
+import { StrandedVmsBanner } from '@/components/infrastructure/StrandedVmsBanner';
+import { AddNodeDialog } from '@/components/infrastructure/AddNodeDialog';
+import { ConfigureFencingDialog } from '@/components/infrastructure/ConfigureFencingDialog';
+import { EditNodeLabelsDialog } from '@/components/infrastructure/EditNodeLabelsDialog';
+import { DrainNodeDialog } from '@/components/infrastructure/DrainNodeDialog';
+import { NodeVmsDialog } from '@/components/infrastructure/NodeVmsDialog';
 import { formatCount, formatMemoryPairGB, formatStoragePairGB, pluralize } from '@/utils/formatMetrics';
 
 function pctUsed(total, available) {
@@ -54,6 +78,48 @@ function capacityTone(value) {
 
 function formatNumber(value, suffix = '') {
   return formatCount(value, suffix);
+}
+
+function formatRoleLabel(role) {
+  const normalized = (role || '').toLowerCase();
+  if (normalized === 'master' || normalized === 'control-plane' || normalized === 'control_plane') {
+    return 'Control Plane';
+  }
+  if (normalized === 'witness') {
+    return 'Witness';
+  }
+  return 'Compute';
+}
+
+function getFencingBadgeMeta(mode) {
+  const normalized = (mode || 'manual').toLowerCase();
+  if (normalized === 'ipmi') {
+    return { label: 'IPMI', tone: 'success' };
+  }
+  if (normalized === 'watchdog') {
+    return { label: 'Watchdog', tone: 'success' };
+  }
+  if (normalized === 'self_fence' || normalized === 'self-fence') {
+    return { label: 'Self-Fence', tone: 'info' };
+  }
+  return { label: 'Manual', tone: 'warning' };
+}
+
+function getNodeStatusMeta(row) {
+  if (row.maintenanceMode) {
+    return { status: 'maintenance', label: 'Maintenance' };
+  }
+  const s = (row.status || '').toLowerCase();
+  if (s === 'online') {
+    return { status: 'online', label: 'Online' };
+  }
+  if (s === 'offline' || row.isStale) {
+    return { status: 'offline', label: 'Offline' };
+  }
+  if (s === 'error') {
+    return { status: 'error', label: 'Error' };
+  }
+  return { status: 'degraded', label: 'Degraded' };
 }
 
 function buildResources(resources) {
@@ -101,6 +167,11 @@ function formatUpdatedAt(value) {
 }
 
 export default function InfrastructurePage() {
+  const { toast } = useToast();
+  const { can } = usePermissions();
+  const canViewNodes = can('node:view');
+  const canEditNodes = can('node:edit');
+
   const {
     data,
     loading,
@@ -108,8 +179,6 @@ export default function InfrastructurePage() {
     refetch
   } = useGetSystemResourcesQuery({
     fetchPolicy: 'cache-and-network',
-    // No polling: host capacity changes when VMs are allocated/freed, so we
-    // refetch on 'vms' events instead (see useRealtimeRefetch below).
     notifyOnNetworkStatusChange: false
   });
 
@@ -122,47 +191,56 @@ export default function InfrastructurePage() {
     fetchPolicy: 'cache-and-network'
   });
 
-  // Live inventory over websocket instead of a 30s poll. The backend emits
-  // 'nodes' events on heartbeat/approve/reject/delete/maintenance (and a master
-  // liveness tick that recomputes online/stale); throttle to coalesce heartbeat
-  // bursts into at most one refetch every few seconds.
-  useRealtimeRefetch('nodes', refetchNodes, { minIntervalMs: 4000 });
-  // Host CPU/RAM/disk shifts as VMs are created/removed/powered — refetch on
-  // 'vms' events (create/update/delete/power_*) rather than polling.
+  const {
+    data: haData,
+    error: haError,
+    refetch: refetchHaStatus
+  } = useQuery(GET_CLUSTER_HA_STATUS, {
+    fetchPolicy: 'cache-and-network',
+    skip: !canViewNodes
+  });
+
+  const refetchAllNodes = useCallback(() => {
+    refetchNodes().catch(() => {});
+    if (canViewNodes) {
+      refetchHaStatus().catch(() => {});
+    }
+  }, [refetchNodes, refetchHaStatus, canViewNodes]);
+
+  useRealtimeRefetch('nodes', refetchAllNodes, { minIntervalMs: 4000 });
   useRealtimeRefetch('vms', refetch, { minIntervalMs: 2000 });
+
   const [setNodeMaintenanceMode, { loading: maintenanceUpdating }] = useSetNodeMaintenanceModeMutation();
   const [rejectNode, { loading: rejecting }] = useRejectNodeMutation();
   const [deleteNode, { loading: deleting }] = useDeleteNodeMutation();
-  const { can } = usePermissions();
-  const canEditNodes = can('node:edit');
 
   const helpConfig = useMemo(
     () => ({
       title: 'Infrastructure',
-      description: 'Monitor host capacity, manage compute nodes, and inspect shared GPUs.',
+      description: 'Monitor host capacity, HA cluster health, compute nodes, and shared GPUs.',
       icon: <Server size={20} />,
       sections: [
         {
-          id: 'local-capacity',
-          title: 'Local node capacity',
-          icon: <Cpu size={16} />,
+          id: 'ha-cluster-health',
+          title: 'HA cluster & fencing',
+          icon: <Shield size={16} />,
           content: (
             <p>
-              Shows live CPU, memory, and storage utilization on the primary host running Infinibay
-              so you can see available headroom before launching new desktops.
+              In HA mode, the top health bar tracks etcd quorum, floating VIP ownership, Patroni
+              database replication, and NFSv4.2 shared storage. Nodes with <strong>Manual</strong>{' '}
+              fencing mark VMs as stranded on failure to prevent QCOW2 split-brain corruption.
             </p>
           )
         },
         {
           id: 'online-vs-stale',
-          title: 'Online vs stale nodes',
+          title: 'Node lifecycle & draining',
           icon: <Database size={16} />,
           content: (
             <p>
-              <strong>Online</strong> nodes send regular heartbeats and accept new desktops. If a
-              node goes offline or its agent stops reporting, it becomes <strong>stale</strong> — you
-              can enter maintenance mode or select <strong>Delete stale node</strong> from its row
-              menu to clean up inventory.
+              Use <strong>Maintenance / Drain host</strong> to migrate desktops off a node before
+              patching or removal. Removing a node from the cluster is enabled once all VMs have
+              been drained.
             </p>
           )
         },
@@ -179,9 +257,9 @@ export default function InfrastructurePage() {
         }
       ],
       quickTips: [
-        'Use Maintenance mode to pause new desktop placement before host updates',
-        'Stale non-master nodes can be safely cleaned up via Delete stale node',
-        'Capacity meters update automatically as desktops start or stop'
+        'Drain a host before removing it from the cluster',
+        'Configure Watchdog or IPMI/Redfish fencing for unattended VM failover',
+        'Use Add node to generate an HA join command and approve it via SAS'
       ]
     }),
     []
@@ -200,88 +278,106 @@ export default function InfrastructurePage() {
     [helpConfig]
   );
 
-  // Nodes queued for a confirmation dialog (each action is destructive/draining).
-  const [maintenanceTarget, setMaintenanceTarget] = useState(null);
+  // Dialog targets
+  const [addNodeOpen, setAddNodeOpen] = useState(false);
+  const [drainTarget, setDrainTarget] = useState(null);
+  const [vmsTarget, setVmsTarget] = useState(null);
+  const [labelsTarget, setLabelsTarget] = useState(null);
+  const [fencingTarget, setFencingTarget] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const applyMaintenance = useCallback(async (node, enabled) => {
     try {
       await setNodeMaintenanceMode({ variables: { id: node.id, enabled } });
-      await refetchNodes();
-      toast.success(
-        enabled
-          ? `${node.name} entering maintenance mode`
-          : `${node.name} resumed from maintenance`
-      );
+      await Promise.all([
+        refetchNodes().catch(() => {}),
+        canViewNodes ? refetchHaStatus().catch(() => {}) : Promise.resolve()
+      ]);
+      toast({
+        variant: 'success',
+        title: enabled ? 'Maintenance enabled' : 'Maintenance disabled',
+        description: enabled
+          ? `${node.name} entered maintenance mode.`
+          : `${node.name} resumed from maintenance.`
+      });
       return true;
     } catch (err) {
-      toast.error(err?.message || 'Failed to update maintenance mode');
+      const msg = extractHaGraphqlError(err, 'Failed to update maintenance mode.');
+      if (msg) toast({ variant: 'error', title: 'Maintenance update failed', description: msg });
       return false;
     }
-  }, [setNodeMaintenanceMode, refetchNodes]);
+  }, [setNodeMaintenanceMode, refetchNodes, refetchHaStatus, canViewNodes, toast]);
 
-  const confirmMaintenance = useCallback(async () => {
-    if (!maintenanceTarget) return;
-    const ok = await applyMaintenance(maintenanceTarget, true);
-    // Keep the confirmation open on failure so the user can retry.
-    if (ok) setMaintenanceTarget(null);
-  }, [maintenanceTarget, applyMaintenance]);
-
-  // Decommission: first DRAIN the node (migrate every VM off it), then revoke its
-  // mTLS cert (status → rejected). Confirming here authorizes powering off any
-  // running VMs (stopRunningVms), which the dialog warns about. It must re-join to
-  // come back. Reversible via re-enrollment; keeps the row.
   const confirmReject = useCallback(async () => {
     if (!rejectTarget) return;
     try {
       await rejectNode({ variables: { id: rejectTarget.id, stopRunningVms: true } });
-      await refetchNodes();
-      toast.success(`${rejectTarget.name} drained and decommissioned — its certificate was revoked`);
+      await Promise.all([
+        refetchNodes().catch(() => {}),
+        canViewNodes ? refetchHaStatus().catch(() => {}) : Promise.resolve()
+      ]);
+      toast({
+        variant: 'success',
+        title: 'Node decommissioned',
+        description: `${rejectTarget.name} was drained and its cluster certificate was revoked.`
+      });
       setRejectTarget(null);
     } catch (err) {
-      // Drain failures (a VM that could not be migrated) come back as a clear
-      // message; keep the dialog open so the operator can read it and retry.
-      toast.error(err?.message || 'Failed to decommission node');
+      const msg = extractHaGraphqlError(err, 'Failed to decommission node.');
+      if (msg) toast({ variant: 'error', title: 'Decommission failed', description: msg });
     }
-  }, [rejectTarget, rejectNode, refetchNodes]);
+  }, [rejectTarget, rejectNode, refetchNodes, refetchHaStatus, canViewNodes, toast]);
 
-  // Delete: DRAIN the node (migrate every VM to another node) and then permanently
-  // remove the row. Confirming authorizes powering off running VMs (stopRunningVms).
-  // If any VM can't be migrated, the backend leaves the node in maintenance and the
-  // delete fails with which VMs are stuck.
   const confirmDelete = useCallback(async () => {
     if (!deleteTarget) return;
     try {
-      await deleteNode({ variables: { id: deleteTarget.id, stopRunningVms: true } });
-      await refetchNodes();
-      toast.success(`${deleteTarget.name} drained and removed from inventory`);
+      await deleteNode({ variables: { id: deleteTarget.id, stopRunningVms: false } });
+      await Promise.all([
+        refetchNodes().catch(() => {}),
+        canViewNodes ? refetchHaStatus().catch(() => {}) : Promise.resolve()
+      ]);
+      toast({
+        variant: 'success',
+        title: 'Node removed',
+        description: `${deleteTarget.name} was removed from the cluster.`
+      });
       setDeleteTarget(null);
     } catch (err) {
-      toast.error(err?.message || 'Failed to delete node');
+      const msg = extractHaGraphqlError(err, 'Failed to remove node from cluster.');
+      if (msg) toast({ variant: 'error', title: 'Removal failed', description: msg });
     }
-  }, [deleteTarget, deleteNode, refetchNodes]);
+  }, [deleteTarget, deleteNode, refetchNodes, refetchHaStatus, canViewNodes, toast]);
 
-  // One-line summary of what removing a node will do to its VMs, for the confirm
-  // dialogs. Returns null when the node has no VMs (nothing to warn about).
   const drainSummary = useCallback((t) => {
     const total = t?.machineCount ?? 0;
     if (total === 0) return null;
     const running = t?.runningMachineCount ?? 0;
     const vmWord = (n) => `${n} VM${n === 1 ? '' : 's'}`;
     return running > 0
-      ? `${vmWord(running)} currently running will be POWERED OFF, and all ${vmWord(total)} will be migrated to another node (master preferred) before the node is removed.`
-      : `${vmWord(total)} (stopped) will be migrated to another node (master preferred) before the node is removed.`;
+      ? `${vmWord(running)} currently running will be POWERED OFF, and all ${vmWord(total)} will be migrated to another node before the node is decommissioned.`
+      : `${vmWord(total)} (stopped) will be migrated to another node before the node is decommissioned.`;
   }, []);
 
   const resources = data?.getSystemResources;
   const nodes = useMemo(() => nodeData?.nodes || [], [nodeData?.nodes]);
   const nodeSummary = nodeData?.nodeInventorySummary;
+  const clusterStatus = haData?.clusterHaStatus || null;
+  const haNodes = useMemo(() => clusterStatus?.nodes || [], [clusterStatus?.nodes]);
+  const haNodeById = useMemo(() => {
+    const map = new Map();
+    for (const haNode of haNodes) {
+      map.set(haNode.id, haNode);
+    }
+    return map;
+  }, [haNodes]);
+
   const meters = useMemo(() => buildResources(resources), [resources]);
 
   const nodeRows = useMemo(() => {
     if (nodes.length > 0) {
       return nodes.map((node) => {
+        const haNode = haNodeById.get(node.id);
         const degradedDisks = Math.max(0, node.diskCount - node.healthyDiskCount);
         const diskLabel = node.diskCount === 0
           ? 'No disks registered'
@@ -292,31 +388,49 @@ export default function InfrastructurePage() {
         const pressure = node.health === 'online'
           ? Math.max(cpuPressure, memoryPressure)
           : 100;
-        const isMaster = node.role === 'master';
-        const lastReport = formatUpdatedAt(node.updatedAt);
+        const normalizedRole = (haNode?.role || node.role || 'compute').toLowerCase();
+        const isMaster = normalizedRole === 'master' || normalizedRole === 'control-plane';
+        const lastReport = formatUpdatedAt(haNode?.lastHeartbeat || node.updatedAt);
+        const isDrained = haNode?.drained ?? (node.machineCount === 0);
+        const gpuCount = haNode?.gpuCount ?? 0;
 
         return {
           id: node.id,
           name: node.name,
+          role: normalizedRole,
+          roleLabel: formatRoleLabel(normalizedRole),
           isMaster,
           isLocal: false,
-          // Subtitle carries the cluster role + last report — folds the old wide
-          // "Last report" column into the Node cell so the table fits.
-          subtitle: `${isMaster ? 'master' : 'compute'} · ${lastReport}`,
-          status: node.health === 'online' ? 'online' : 'degraded',
+          subtitle: lastReport,
+          status: node.health === 'online' ? 'online' : 'offline',
           isStale: node.health !== 'online',
           lifecycle: node.status,
           machineCount: node.machineCount,
           runningMachineCount: node.runningMachineCount,
-          maintenanceMode: node.maintenanceMode,
+          maintenanceMode: haNode?.maintenanceMode ?? node.maintenanceMode,
+          drained: isDrained,
+          gpuCount,
+          isGateway: Boolean(haNode?.isGateway),
+          gatewayDepartments: haNode?.gatewayDepartments || [],
+          haFencingMode: haNode?.haFencingMode || 'manual',
+          hasBmcConfig: Boolean(haNode?.hasBmcConfig),
+          bmcUrl: haNode?.bmcUrl || '',
+          bmcSystemId: haNode?.bmcSystemId || '',
+          bmcInsecureSkipVerify: Boolean(haNode?.bmcInsecureSkipVerify),
+          strandedMachineCount: haNode?.strandedMachineCount ?? 0,
+          labels: haNode?.labels || {},
           cpu: `${formatNumber(Math.max(0, node.cores - node.availableCores))}/${formatNumber(node.cores)}`,
           cpuTitle: `${formatNumber(Math.max(0, node.cores - node.availableCores))} used of ${formatNumber(node.cores)} cores (${formatNumber(node.availableCores)} free)`,
           memory: `${formatNumber(Math.max(0, totalRamGB - node.availableRamGB))}/${formatNumber(totalRamGB)} GB`,
           memoryTitle: `${formatNumber(Math.max(0, totalRamGB - node.availableRamGB), ' GB')} used of ${formatNumber(totalRamGB, ' GB')} (${formatNumber(node.availableRamGB, ' GB')} free)`,
           storage: node.diskCount === 0 ? '—' : `${node.healthyDiskCount}/${node.diskCount}`,
           storageTitle: diskLabel,
-          workload: `${formatNumber(node.runningMachineCount)}/${formatNumber(node.machineCount)}`,
-          workloadTitle: `${formatNumber(node.runningMachineCount)} running of ${formatNumber(node.machineCount)} total VMs`,
+          workload: normalizedRole === 'witness'
+            ? '—'
+            : `${formatNumber(node.runningMachineCount)}/${formatNumber(node.machineCount)}`,
+          workloadTitle: normalizedRole === 'witness'
+            ? 'Witness node (quorum only)'
+            : `${formatNumber(node.runningMachineCount)} running of ${formatNumber(node.machineCount)} total VMs`,
           usage: pressure
         };
       });
@@ -334,6 +448,8 @@ export default function InfrastructurePage() {
       {
         id: 'local',
         name: 'Local node',
+        role: 'control-plane',
+        roleLabel: 'Control Plane',
         isMaster: true,
         isLocal: true,
         subtitle: inventoryFailed
@@ -343,7 +459,19 @@ export default function InfrastructurePage() {
         isStale: Boolean(error),
         lifecycle: 'local',
         machineCount: 0,
+        runningMachineCount: 0,
         maintenanceMode: false,
+        drained: true,
+        gpuCount: 0,
+        isGateway: false,
+        gatewayDepartments: [],
+        haFencingMode: 'manual',
+        hasBmcConfig: false,
+        bmcUrl: '',
+        bmcSystemId: '',
+        bmcInsecureSkipVerify: false,
+        strandedMachineCount: 0,
+        labels: {},
         cpu: `${formatNumber(resources.cpu?.available)}/${formatNumber(resources.cpu?.total)}`,
         cpuTitle: `${formatNumber(resources.cpu?.available)} free of ${formatNumber(resources.cpu?.total)} vCPU`,
         memory: `${formatNumber(resources.memory?.available)}/${formatNumber(resources.memory?.total)} GB`,
@@ -355,23 +483,57 @@ export default function InfrastructurePage() {
         usage: highestUse
       }
     ];
-  }, [nodes, resources, error, nodesError]);
+  }, [nodes, haNodeById, resources, error, nodesError]);
 
   const columns = useMemo(
     () => [
       {
         id: 'name',
         header: 'Node',
-        minWidth: 200,
+        minWidth: 260,
         cell: ({ row }) => {
-          const s = (row.status || '').toLowerCase();
-          const label = s === 'online' ? 'Online' : s === 'degraded' ? 'Degraded' : s === 'error' ? 'Error' : s === 'offline' ? 'Offline' : row.status;
+          const statusMeta = getNodeStatusMeta(row);
+          const fencingMeta = getFencingBadgeMeta(row.haFencingMode);
+          const labelEntries = Object.entries(row.labels || {}).slice(0, 3);
+
           return (
             <ResponsiveStack direction="row" gap={2.5} align="center">
-              <StatusChip status={s || 'unknown'} label={label} />
-              <ResponsiveStack direction="col" gap={0}>
-                <span className="font-medium leading-tight">{row.name}</span>
-                <span className="text-xs text-fg-subtle leading-tight">{row.subtitle}</span>
+              <StatusChip status={statusMeta.status} label={statusMeta.label} />
+              <ResponsiveStack direction="col" gap={1}>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-medium leading-tight">{row.name}</span>
+                  <Badge tone={row.role === 'witness' ? 'neutral' : row.isMaster ? 'info' : 'neutral'}>
+                    {row.roleLabel}
+                  </Badge>
+                  {row.isGateway ? (
+                    <Badge
+                      tone="info"
+                      title={
+                        row.gatewayDepartments.length > 0
+                          ? `Department gateway: ${row.gatewayDepartments.join(', ')}`
+                          : 'Department gateway'
+                      }
+                    >
+                      Gateway
+                    </Badge>
+                  ) : null}
+                  {!row.isLocal && row.role !== 'witness' ? (
+                    <Badge tone={fencingMeta.tone} title={`Fencing mode: ${row.haFencingMode}`}>
+                      {fencingMeta.label}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs text-fg-subtle leading-tight">{row.subtitle}</span>
+                  {labelEntries.map(([k, v]) => (
+                    <span
+                      key={k}
+                      className="rounded border border-border-subtle bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] text-fg-muted"
+                    >
+                      {k}={String(v)}
+                    </span>
+                  ))}
+                </div>
               </ResponsiveStack>
             </ResponsiveStack>
           );
@@ -380,7 +542,7 @@ export default function InfrastructurePage() {
       {
         id: 'cpu',
         header: 'CPU',
-        width: 96,
+        width: 92,
         cell: ({ row }) => (
           <span title={row.cpuTitle} className="font-mono text-xs text-fg-muted">{row.cpu}</span>
         )
@@ -388,25 +550,41 @@ export default function InfrastructurePage() {
       {
         id: 'memory',
         header: 'Memory',
-        width: 120,
+        width: 116,
         cell: ({ row }) => (
           <span title={row.memoryTitle} className="font-mono text-xs text-fg-muted">{row.memory}</span>
         )
       },
       {
-        id: 'storage',
-        header: 'Disks',
-        width: 110,
+        id: 'gpus',
+        header: 'GPUs',
+        width: 78,
         cell: ({ row }) => (
-          <span title={row.storageTitle} className="font-mono text-xs text-fg-muted">{row.storage}</span>
+          row.gpuCount > 0 ? (
+            <Badge tone="info" title={`${row.gpuCount} GPU(s) attached`}>
+              <span className="inline-flex items-center gap-1 font-mono">
+                <Zap size={11} />
+                {row.gpuCount}
+              </span>
+            </Badge>
+          ) : (
+            <span className="font-mono text-xs text-fg-subtle">—</span>
+          )
         )
       },
       {
         id: 'workload',
         header: 'VMs',
-        width: 84,
+        width: 108,
         cell: ({ row }) => (
-          <span title={row.workloadTitle} className="font-mono text-xs text-fg-muted">{row.workload}</span>
+          <div className="flex items-center gap-1.5">
+            <span title={row.workloadTitle} className="font-mono text-xs text-fg-muted">{row.workload}</span>
+            {row.strandedMachineCount > 0 ? (
+              <Badge tone="danger" title={`${row.strandedMachineCount} stranded VM(s)`}>
+                {row.strandedMachineCount} stranded
+              </Badge>
+            ) : null}
+          </div>
         )
       },
       {
@@ -426,22 +604,49 @@ export default function InfrastructurePage() {
     []
   );
 
-  // Per-row kebab (pinned actions column) — keeps all node actions off the grid so
-  // the table stays narrow. Empty for the synthetic local row / without permission;
-  // destructive actions are hidden on the master (the backend refuses them anyway).
   const rowActions = useCallback((row) => {
     if (row.isLocal || !canEditNodes) return [];
-    const items = [
-      {
-        label: row.maintenanceMode ? 'Resume from maintenance' : 'Enter maintenance',
+    const items = [];
+    const isWitness = row.role === 'witness';
+
+    if (!isWitness) {
+      if (row.maintenanceMode) {
+        items.push({
+          label: 'Resume from maintenance',
+          icon: <Wrench size={14} />,
+          disabled: maintenanceUpdating,
+          onClick: () => applyMaintenance(row, false)
+        });
+      }
+
+      items.push({
+        label: row.maintenanceMode ? 'Drain host' : 'Maintenance / Drain host',
         icon: <Wrench size={14} />,
         disabled: maintenanceUpdating,
-        onClick: () => {
-          if (row.maintenanceMode) applyMaintenance(row, false);
-          else setMaintenanceTarget(row);
-        }
-      }
-    ];
+        onClick: () => setDrainTarget(row)
+      });
+
+      items.push({
+        label: 'View VMs',
+        icon: <Monitor size={14} />,
+        onClick: () => setVmsTarget(row)
+      });
+    }
+
+    items.push({
+      label: 'Edit labels',
+      icon: <Tag size={14} />,
+      onClick: () => setLabelsTarget(row)
+    });
+
+    if (!isWitness) {
+      items.push({
+        label: 'Configure fencing',
+        icon: <Shield size={14} />,
+        onClick: () => setFencingTarget(row)
+      });
+    }
+
     if (!row.isMaster || row.isStale) {
       const alreadyDown = row.lifecycle === 'rejected' || row.lifecycle === 'decommissioned';
       if (!alreadyDown && !row.isMaster) {
@@ -453,30 +658,31 @@ export default function InfrastructurePage() {
           onClick: () => setRejectTarget(row)
         });
       }
-      // Deleting a node with VMs now DRAINS it first (migrates every VM to another
-      // node), so it's allowed — the confirm dialog warns what will move / power off.
-      const hasVMs = row.machineCount > 0;
-      const deleteLabel = row.isStale
-        ? (hasVMs
-            ? `Delete stale node (migrates ${row.machineCount} VM${row.machineCount > 1 ? 's' : ''} off first)`
-            : 'Delete stale node')
-        : (hasVMs
-            ? `Delete (migrates ${row.machineCount} VM${row.machineCount > 1 ? 's' : ''} off first)`
-            : 'Delete from inventory');
+
+      const canRemove = Boolean(row.drained) && !deleting;
       items.push({
-        label: deleteLabel,
+        label: row.drained
+          ? 'Remove from cluster'
+          : `Remove from cluster (drain ${row.machineCount} VM${row.machineCount === 1 ? '' : 's'} first)`,
         icon: <Trash2 size={14} />,
         danger: true,
-        disabled: deleting,
-        onClick: () => setDeleteTarget(row)
+        disabled: !canRemove,
+        onClick: () => {
+          if (row.drained) setDeleteTarget(row);
+        }
       });
     }
     return items;
   }, [canEditNodes, maintenanceUpdating, rejecting, deleting, applyMaintenance]);
 
   const staleNonMasterNodes = useMemo(
-    () => nodeRows.filter((row) => !row.isLocal && row.isStale),
+    () => nodeRows.filter((row) => !row.isLocal && row.isStale && row.strandedMachineCount === 0),
     [nodeRows]
+  );
+
+  const haErrorMessage = useMemo(
+    () => (haError ? extractHaGraphqlError(haError, 'Could not load HA cluster status.') : null),
+    [haError]
   );
 
   return (
@@ -485,13 +691,24 @@ export default function InfrastructurePage() {
         <PageHeader
           title="Infrastructure"
           count={nodeSummary?.totalNodes > 0 ? pluralize(nodeSummary.totalNodes, 'node') : 'local node'}
-          description="Host capacity and registered node inventory for this Infinibay instance."
+          description="Host capacity, HA cluster health, and registered node inventory."
+          primary={
+            canEditNodes ? (
+              <Button variant="primary" onClick={() => setAddNodeOpen(true)}>
+                <Plus size={14} />
+                Add node
+              </Button>
+            ) : undefined
+          }
           secondary={
             <Button
               variant="secondary"
               onClick={() => {
                 refetch().catch(() => {});
                 refetchNodes().catch(() => {});
+                if (canViewNodes) {
+                  refetchHaStatus().catch(() => {});
+                }
               }}
               disabled={(loading && !resources) || (nodesLoading && !nodeData?.nodes)}
             >
@@ -499,6 +716,33 @@ export default function InfrastructurePage() {
               Refresh
             </Button>
           }
+        />
+
+        {haErrorMessage && !clusterStatus ? (
+          <Alert
+            tone="warning"
+            title="HA cluster status unavailable"
+            actions={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => refetchHaStatus().catch(() => {})}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {haErrorMessage}
+          </Alert>
+        ) : null}
+
+        <ClusterHealthBar clusterStatus={clusterStatus} />
+
+        <StrandedVmsBanner
+          nodes={haNodes}
+          totalStranded={clusterStatus?.totalStrandedMachines ?? 0}
+          canEdit={canEditNodes}
+          onRecovered={refetchAllNodes}
         />
 
         <PendingNodesSection />
@@ -590,13 +834,13 @@ export default function InfrastructurePage() {
                 tone="warning"
                 title={
                   staleNonMasterNodes.length === 1
-                    ? '1 stale node detected'
-                    : `${staleNonMasterNodes.length} stale nodes detected`
+                    ? '1 offline node detected'
+                    : `${staleNonMasterNodes.length} offline nodes detected`
                 }
               >
                 {staleNonMasterNodes.length === 1
-                  ? `“${staleNonMasterNodes[0].name}” has stopped sending heartbeats and is marked stale. If this host was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.`
-                  : 'These compute nodes have stopped sending heartbeats and are marked stale. If a host was retired or recreated, open its row menu (⋯) and select Delete stale node to clean up your inventory.'}
+                  ? `“${staleNonMasterNodes[0].name}” has stopped sending heartbeats. If this host was retired or recreated, drain it and select Remove from cluster from its row menu (⋯).`
+                  : 'These compute nodes have stopped sending heartbeats. If a host was retired or recreated, drain it and select Remove from cluster from its row menu (⋯).'}
               </Alert>
             ) : null}
 
@@ -613,46 +857,35 @@ export default function InfrastructurePage() {
         ) : null}
       </ResponsiveStack>
 
-      <Dialog
-        open={!!maintenanceTarget}
-        onClose={maintenanceUpdating ? () => {} : () => setMaintenanceTarget(null)}
-        size="sm"
-      >
-        <DialogTitle>
-          <ResponsiveStack direction="row" gap={2} align="center">
-            <Wrench size={16} />
-            Enter maintenance mode
-          </ResponsiveStack>
-        </DialogTitle>
-        <DialogDescription>
-          {maintenanceTarget
-            ? `Put “${maintenanceTarget.name}” into maintenance mode?`
-            : 'Put this node into maintenance mode?'}
-        </DialogDescription>
-        <DialogBody>
-          <p className="text-sm text-fg-muted">
-            The scheduler will stop placing new workloads on this node. Running
-            machines are not stopped automatically. You can resume the node at any
-            time.
-          </p>
-        </DialogBody>
-        <DialogButtons align="end">
-          <Button
-            variant="secondary"
-            onClick={() => setMaintenanceTarget(null)}
-            disabled={maintenanceUpdating}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={maintenanceUpdating}
-            onClick={confirmMaintenance}
-          >
-            Enter maintenance
-          </Button>
-        </DialogButtons>
-      </Dialog>
+      <AddNodeDialog
+        open={addNodeOpen}
+        onClose={() => setAddNodeOpen(false)}
+      />
+
+      <DrainNodeDialog
+        node={drainTarget}
+        onClose={() => setDrainTarget(null)}
+        onMaintenanceOnly={(node) => applyMaintenance(node, true)}
+        maintenanceLoading={maintenanceUpdating}
+        onDrained={refetchAllNodes}
+      />
+
+      <NodeVmsDialog
+        node={vmsTarget}
+        onClose={() => setVmsTarget(null)}
+      />
+
+      <EditNodeLabelsDialog
+        node={labelsTarget}
+        onClose={() => setLabelsTarget(null)}
+        onSaved={refetchAllNodes}
+      />
+
+      <ConfigureFencingDialog
+        node={fencingTarget}
+        onClose={() => setFencingTarget(null)}
+        onSaved={refetchAllNodes}
+      />
 
       <Dialog
         open={!!rejectTarget}
@@ -708,25 +941,20 @@ export default function InfrastructurePage() {
         <DialogTitle>
           <ResponsiveStack direction="row" gap={2} align="center">
             <Trash2 size={16} />
-            Delete node
+            Remove node from cluster
           </ResponsiveStack>
         </DialogTitle>
         <DialogDescription>
           {deleteTarget
-            ? `Permanently remove “${deleteTarget.name}” from the inventory?`
-            : 'Permanently remove this node from the inventory?'}
+            ? `Permanently remove “${deleteTarget.name}” from the cluster?`
+            : 'Permanently remove this node from the cluster?'}
         </DialogDescription>
         <DialogBody>
           <p className="text-sm text-fg-muted">
-            The node row and its disk records are removed. If the node’s agent is still
-            running it will re-register on its next heartbeat — decommission it or stop
-            the agent first for a permanent removal.
+            The node record and its disk inventory will be removed. If the compute agent is still
+            running on the physical host, stop the agent or revoke its certificate first so it does
+            not re-register on the next heartbeat.
           </p>
-          {drainSummary(deleteTarget) && (
-            <p className="mt-2 text-sm font-medium text-warning">
-              {drainSummary(deleteTarget)}
-            </p>
-          )}
         </DialogBody>
         <DialogButtons align="end">
           <Button
@@ -741,7 +969,7 @@ export default function InfrastructurePage() {
             loading={deleting}
             onClick={confirmDelete}
           >
-            Delete node
+            Remove from cluster
           </Button>
         </DialogButtons>
       </Dialog>

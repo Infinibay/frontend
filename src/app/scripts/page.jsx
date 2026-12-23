@@ -90,7 +90,7 @@ const helpConfig = {
       title: 'Quick Tweaks',
       items: [
         'Pick an OS Starter Pack or toggle individual tweaks like removing Windows bloatware, disabling telemetry, or cleaning Ubuntu Snap bloat.',
-        'Click Apply to Desktops to run them unattended via InfiniService — either right now on running VMs or automatically on next boot.',
+        'Click Apply to Desktops to run them unattended via Infinibay Agent — either right now on running VMs or automatically on next boot.',
       ],
     },
     {
@@ -309,7 +309,7 @@ function ScriptRow({ script, onOpen, onRun, onDelete, onDuplicate }) {
 
 /**
  * Unattended Apply Dialog — runs 1 or more selected tweaks/scripts on chosen VMs
- * immediately (live via InfiniService) or on a simple maintenance schedule (no cron).
+ * immediately (live via Infinibay Agent) or on a simple maintenance schedule (no cron).
  */
 function ApplyTweaksDialog({ open, onClose, scriptsToApply, machines }) {
   const [selectedVmIds, setSelectedVmIds] = useState([]);
@@ -492,7 +492,7 @@ function ApplyTweaksDialog({ open, onClose, scriptsToApply, machines }) {
         {scriptsToApply.length === 1 ? 'tweak' : 'tweaks'})
       </DialogTitle>
       <DialogDescription>
-        Runs automatically inside the selected desktop(s) via InfiniService — no need to log in manually.
+        Runs automatically inside the selected desktop(s) via Infinibay Agent — no need to log in manually.
       </DialogDescription>
       <DialogBody>
         <ResponsiveStack direction="col" gap={4}>

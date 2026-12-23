@@ -91,7 +91,7 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
   // background refresh over existing snapshot data must not blank the card.
   const snapshotLoading = healthLoading && !hasSnapshot;
 
-  // Health checks run inside the guest via infiniservice, which only comes online
+  // Health checks run inside the guest via Infinibay Agent, which only comes online
   // after the OS install finishes and the agent completes its first handshake
   // (setupComplete). Querying before then just fails ("agent not connected") and
   // surfaced a raw "Cannot read properties of undefined (reading 'getVMHealthStatus')"
@@ -179,7 +179,7 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
         value: vm?.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : '—',
       },
       { key: 'template', section: 'Hardware', label: 'Blueprint', value: vm?.template?.name || '—' },
-      // Local IP is populated by infiniservice telemetry once the guest agent is
+      // Local IP is populated by Infinibay Agent telemetry once the guest agent is
       // connected; blank until then.
       { key: 'localIP', section: 'Network', label: 'Local IP', value: vm?.localIP || '—', copyable: !!vm?.localIP },
       ...(() => {
@@ -460,7 +460,7 @@ const VMOverviewTab = ({ vmId, vm, hostNodeName = null }) => {
                 isInstalling
                   ? 'Live CPU, memory, disk and network metrics will appear automatically once setup finishes.'
                   : healthCheckReady
-                    ? 'The desktop is running. Live CPU, memory, disk and network metrics appear once InfiniService reports its next heartbeat.'
+                    ? 'The desktop is running. Live CPU, memory, disk and network metrics appear once Infinibay Agent reports its next heartbeat.'
                     : isPaused
                       ? 'Resume the desktop to see real-time CPU, memory, disk and network usage here.'
                       : 'Start the desktop to see live CPU, memory, disk and network usage here.'

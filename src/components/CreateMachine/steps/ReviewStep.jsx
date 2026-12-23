@@ -121,9 +121,11 @@ export function ReviewStep() {
               ? `${values.gpu.gpuInfo.model} · ${memStr} (${modeStr})`
               : `${values.gpu.gpuInfo.model} (${modeStr})`;
           })()
-        : 'No GPU',
+        : values.gpu?.gpuMode === 'shared'
+          ? 'InfiniGPU Shared (Auto-assigned)'
+          : 'No GPU',
     },
-    values.gpu?.gpuInfo && values.gpu?.gpuMode === 'shared' && {
+    values.gpu?.gpuMode === 'shared' && {
       key: 'vramPolicy',
       label: 'VRAM Policy',
       value: `${formatVramMb(values.gpu?.gpuVramMinMb ?? 2048)} min / ${formatVramMb(values.gpu?.gpuVramMaxMb ?? 8192)} max (elastic)`,
@@ -139,7 +141,7 @@ export function ReviewStep() {
   ];
 
   const featureFlags = [
-    values.gpu?.gpuInfo && {
+    (values.gpu?.gpuInfo || values.gpu?.gpuMode === 'shared') && {
       tone: 'success',
       title: 'GPU support',
       body: 'GPU acceleration is enabled for this machine.',
@@ -226,7 +228,7 @@ export function ReviewStep() {
           </Card>
         </ResponsiveGrid>
 
-        {values.gpu?.gpuInfo && (
+        {(values.gpu?.gpuInfo || values.gpu?.gpuMode === 'shared') && (
           <Card
             variant="default"
             spotlight={false}
@@ -238,12 +240,17 @@ export function ReviewStep() {
             <PropertyList
               items={[
                 { key: 'mode', label: 'Mode', value: values.gpu?.gpuMode === 'shared' ? 'Shared (InfiniGPU)' : 'Dedicated (VFIO)' },
-                { key: 'model', label: 'Model', value: values.gpu.gpuInfo.model },
-                { key: 'vendor', label: 'Vendor', value: values.gpu.gpuInfo.vendor },
-                {
+                values.gpu?.gpuInfo?.model && { key: 'model', label: 'Model', value: values.gpu.gpuInfo.model },
+                values.gpu?.gpuInfo?.vendor && { key: 'vendor', label: 'Vendor', value: values.gpu.gpuInfo.vendor },
+                values.gpu?.gpuInfo?.memory && {
                   key: 'memory',
                   label: 'Memory',
                   value: formatMemory(values.gpu.gpuInfo.memory),
+                },
+                !values.gpu?.gpuInfo && values.gpu?.gpuMode === 'shared' && {
+                  key: 'allocation',
+                  label: 'GPU Allocation',
+                  value: 'Automatic (from blueprint)',
                 },
                 values.gpu?.gpuMode === 'shared' && {
                   key: 'vramPolicy',
