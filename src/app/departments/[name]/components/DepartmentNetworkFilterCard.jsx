@@ -337,85 +337,107 @@ const DepartmentNetworkFilterCard = ({
     <div className="space-y-5">
       {/* Quick IP & Website Blocking Row (Matches Prototype Studio) */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <div className="studio-card p-5 space-y-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-danger/15 text-danger flex items-center justify-center shrink-0">
-              <Ban size={15} />
+        <div className="studio-card p-5 flex flex-col justify-between gap-3.5">
+          <div className="space-y-3.5">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-danger/15 text-danger flex items-center justify-center shrink-0">
+                <Ban size={15} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-fg">IP &amp; CIDR Blocklist</h3>
+                <p className="text-xs text-fg-muted truncate">
+                  Block external IPv4 or CIDR ranges via nftables.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-fg">IP &amp; CIDR Blocklist</h3>
-              <p className="text-xs text-fg-muted">
-                Block external IPv4 addresses or CIDR ranges via nftables on this department bridge.
-              </p>
+            <div className="flex gap-2">
+              <input
+                value={quickIp}
+                onChange={(e) => setQuickIp(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === 'Enter' && handleQuickAdd(quickIp, 'IP Blocklist', setQuickIp)
+                }
+                placeholder="e.g. 203.0.113.45 or 198.51.100.0/24"
+                className="flex-1 min-w-0 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Plus size={13} />}
+                className="shrink-0 whitespace-nowrap"
+                loading={adding}
+                disabled={!quickIp.trim()}
+                onClick={() => handleQuickAdd(quickIp, 'IP Blocklist', setQuickIp)}
+              >
+                Block IP
+              </Button>
             </div>
           </div>
-          <div className="flex gap-2">
-            <input
-              value={quickIp}
-              onChange={(e) => setQuickIp(e.target.value)}
-              onKeyDown={(e) =>
-                e.key === 'Enter' && handleQuickAdd(quickIp, 'IP Blocklist', setQuickIp)
-              }
-              placeholder="e.g. 203.0.113.45 or 198.51.100.0/24"
-              className="flex-1 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Plus size={13} />}
-              loading={adding}
-              disabled={!quickIp.trim()}
-              onClick={() => handleQuickAdd(quickIp, 'IP Blocklist', setQuickIp)}
+          <div className="flex items-center justify-between gap-2 text-[11px] min-h-[24px]">
+            <span className="text-fg-subtle truncate">
+              Enforced on department bridge egress (IPv4 &amp; CIDR).
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setImportForm({ rawList: '', action: 'BLOCK', redirectTo: '', category: 'IP Blocklist' });
+                setImportModalOpen(true);
+              }}
+              className="shrink-0 rounded border border-border-subtle bg-surface-1 hover:border-accent px-2 py-0.5 text-fg-muted hover:text-fg transition-colors whitespace-nowrap"
             >
-              Block IP
-            </Button>
+              + Bulk import
+            </button>
           </div>
         </div>
 
-        <div className="studio-card p-5 space-y-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-warning/15 text-warning flex items-center justify-center shrink-0">
-              <Globe size={15} />
+        <div className="studio-card p-5 flex flex-col justify-between gap-3.5">
+          <div className="space-y-3.5">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-warning/15 text-warning flex items-center justify-center shrink-0">
+                <Globe size={15} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-fg">Website &amp; Domain Blocking</h3>
+                <p className="text-xs text-fg-muted truncate">
+                  Enforced at department DNS{gatewayIP ? ` (${gatewayIP})` : ''} — domains &amp; subdomains.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-fg">Website &amp; Domain Blocking</h3>
-              <p className="text-xs text-fg-muted">
-                Enforced at department DNS{gatewayIP ? ` (${gatewayIP})` : ''} — blocks domains &amp; subdomains.
-              </p>
+            <div className="flex gap-2">
+              <input
+                value={quickDomain}
+                onChange={(e) => setQuickDomain(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === 'Enter' && handleQuickAdd(quickDomain, 'Websites', setQuickDomain)
+                }
+                placeholder="e.g. tiktok.com, youtube.com"
+                className="flex-1 min-w-0 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Plus size={13} />}
+                className="shrink-0 whitespace-nowrap"
+                loading={adding}
+                disabled={!quickDomain.trim()}
+                onClick={() => handleQuickAdd(quickDomain, 'Websites', setQuickDomain)}
+              >
+                Block Site
+              </Button>
             </div>
           </div>
-          <div className="flex gap-2">
-            <input
-              value={quickDomain}
-              onChange={(e) => setQuickDomain(e.target.value)}
-              onKeyDown={(e) =>
-                e.key === 'Enter' && handleQuickAdd(quickDomain, 'Websites', setQuickDomain)
-              }
-              placeholder="e.g. tiktok.com, youtube.com"
-              className="flex-1 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Plus size={13} />}
-              loading={adding}
-              disabled={!quickDomain.trim()}
-              onClick={() => handleQuickAdd(quickDomain, 'Websites', setQuickDomain)}
-            >
-              Block Site
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-fg-subtle font-medium">Quick block packs:</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] min-h-[24px]">
+            <span className="text-fg-subtle font-medium whitespace-nowrap">Quick packs:</span>
             {STARTER_PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
+                title={preset.label}
                 disabled={importing}
                 onClick={() => handleQuickPresetBlock(preset)}
-                className="rounded border border-border-subtle bg-surface-1 hover:border-accent px-2 py-0.5 text-fg-muted hover:text-fg transition-colors disabled:opacity-50"
+                className="rounded border border-border-subtle bg-surface-1 hover:border-accent px-2 py-0.5 text-fg-muted hover:text-fg transition-colors whitespace-nowrap disabled:opacity-50"
               >
-                + {preset.label}
+                + {preset.category}
               </button>
             ))}
           </div>

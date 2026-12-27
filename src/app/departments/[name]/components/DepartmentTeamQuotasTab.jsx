@@ -424,11 +424,11 @@ const DepartmentTeamQuotasTab = ({ department }) => {
         {/* Resource Quotas & Auto-Sleep */}
         <div className="studio-card p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
               <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
                 <Sliders size={15} />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-bold text-fg">Resource Quotas &amp; Auto-Sleep</h2>
                 <p className="text-xs text-fg-muted mt-0.5">
                   Set hard ceilings for vCPU, RAM, InfiniGPU VRAM, storage, and idle suspension. Enter 0 or leave blank for unlimited.
@@ -439,6 +439,7 @@ const DepartmentTeamQuotasTab = ({ department }) => {
               size="sm"
               variant="primary"
               icon={<Save size={13} />}
+              className="shrink-0 whitespace-nowrap"
               loading={savingQuotas}
               onClick={handleSaveQuotas}
             >

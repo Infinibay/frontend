@@ -47,7 +47,6 @@ import NetworkHealthScore from './NetworkHealthScore';
 import NetworkFlowDiagram from './NetworkFlowDiagram';
 import ComponentStatusCards from './ComponentStatusCards';
 import DhcpTrafficCapture from './DhcpTrafficCapture';
-import DepartmentNetworkFilterCard from './DepartmentNetworkFilterCard';
 import { calculateNetworkHealth } from './networkDiagnosticsHelp';
 import { buildVmDnsHostname } from '@/utils/privateDns';
 import {
@@ -476,13 +475,13 @@ const DepartmentNetworkTab = ({
         {/* Local Redirects / Custom .local DNS */}
         <div className="studio-card p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
               <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
                 <Globe size={15} />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-bold text-fg">
-                  Local Redirects &amp; Custom `.local` DNS ({localRedirectRules.length})
+                  Local Redirects &amp; Custom <span className="font-mono">.local</span> DNS ({localRedirectRules.length})
                 </h2>
                 <p className="text-xs text-fg-muted mt-0.5">
                   Point any domain (e.g. <span className="font-mono">myapp.local</span>) to a desktop in this department for team web apps.
@@ -493,6 +492,7 @@ const DepartmentNetworkTab = ({
               size="sm"
               variant="primary"
               icon={<Plus size={14} />}
+              className="shrink-0 whitespace-nowrap"
               onClick={() => {
                 const firstLease = leases[0];
                 setLocalRedirectCustomIp(false);
@@ -504,7 +504,7 @@ const DepartmentNetworkTab = ({
                 setLocalRedirectOpen(true);
               }}
             >
-              Add Local Redirect
+              Add Redirect
             </Button>
           </div>
 
@@ -669,18 +669,7 @@ const DepartmentNetworkTab = ({
         </div>
       </div>
 
-      {/* PROMINENT ROW 2: Department-wide Website / Subdomain & IP Blocking + Content Filters */}
-      {net ? (
-        <DepartmentNetworkFilterCard
-          departmentId={departmentId}
-          gatewayIP={net.gatewayIP}
-          filters={net.networkFilters || []}
-          desktopOptions={desktopOptions}
-          onChanged={() => netQ.refetch()}
-        />
-      ) : null}
-
-      {/* ROW 3: WireGuard VPN + Network Policies & Isolation */}
+      {/* ROW 2: WireGuard VPN + Network Policies & Isolation */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
         {/* WireGuard Department VPN */}
         <div className="studio-card p-5 space-y-4">

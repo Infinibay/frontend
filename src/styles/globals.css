@@ -44,7 +44,8 @@
     --harbor-border-strong: rgb(50 63 89 / 1);
     --harbor-text: 244 247 252;
     --harbor-text-muted: 162 178 202;
-    --harbor-text-subtle: rgb(162 178 202 / 0.78);
+    --harbor-text-subtle: 112 125 145;
+    --harbor-field-placeholder: rgb(112 125 145 / 0.8);
     --card-shadow:
       0 2px 6px rgba(0, 0, 0, 0.45),
       0 12px 28px -12px rgba(0, 0, 0, 0.65),
@@ -78,7 +79,8 @@
     --harbor-border-strong: rgb(50 63 89 / 1);
     --harbor-text: 244 247 252;
     --harbor-text-muted: 162 178 202;
-    --harbor-text-subtle: rgb(162 178 202 / 0.78);
+    --harbor-text-subtle: 112 125 145;
+    --harbor-field-placeholder: rgb(112 125 145 / 0.8);
     --card-shadow:
       0 2px 6px rgba(0, 0, 0, 0.45),
       0 12px 28px -12px rgba(0, 0, 0, 0.65),
@@ -114,7 +116,8 @@
     --harbor-border-strong: rgb(203 213 225 / 1);
     --harbor-text: 15 23 42;
     --harbor-text-muted: 71 85 105;
-    --harbor-text-subtle: rgb(71 85 105 / 0.78);
+    --harbor-text-subtle: 131 141 156;
+    --harbor-field-placeholder: rgb(131 141 156 / 0.8);
     --card-shadow:
       0 1px 2px rgba(15, 23, 42, 0.07),
       0 8px 24px -8px rgba(15, 23, 42, 0.13),
@@ -153,6 +156,22 @@
     background-color: transparent;
     color: rgb(var(--harbor-text));
     isolation: isolate;
+  }
+
+  /* Soft, clearly distinguishable placeholders that disappear on focus */
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--harbor-text-subtle) / 0.78);
+    opacity: 1;
+    transition:
+      opacity 120ms ease-out,
+      color 120ms ease-out;
+  }
+
+  input:focus::placeholder,
+  textarea:focus::placeholder {
+    color: transparent !important;
+    opacity: 0 !important;
   }
 
   /* Kill ALL mouse-following violet radial orbs & spotlights globally on Harbor buttons, selects, and cards */

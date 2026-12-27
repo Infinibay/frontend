@@ -327,9 +327,20 @@ export function applyThemeTokensToDom(theme) {
   root.style.setProperty('--harbor-border-default', `rgb(${borderRgb} / ${isDark ? 0.65 : 0.85})`);
   root.style.setProperty('--harbor-border-strong', `rgb(${borderRgb} / 1)`);
 
+  const mixRgbTriplet = (a, b, ratio) => {
+    const pa = a.split(/\s+/).map(Number);
+    const pb = b.split(/\s+/).map(Number);
+    if (pa.length !== 3 || pb.length !== 3) return a;
+    return pa
+      .map((v, i) => Math.round(v * (1 - ratio) + pb[i] * ratio))
+      .join(' ');
+  };
+  const subtleRgb = mixRgbTriplet(mutedRgb, inputRgb, 0.35);
+
   root.style.setProperty('--harbor-text', textRgb);
   root.style.setProperty('--harbor-text-muted', mutedRgb);
-  root.style.setProperty('--harbor-text-subtle', `rgb(${mutedRgb} / 0.78)`);
+  root.style.setProperty('--harbor-text-subtle', subtleRgb);
+  root.style.setProperty('--harbor-field-placeholder', `rgb(${subtleRgb} / 0.8)`);
 
   // Radius tokens
   const r = Number.isFinite(theme.style?.radiusPx) ? theme.style.radiusPx : 9;

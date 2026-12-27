@@ -8,6 +8,7 @@ import {
   Copy,
   Cpu,
   ExternalLink,
+  Info,
   LayoutGrid,
   List,
   Monitor,
@@ -17,22 +18,29 @@ import {
   Search,
   Square,
   Trash2,
+  User,
   Zap,
 } from 'lucide-react';
 import {
+  Avatar,
   Badge,
   Button,
   Checkbox,
   EmptyState,
+  HoverCard,
+  IconButton,
+  Tooltip,
 } from '@infinibay/harbor';
 import { toast } from 'sonner';
 
 import { StatusChip } from '@/components/common/StatusChip';
 import { OsIcon } from '@/components/common/OsIcon';
+import { DesktopMonitorPreview } from '@/components/common/DesktopMonitorPreview';
 import { useOpenConsole } from '@/hooks/useOpenConsole';
 import { POOLS_QUERY, SCALE_POOL } from '@/app/pools/_components/pools-gql';
 import { BULK_DEPT_VM_ACTION_M, DEPARTMENT_DNS_Q } from './departmentGql';
 import { buildVmDnsHostname, resolveDepartmentDnsDomain } from '@/utils/privateDns';
+import { getGravatarUrl } from '@/utils/gravatar';
 
 const DepartmentDesktopsTab = ({
   department,
@@ -192,6 +200,101 @@ const DepartmentDesktopsTab = ({
     navigator.clipboard.writeText(ip);
     setCopiedIp(ip);
     setTimeout(() => setCopiedIp(null), 1500);
+  };
+
+  const getChipStatus = (rawStatus) => {
+    const st = (rawStatus || '').toLowerCase();
+    if (st === 'running') return 'online';
+    if (st === 'paused' || st === 'suspended') return 'degraded';
+    if (st === 'starting') return 'provisioning';
+    if (st === 'error') return 'error';
+    return 'offline';
+  };
+
+  const renderDesktopInfoCard = (vm, { ownerName, ownerEmail, ownerAvatarUrl, hasGpu, vramRange, dnsName }) => {
+    const nodeLabel = nodeNameById[vm.nodeId] || 'master';
+    const diskGb = vm.storageGB ?? vm.diskGB ?? vm.configuration?.storage ?? null;
+
+    return (
+      <div className="space-y-2.5 text-xs" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-border-subtle">
+          <div className="flex items-center gap-2 min-w-0">
+            <OsIcon os={vm.os || vm.configuration?.os || 'ubuntu'} size={16} />
+            <span className="font-semibold text-fg truncate">{vm.name}</span>
+          </div>
+          <StatusChip status={getChipStatus(vm.status)} size="xs" />
+        </div>
+
+        <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-1.5 text-[11px]">
+          <span className="text-fg-subtle">Owner</span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {vm.user ? (
+              <>
+                <Avatar name={ownerName} src={ownerAvatarUrl} size="sm" className="!w-4 !h-4 !text-[8px] shrink-0" />
+                <span className="text-fg truncate">{ownerName}</span>
+              </>
+            ) : (
+              <span className="text-fg-muted">Unassigned</span>
+            )}
+          </div>
+          {ownerEmail ? (
+            <>
+              <span className="text-fg-subtle">Email</span>
+              <span className="text-fg-muted font-mono truncate">{ownerEmail}</span>
+            </>
+          ) : null}
+
+          <span className="text-fg-subtle">Hardware</span>
+          <span className="text-fg font-mono">
+            {vm.cpuCores || 0} vCPU · {vm.ramGB || 0} GB RAM{diskGb ? ` · ${diskGb} GB` : ''}
+          </span>
+
+          <span className="text-fg-subtle">GPU</span>
+          <span className={hasGpu ? 'text-success font-medium' : 'text-fg-muted'}>
+            {hasGpu ? `InfiniGPU${vramRange ? ` (${vramRange})` : ''}` : 'None'}
+          </span>
+
+          <span className="text-fg-subtle">Host node</span>
+          <span className="text-fg-muted font-mono truncate">{nodeLabel}</span>
+
+          {vm.localIP ? (
+            <>
+              <span className="text-fg-subtle">IP</span>
+              <button
+                type="button"
+                onClick={() => copyIp(vm.localIP)}
+                className="inline-flex items-center gap-1 text-left font-mono text-fg-muted hover:text-fg"
+              >
+                <span>{vm.localIP}</span>
+                {copiedIp === vm.localIP ? (
+                  <Check size={11} className="text-success shrink-0" />
+                ) : (
+                  <Copy size={10} className="shrink-0 opacity-70" />
+                )}
+              </button>
+            </>
+          ) : null}
+
+          {dnsName ? (
+            <>
+              <span className="text-fg-subtle">DNS</span>
+              <button
+                type="button"
+                onClick={() => copyIp(dnsName)}
+                className="inline-flex items-center gap-1 text-left font-mono text-fg-muted hover:text-fg break-all"
+              >
+                <span>{dnsName}</span>
+                {copiedIp === dnsName ? (
+                  <Check size={11} className="text-success shrink-0" />
+                ) : (
+                  <Copy size={10} className="shrink-0 opacity-70" />
+                )}
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+    );
   };
 
   if (machines.length === 0 && deptPools.length === 0) {
@@ -359,17 +462,17 @@ const DepartmentDesktopsTab = ({
         </div>
       ) : viewMode === 'table' ? (
         <div className="studio-card overflow-x-auto">
-          <table className="clean-table">
+          <table className="clean-table [&_th]:!px-3 [&_td]:!px-3">
             <thead>
               <tr>
-                <th className="w-10">
+                <th className="w-9">
                   <Checkbox checked={allSelected} onChange={toggleSelectAll} />
                 </th>
                 <th>Desktop</th>
-                <th>Owner</th>
-                <th>Hardware &amp; GPU</th>
-                <th>IP &amp; DNS</th>
-                <th className="text-right">Actions</th>
+                <th className="w-14 text-center">Owner</th>
+                <th className="whitespace-nowrap">Hardware &amp; GPU</th>
+                <th className="whitespace-nowrap">IP &amp; DNS</th>
+                <th className="text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -378,6 +481,15 @@ const DepartmentDesktopsTab = ({
                 const checked = selectedIds.includes(vm.id);
                 const ownerName = vm.user
                   ? `${vm.user.firstName || ''} ${vm.user.lastName || ''}`.trim() || vm.user.email
+                  : 'Unassigned';
+                const ownerEmail = vm.user?.email || null;
+                const ownerAvatarUrl = ownerEmail
+                  ? getGravatarUrl(ownerEmail, { size: 64 })
+                  : undefined;
+                const ownerTooltip = vm.user
+                  ? ownerEmail && ownerEmail !== ownerName
+                    ? `${ownerName} (${ownerEmail})`
+                    : ownerName
                   : 'Unassigned';
                 const hasGpu =
                   vm.configuration?.gpuMode === 'shared' ||
@@ -389,6 +501,10 @@ const DepartmentDesktopsTab = ({
                 const vramMaxGb = vm.configuration?.gpuVramMaxMb
                   ? Math.round((vm.configuration.gpuVramMaxMb / 1024) * 10) / 10
                   : null;
+                const vramRange = vramMinGb
+                  ? `${vramMinGb}–${vramMaxGb || vramMinGb} GB`
+                  : null;
+                const dnsName = getVmDnsName(vm);
 
                 return (
                   <tr
@@ -403,41 +519,51 @@ const DepartmentDesktopsTab = ({
                       />
                     </td>
                     <td>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <OsIcon os={vm.os || vm.configuration?.os || 'ubuntu'} size={20} />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-fg truncate">{vm.name}</span>
-                            <StatusChip
-                              status={
-                                isRunning
-                                  ? 'online'
-                                  : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
-                                    ? 'degraded'
-                                    : (vm.status || '').toLowerCase() === 'starting'
-                                      ? 'provisioning'
-                                      : (vm.status || '').toLowerCase() === 'error'
-                                        ? 'error'
-                                        : 'offline'
-                              }
-                              size="xs"
-                            />
+                            <StatusChip status={getChipStatus(vm.status)} size="xs" />
                           </div>
-                          <div className="text-xs text-fg-muted">
+                          <div className="text-xs text-fg-muted whitespace-nowrap">
                             <span className="capitalize">{vm.os || 'Desktop'}</span> · {nodeNameById[vm.nodeId] || 'master'}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="text-xs text-fg-muted">{ownerName}</td>
-                    <td>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <Badge tone="neutral">{vm.cpuCores || 0} vCPU</Badge>
-                        <Badge tone="neutral">{vm.ramGB || 0} GB</Badge>
+                    <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                      <Tooltip content={ownerTooltip}>
+                        <span className="inline-flex items-center justify-center align-middle">
+                          {vm.user ? (
+                            <Avatar
+                              name={ownerName}
+                              src={ownerAvatarUrl}
+                              size="sm"
+                            />
+                          ) : (
+                            <span
+                              aria-label="Unassigned"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border-default bg-surface-1/60 text-fg-subtle"
+                            >
+                              <User size={13} />
+                            </span>
+                          )}
+                        </span>
+                      </Tooltip>
+                    </td>
+                    <td className="whitespace-nowrap">
+                      <div className="flex flex-col items-start gap-1">
+                        <div className="font-mono text-xs text-fg whitespace-nowrap">
+                          <span>{vm.cpuCores || 0} vCPU</span>
+                          <span className="text-fg-subtle mx-1.5">·</span>
+                          <span>{vm.ramGB || 0} GB</span>
+                        </div>
                         {hasGpu ? (
-                          <Badge tone="success" icon={<Zap size={11} />}>
-                            InfiniGPU{vramMinGb ? ` ${vramMinGb}–${vramMaxGb || vramMinGb} GB` : ''}
-                          </Badge>
+                          <span className="inline-flex items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success whitespace-nowrap leading-none">
+                            <Zap size={10} className="shrink-0" />
+                            <span>InfiniGPU{vramRange ? ` ${vramRange}` : ''}</span>
+                          </span>
                         ) : null}
                       </div>
                     </td>
@@ -445,91 +571,128 @@ const DepartmentDesktopsTab = ({
                       className="font-mono text-xs"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {vm.localIP ? (() => {
-                        const dnsName = getVmDnsName(vm);
-                        return (
-                          <div className="flex flex-col items-start gap-0.5">
+                      {vm.localIP ? (
+                        <div className="flex flex-col items-start gap-0.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => copyIp(vm.localIP)}
+                            className="inline-flex items-center gap-1 text-fg-muted hover:text-fg whitespace-nowrap"
+                            title="Copy IP"
+                          >
+                            <span>{vm.localIP}</span>
+                            {copiedIp === vm.localIP ? (
+                              <Check size={12} className="text-success shrink-0" />
+                            ) : (
+                              <Copy size={11} className="shrink-0 opacity-75" />
+                            )}
+                          </button>
+                          {dnsName ? (
                             <button
                               type="button"
-                              onClick={() => copyIp(vm.localIP)}
-                              className="inline-flex items-center gap-1 text-fg-muted hover:text-fg"
-                              title="Copy IP"
+                              onClick={() => copyIp(dnsName)}
+                              className="inline-flex items-center gap-1 max-w-[220px] text-left text-[11px] text-fg-subtle hover:text-fg"
+                              title={`Copy ${dnsName}`}
                             >
-                              <span>{vm.localIP}</span>
-                              {copiedIp === vm.localIP ? (
-                                <Check size={12} className="text-success" />
+                              <span className="truncate">{dnsName}</span>
+                              {copiedIp === dnsName ? (
+                                <Check size={10} className="text-success shrink-0" />
                               ) : (
-                                <Copy size={11} />
+                                <Copy size={10} className="shrink-0 opacity-70" />
                               )}
                             </button>
-                            {dnsName ? (
-                              <button
-                                type="button"
-                                onClick={() => copyIp(dnsName)}
-                                className="inline-flex items-center gap-1 text-[11px] text-fg-subtle hover:text-fg"
-                                title={`Copy ${dnsName}`}
-                              >
-                                <span>{dnsName}</span>
-                                {copiedIp === dnsName ? (
-                                  <Check size={10} className="text-success" />
-                                ) : (
-                                  <Copy size={10} className="opacity-70" />
-                                )}
-                              </button>
-                            ) : null}
-                          </div>
-                        );
-                      })() : (
+                          ) : null}
+                        </div>
+                      ) : (
                         <span className="text-fg-muted">—</span>
                       )}
                     </td>
                     <td
-                      className="text-right"
+                      className="text-right whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center gap-1">
                         {isRunning ? (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              icon={<ExternalLink size={12} />}
-                              onClick={() => openConsole(vm, vm.configuration?.graphic)}
-                            >
-                              Connect
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Pause size={13} />}
-                              aria-label={`Pause ${vm.name}`}
-                              onClick={() => onPause?.(vm)}
-                            />
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Square size={13} />}
-                              aria-label={`Stop ${vm.name}`}
-                              onClick={() => onStop?.(vm)}
-                            />
-                          </>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<ExternalLink size={12} />}
+                            className="!h-7 !px-2.5 !text-xs"
+                            onClick={() => openConsole(vm, vm.configuration?.graphic)}
+                          >
+                            Connect
+                          </Button>
                         ) : (
                           <Button
                             size="sm"
                             variant="secondary"
                             icon={<Play size={12} />}
+                            className="!h-7 !px-2.5 !text-xs"
                             onClick={() => onPlay?.(vm)}
                           >
                             Start
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<Trash2 size={13} />}
-                          aria-label={`Delete ${vm.name}`}
-                          onClick={() => onDelete?.(vm)}
-                        />
+                        <div className="inline-flex items-center gap-0.5">
+                          <HoverCard
+                            delay={180}
+                            content={renderDesktopInfoCard(vm, {
+                              ownerName,
+                              ownerEmail,
+                              ownerAvatarUrl,
+                              hasGpu,
+                              vramRange,
+                              dnsName,
+                            })}
+                          >
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              label={`Details for ${vm.name}`}
+                              icon={<Info size={13} />}
+                              className="!w-7 !h-7"
+                            />
+                          </HoverCard>
+                          {isRunning ? (
+                            <>
+                              <Tooltip content="Pause">
+                                <span>
+                                  <IconButton
+                                    size="sm"
+                                    variant="ghost"
+                                    label={`Pause ${vm.name}`}
+                                    icon={<Pause size={13} />}
+                                    className="!w-7 !h-7"
+                                    onClick={() => onPause?.(vm)}
+                                  />
+                                </span>
+                              </Tooltip>
+                              <Tooltip content="Stop">
+                                <span>
+                                  <IconButton
+                                    size="sm"
+                                    variant="ghost"
+                                    label={`Stop ${vm.name}`}
+                                    icon={<Square size={12} />}
+                                    className="!w-7 !h-7"
+                                    onClick={() => onStop?.(vm)}
+                                  />
+                                </span>
+                              </Tooltip>
+                            </>
+                          ) : null}
+                          <Tooltip content="Delete">
+                            <span>
+                              <IconButton
+                                size="sm"
+                                variant="ghost"
+                                label={`Delete ${vm.name}`}
+                                icon={<Trash2 size={13} />}
+                                className="!w-7 !h-7 hover:!text-danger"
+                                onClick={() => onDelete?.(vm)}
+                              />
+                            </span>
+                          </Tooltip>
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -543,62 +706,128 @@ const DepartmentDesktopsTab = ({
           {filtered.map((vm) => {
             const isRunning = (vm.status || '').toLowerCase() === 'running';
             const checked = selectedIds.includes(vm.id);
+            const ownerName = vm.user
+              ? `${vm.user.firstName || ''} ${vm.user.lastName || ''}`.trim() || vm.user.email
+              : 'Unassigned';
+            const ownerEmail = vm.user?.email || null;
+            const ownerAvatarUrl = ownerEmail
+              ? getGravatarUrl(ownerEmail, { size: 64 })
+              : undefined;
+            const ownerTooltip = vm.user
+              ? ownerEmail && ownerEmail !== ownerName
+                ? `${ownerName} (${ownerEmail})`
+                : ownerName
+              : 'Unassigned';
             const hasGpu =
               vm.configuration?.gpuMode === 'shared' ||
               vm.configuration?.gpuMode === 'passthrough' ||
               Boolean(vm.configuration?.gpuVramMinMb);
+            const vramMinGb = vm.configuration?.gpuVramMinMb
+              ? Math.round((vm.configuration.gpuVramMinMb / 1024) * 10) / 10
+              : null;
+            const vramMaxGb = vm.configuration?.gpuVramMaxMb
+              ? Math.round((vm.configuration.gpuVramMaxMb / 1024) * 10) / 10
+              : null;
+            const vramRange = vramMinGb
+              ? `${vramMinGb}–${vramMaxGb || vramMinGb} GB`
+              : null;
             const dnsName = getVmDnsName(vm);
 
             return (
               <div
                 key={vm.id}
                 onClick={() => onOpenDesktop?.(vm)}
-                className="studio-card studio-card-hover p-4 flex flex-col justify-between gap-3 cursor-pointer"
+                className="studio-card studio-card-hover p-3.5 flex flex-col justify-between gap-3 cursor-pointer"
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div
-                      className="flex items-center gap-2 min-w-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Checkbox
-                        checked={checked}
-                        onChange={() => toggleSelect(vm.id)}
-                      />
-                      <OsIcon os={vm.os || vm.configuration?.os || 'ubuntu'} size={18} />
-                      <button
-                        type="button"
-                        onClick={() => onOpenDesktop?.(vm)}
-                        className="font-bold text-sm text-fg hover:text-accent truncate"
+                <div className="space-y-3">
+                  <DesktopMonitorPreview
+                    desktop={vm}
+                    refreshIntervalMs={20000}
+                    onClick={() => onOpenDesktop?.(vm)}
+                    onConnect={
+                      isRunning
+                        ? () => openConsole(vm, vm.configuration?.graphic)
+                        : undefined
+                    }
+                    onPower={(act) => {
+                      if (act === 'start') onPlay?.(vm);
+                      else if (act === 'pause') onPause?.(vm);
+                      else if (act === 'stop') onStop?.(vm);
+                    }}
+                  />
+
+                  <div className="space-y-1.5 px-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        className="flex items-center gap-2 min-w-0"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {vm.name}
-                      </button>
+                        <Checkbox
+                          checked={checked}
+                          onChange={() => toggleSelect(vm.id)}
+                        />
+                        <OsIcon os={vm.os || vm.configuration?.os || 'ubuntu'} size={18} />
+                        <button
+                          type="button"
+                          onClick={() => onOpenDesktop?.(vm)}
+                          className="font-bold text-sm text-fg hover:text-accent truncate"
+                        >
+                          {vm.name}
+                        </button>
+                      </div>
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <HoverCard
+                          delay={180}
+                          content={renderDesktopInfoCard(vm, {
+                            ownerName,
+                            ownerEmail,
+                            ownerAvatarUrl,
+                            hasGpu,
+                            vramRange,
+                            dnsName,
+                          })}
+                        >
+                          <IconButton
+                            size="sm"
+                            variant="ghost"
+                            label={`Details for ${vm.name}`}
+                            icon={<Info size={13} />}
+                            className="!w-6 !h-6"
+                          />
+                        </HoverCard>
+                        <Tooltip content={ownerTooltip}>
+                          <span className="inline-flex">
+                            {vm.user ? (
+                              <Avatar
+                                name={ownerName}
+                                src={ownerAvatarUrl}
+                                size="sm"
+                                className="!w-6 !h-6 !text-[9px]"
+                              />
+                            ) : (
+                              <span
+                                aria-label="Unassigned"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border-default bg-surface-1/60 text-fg-subtle"
+                              >
+                                <User size={11} />
+                              </span>
+                            )}
+                          </span>
+                        </Tooltip>
+                      </div>
                     </div>
-                    <StatusChip
-                      status={
-                        isRunning
-                          ? 'online'
-                          : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
-                            ? 'degraded'
-                            : (vm.status || '').toLowerCase() === 'starting'
-                              ? 'provisioning'
-                              : (vm.status || '').toLowerCase() === 'error'
-                                ? 'error'
-                                : 'offline'
-                      }
-                      size="xs"
-                    />
-                  </div>
-                  <div className="text-xs text-fg-muted truncate">
-                    {[
-                      vm.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : 'Desktop',
-                      `${vm.cpuCores || 0} vCPU`,
-                      `${vm.ramGB || 0} GB RAM`,
-                      vm.localIP,
-                      dnsName,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    <div className="font-mono text-[11px] text-fg-muted truncate">
+                      {[
+                        `${vm.cpuCores || 0} vCPU`,
+                        `${vm.ramGB || 0} GB`,
+                        vm.localIP,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
                   </div>
                 </div>
 
@@ -607,18 +836,22 @@ const DepartmentDesktopsTab = ({
                   onClick={(e) => e.stopPropagation()}
                 >
                   {hasGpu ? (
-                    <Badge tone="success" icon={<Zap size={11} />}>
-                      InfiniGPU
-                    </Badge>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success whitespace-nowrap">
+                      <Zap size={10} />
+                      InfiniGPU{vramRange ? ` ${vramRange}` : ''}
+                    </span>
                   ) : (
-                    <span />
+                    <span className="font-mono text-[11px] text-fg-subtle truncate">
+                      {dnsName || (vm.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : 'Desktop')}
+                    </span>
                   )}
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     {isRunning ? (
                       <Button
                         size="sm"
                         variant="primary"
                         icon={<ExternalLink size={12} />}
+                        className="!h-7 !px-2.5 !text-xs"
                         onClick={() => openConsole(vm, vm.configuration?.graphic)}
                       >
                         Connect
@@ -628,6 +861,7 @@ const DepartmentDesktopsTab = ({
                         size="sm"
                         variant="secondary"
                         icon={<Play size={12} />}
+                        className="!h-7 !px-2.5 !text-xs"
                         onClick={() => onPlay?.(vm)}
                       >
                         Start
