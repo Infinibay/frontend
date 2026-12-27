@@ -133,14 +133,15 @@ const nextConfig = {
               "img-src 'self' data: blob: https://api.dicebear.com https://cdn.simpleicons.org https://i.pravatar.cc https://www.gravatar.com",
               'connect-src ' + [
                 "'self'",
-                ...(process.env.NODE_ENV !== 'production'
-                  ? [
-                      'http://localhost:4000',
-                      'https://localhost:4000',
-                      'ws://localhost:4000',
-                      'wss://localhost:4000',
-                    ]
-                  : []),
+                // Loopback backend (:4000) is always allowed so opening the direct
+                // frontend port (http://localhost:3000) works in both dev and prod
+                // Docker Compose deployments alongside Caddy (:8080).
+                'http://localhost:4000',
+                'https://localhost:4000',
+                'ws://localhost:4000',
+                'wss://localhost:4000',
+                'http://127.0.0.1:4000',
+                'ws://127.0.0.1:4000',
                 process.env.NEXT_PUBLIC_BACKEND_HOST
                   ? safeOrigin(process.env.NEXT_PUBLIC_BACKEND_HOST)
                   : null,
@@ -182,6 +183,10 @@ const nextConfig = {
         ? 'http://backend:4000'
         : configuredOrigin || 'http://localhost:4000');
     return [
+      {
+        source: '/graphql',
+        destination: `${backendOrigin}/graphql`,
+      },
       {
         source: '/api/:path*',
         destination: `${backendOrigin}/api/:path*`,
