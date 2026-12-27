@@ -83,7 +83,7 @@ export function ClusterHealthBar({ clusterStatus }) {
       data-testid="cluster-health-bar"
       aria-label="HA cluster health"
     >
-      <div className="rounded-md border border-border-subtle bg-surface-raised p-4">
+      <div className="studio-card p-5">
         <ResponsiveStack direction="col" gap={3}>
           <ResponsiveStack direction="row" gap={2} align="center" justify="between" wrap="wrap">
             <ResponsiveStack direction="row" gap={2} align="center">

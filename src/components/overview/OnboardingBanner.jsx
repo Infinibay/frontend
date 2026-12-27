@@ -3,13 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSelector } from 'react-redux';
-import {
-  Badge,
-  Button,
-  Card,
-  Progress,
-  ResponsiveStack,
-} from '@infinibay/harbor';
+import { Badge, Button, Progress, ResponsiveStack } from '@infinibay/harbor';
 import {
   ArrowRight,
   CheckCircle2,
@@ -43,14 +37,11 @@ function writeStoredValue(key, value) {
   try {
     localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
   } catch {
-    // Ignore storage errors (e.g. private browsing restrictions)
+    // Ignore storage errors
   }
 }
 
-export function OnboardingBanner({
-  desktopsCount = 0,
-  loading = false,
-}) {
+export function OnboardingBanner({ desktopsCount = 0, loading = false }) {
   const router = useRouter();
   const { isReady, hasAnyISO, loading: isoLoading } = useSystemStatus({
     checkOnMount: true,
@@ -59,7 +50,6 @@ export function OnboardingBanner({
   const machines = useSelector((s) => s.vms?.items || []);
   const departments = useSelector((s) => s.departments?.items || []);
 
-  // Start hidden until localStorage is read to prevent hydration flicker.
   const [hydrated, setHydrated] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -131,12 +121,12 @@ export function OnboardingBanner({
       },
       {
         id: 'tweaks',
-        title: 'Optimize with 1-Click Starter Tweaks',
-        description: 'Apply starter packs & performance tweaks in one click.',
+        title: 'Optimize with Scripts & Tweaks',
+        description: 'Apply performance tweaks and maintenance automation.',
         done: Boolean(manualDone.tweaks),
         manual: true,
         href: '/scripts',
-        ctaLabel: 'Open Tweaks',
+        ctaLabel: 'Open Scripts',
         icon: Sparkles,
       },
       {
@@ -158,9 +148,6 @@ export function OnboardingBanner({
   const completedCount = steps.filter((s) => s.done).length;
   const allComplete = completedCount === steps.length;
   const progressPct = Math.round((completedCount / steps.length) * 100);
-
-  // Auto-collapse once all 4 steps are done so /overview stays uncluttered,
-  // while still letting the user re-expand or dismiss permanently.
   const isCollapsed = collapsed || (allComplete && !manualDone._expandedAfterComplete);
 
   if (!hydrated || dismissed || (loading && isoLoading)) {
@@ -185,16 +172,12 @@ export function OnboardingBanner({
   };
 
   const handleStepNavigate = (step) => {
-    if (step.manual) {
-      markManualStepDone(step.id);
-    }
-    if (step.href) {
-      router.push(step.href);
-    }
+    if (step.manual) markManualStepDone(step.id);
+    if (step.href) router.push(step.href);
   };
 
   return (
-    <Card variant="default">
+    <div className="studio-card p-4">
       <ResponsiveStack direction="col" gap={isCollapsed ? 0 : 4}>
         <ResponsiveStack
           direction={{ base: 'col', sm: 'row' }}
@@ -208,9 +191,7 @@ export function OnboardingBanner({
               className={allComplete ? 'text-success shrink-0' : 'text-accent shrink-0'}
             />
             <span className="font-semibold text-sm text-fg">
-              {allComplete
-                ? 'Quick-start setup complete'
-                : 'Get started with Infinibay'}
+              {allComplete ? 'Quick-start setup complete' : 'Get started with Infinibay'}
             </span>
             <Badge tone={allComplete ? 'success' : 'info'} className="whitespace-nowrap">
               {completedCount} of {steps.length} completed
@@ -229,11 +210,6 @@ export function OnboardingBanner({
               icon={isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
               onClick={handleToggleCollapse}
               aria-expanded={!isCollapsed}
-              aria-label={
-                isCollapsed
-                  ? 'Expand setup checklist'
-                  : 'Collapse setup checklist'
-              }
             >
               {isCollapsed ? 'Expand' : 'Collapse'}
             </Button>
@@ -252,19 +228,17 @@ export function OnboardingBanner({
         {!isCollapsed ? (
           <>
             <Progress value={progressPct} tone={allComplete ? 'emerald' : 'sky'} />
-
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {steps.map((step, index) => {
                 const StepIcon = step.icon;
                 return (
                   <div
                     key={step.id}
-                    className={[
-                      'rounded-md border px-3 py-2.5 transition-colors flex flex-col justify-between gap-2',
+                    className={`rounded-lg border px-3 py-2.5 transition-colors flex flex-col justify-between gap-2 ${
                       step.done
                         ? 'border-success/25 bg-success/5'
-                        : 'border-white/10 bg-white/[0.02] hover:border-accent/50 hover:bg-white/[0.05]',
-                    ].join(' ')}
+                        : 'border-border-subtle bg-surface-1 hover:border-accent/50'
+                    }`}
                   >
                     <div className="flex flex-col gap-1">
                       <div className="flex items-start justify-between gap-2">
@@ -273,12 +247,7 @@ export function OnboardingBanner({
                             <button
                               type="button"
                               onClick={() => toggleManualStep(step.id)}
-                              className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                              title={
-                                step.done
-                                  ? 'Mark step as incomplete'
-                                  : 'Mark step as completed'
-                              }
+                              className="shrink-0 rounded-full"
                               aria-label={
                                 step.done
                                   ? `Mark "${step.title}" as incomplete`
@@ -288,10 +257,7 @@ export function OnboardingBanner({
                               {step.done ? (
                                 <CheckCircle2 size={15} className="text-success" />
                               ) : (
-                                <Circle
-                                  size={15}
-                                  className="text-fg-muted hover:text-accent transition-colors"
-                                />
+                                <Circle size={15} className="text-fg-muted hover:text-accent transition-colors" />
                               )}
                             </button>
                           ) : step.done ? (
@@ -300,10 +266,9 @@ export function OnboardingBanner({
                             <Circle size={15} className="text-fg-muted shrink-0" />
                           )}
                           <span
-                            className={[
-                              'text-xs font-medium leading-snug',
-                              step.done ? 'text-fg-muted line-through' : 'text-fg',
-                            ].join(' ')}
+                            className={`text-xs font-medium leading-snug ${
+                              step.done ? 'text-fg-muted line-through' : 'text-fg'
+                            }`}
                           >
                             {index + 1}. {step.title}
                           </span>
@@ -341,7 +306,7 @@ export function OnboardingBanner({
           </>
         ) : null}
       </ResponsiveStack>
-    </Card>
+    </div>
   );
 }
 

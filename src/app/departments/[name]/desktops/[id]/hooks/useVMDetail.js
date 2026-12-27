@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSelector } from "react-redux";
 import { getPowerActionError } from "@/utils/powerActionResult";
 import { getSocketService } from "@/services/socketService";
-import { useRestartMachineMutation, useResetMachineMutation } from "@/gql/hooks";
+import { useRestartMachineMutation, useResetMachineMutation, useForcePowerOffMutation } from "@/gql/hooks";
 
 const vmDetailedInfo = gql`
   query vmDetailedInfo($id: String!) {
@@ -23,6 +23,7 @@ const vmDetailedInfo = gql`
       configuration
       cpuCores
       ramGB
+      diskSizeGB
       gpuPciAddress
       os
       localIP
@@ -122,6 +123,7 @@ export const useVMDetail = (vmId) => {
   // system_reset) for when the guest is unresponsive.
   const [restartMachineMutation] = useRestartMachineMutation();
   const [resetMachineMutation] = useResetMachineMutation();
+  const [forcePowerOffMutation] = useForcePowerOffMutation();
 
   const vm = data?.machine || cachedReduxVm;
   const error = graphqlError;
@@ -168,7 +170,8 @@ export const useVMDetail = (vmId) => {
     if (!vm) return;
     // Guard against double-submit: the mapped VM status stays online/offline
     // while the mutation is in flight, so only this flag prevents a second click.
-    if (powerActionLoading) return;
+    // Exception: forceStop is allowed to interrupt an in-flight graceful stop.
+    if (powerActionLoading && action !== 'forceStop') return;
 
     setPowerActionLoading(true);
     try {
@@ -205,6 +208,21 @@ export const useVMDetail = (vmId) => {
             const { data } = await powerOffMutation({ variables: { id: vm.id } });
             const failure = getPowerActionError('stop', data);
             if (failure) throw new Error(failure);
+          }
+          break;
+        case 'forceStop':
+          successText = 'is being force-stopped';
+          showToastNotification(
+            "default",
+            "Processing",
+            "Force-stopping the desktop..."
+          );
+          {
+            const { data } = await forcePowerOffMutation({ variables: { id: vm.id } });
+            const result = data?.forcePowerOff;
+            if (result && result.success === false) {
+              throw new Error(result.message || "Could not force-stop the desktop.");
+            }
           }
           break;
         case 'restart':

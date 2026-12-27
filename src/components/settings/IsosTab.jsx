@@ -12,18 +12,14 @@ import {
   CheckCircle,
   X as XIcon,
 } from "lucide-react";
-import { FaUbuntu, FaWindows } from "react-icons/fa";
-import { SiFedora } from "react-icons/si";
 import {
-  Card,
   Button,
   Badge,
   Alert,
-  IconTile,
   Progress,
   ResponsiveStack,
-  ResponsiveGrid,
 } from "@infinibay/harbor";
+import { OsIcon } from "@/components/common/OsIcon";
 
 import { useSystemStatus } from "@/hooks/useSystemStatus";
 import {
@@ -44,8 +40,6 @@ const OS_CARDS = [
     id: "WINDOWS10",
     value: "windows10",
     label: "Windows 10",
-    Icon: FaWindows,
-    tone: "sky",
     note: "Microsoft Windows 10",
     downloadUrl: "https://www.microsoft.com/software-download/windows10ISO",
   },
@@ -53,8 +47,6 @@ const OS_CARDS = [
     id: "WINDOWS11",
     value: "windows11",
     label: "Windows 11",
-    Icon: FaWindows,
-    tone: "sky",
     note: "Latest Windows release",
     downloadUrl: "https://www.microsoft.com/software-download/windows11",
   },
@@ -62,8 +54,6 @@ const OS_CARDS = [
     id: "UBUNTU",
     value: "ubuntu",
     label: "Ubuntu",
-    Icon: FaUbuntu,
-    tone: "amber",
     note: "Popular Linux distribution",
     downloadUrl: "https://ubuntu.com/download/desktop",
     autoDownloadable: true,
@@ -72,8 +62,6 @@ const OS_CARDS = [
     id: "FEDORA",
     value: "fedora",
     label: "Fedora",
-    Icon: SiFedora,
-    tone: "purple",
     note: "Needs the Everything netinstall ISO, not Live.",
     downloadUrl:
       "https://download.fedoraproject.org/pub/fedora/linux/releases/41/Everything/x86_64/iso/",
@@ -305,14 +293,20 @@ export default function IsosTab() {
   };
 
   return (
-    <ResponsiveStack direction="col" gap={6}>
-      <Card
-        variant="default"
-        leadingIcon={<Disc size={20} />}
-        leadingIconTone="sky"
-        title="ISO library"
-        description="Upload the installer ISO for each OS you want to provision. Drop a file on any card to upload it automatically."
-      >
+    <div className="space-y-5">
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex items-start gap-3 pb-3 border-b border-border-subtle">
+          <div className="h-9 w-9 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+            <Disc size={17} />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-fg m-0">ISO library</h2>
+            <p className="text-xs text-fg-muted mt-0.5 mb-0">
+              Upload the installer ISO for each OS you want to provision. Drop a file on any card to upload it automatically.
+            </p>
+          </div>
+        </div>
+
         <input
           ref={fileInputRef}
           type="file"
@@ -331,7 +325,7 @@ export default function IsosTab() {
             isUploading ? { opacity: 0.6, pointerEvents: "none" } : undefined
           }
         >
-        <ResponsiveGrid columns={{ base: 1, sm: 2, lg: 4 }} gap={3}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {OS_CARDS.map((os) => {
             const available = isOSAvailable(os.id);
             const isDraggingMe = draggedOverOS === os.value;
@@ -344,18 +338,22 @@ export default function IsosTab() {
               dl && dl.totalBytes > 0
                 ? Math.round((dl.receivedBytes / dl.totalBytes) * 100)
                 : 0;
-            const Icon = os.Icon;
             return (
-              <Card
+              <div
                 key={os.value}
-                variant="default"
-                selected={isDraggingMe}
                 onDragOver={(e) => handleDragOver(e, os.value)}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDrop(e, os.value)}
+                className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                  isDraggingMe
+                    ? "border-accent bg-accent/10 ring-2 ring-accent/30"
+                    : "border-border-subtle bg-surface-1/70 hover:border-border-strong"
+                }`}
               >
-                <ResponsiveStack direction="row" justify="between" align="center">
-                  <IconTile icon={<Icon />} tone={os.tone} size="md" />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="h-9 w-9 rounded-lg border border-border-subtle bg-surface-raised flex items-center justify-center">
+                    <OsIcon os={os.value} size={20} />
+                  </span>
                   {available ? (
                     <Badge tone="success" icon={<CheckCircle size={12} />}>
                       Ready
@@ -365,11 +363,11 @@ export default function IsosTab() {
                   ) : (
                     <Badge tone="neutral">Missing</Badge>
                   )}
-                </ResponsiveStack>
-                <ResponsiveStack direction="col" gap={0}>
-                  <strong>{os.label}</strong>
-                  <span style={{ fontSize: 12, opacity: 0.65 }}>{os.note}</span>
-                </ResponsiveStack>
+                </div>
+                <div className="space-y-0.5">
+                  <div className="text-sm font-semibold text-fg">{os.label}</div>
+                  <div className="text-xs text-fg-muted">{os.note}</div>
+                </div>
                 {isDownloading ? (
                   <ResponsiveStack direction="col" gap={2}>
                     <Progress
@@ -441,15 +439,16 @@ export default function IsosTab() {
                     </a>
                   </ResponsiveStack>
                 )}
-              </Card>
+              </div>
             );
           })}
-        </ResponsiveGrid>
         </div>
-      </Card>
+        </div>
+      </div>
 
       {(isoFile || selectedOS) && (
-        <Card variant="default" title="Selection">
+        <div className="studio-card p-5 space-y-3">
+          <h3 className="text-sm font-bold text-fg m-0">Selection</h3>
           <ResponsiveStack
             direction={{ base: "col", md: "row" }}
             gap={4}
@@ -459,7 +458,7 @@ export default function IsosTab() {
             <ResponsiveStack direction="col" gap={1}>
               {selectedOS && (
                 <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                  <span>OS:</span>
+                  <span className="text-xs text-fg-muted">OS:</span>
                   <Badge tone="info">
                     {OS_CARDS.find((o) => o.value === selectedOS)?.label}
                   </Badge>
@@ -474,9 +473,9 @@ export default function IsosTab() {
               )}
               {isoFile && (
                 <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                  <span>File:</span>
-                  <code>{isoFile.name}</code>
-                  <span style={{ opacity: 0.5 }}>
+                  <span className="text-xs text-fg-muted">File:</span>
+                  <code className="text-xs font-mono text-fg">{isoFile.name}</code>
+                  <span className="text-xs text-fg-subtle">
                     ({formatSize(isoFile.size)})
                   </span>
                 </ResponsiveStack>
@@ -524,7 +523,7 @@ export default function IsosTab() {
               )}
             </ResponsiveStack>
           </ResponsiveStack>
-        </Card>
+        </div>
       )}
 
       {isReady === false && (
@@ -532,6 +531,6 @@ export default function IsosTab() {
           No ISOs are available yet. Upload at least one before creating VMs.
         </Alert>
       )}
-    </ResponsiveStack>
+    </div>
   );
 }

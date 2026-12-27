@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { CommandPalette } from '@infinibay/harbor';
 import {
   LayoutDashboard,
@@ -27,11 +27,16 @@ import {
   Terminal,
   Sparkles,
   Download,
+  HardDrive,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 import auth from '@/utils/auth';
 import { useMyPermissionsQuery } from '@/gql/hooks';
 import { isHrefAllowed } from '@/lib/permissions';
+import { useAppTheme } from '@/contexts/ThemeProvider';
+import { setThemePreference } from '@/state/slices/appSettings';
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'infinibay:open-command-palette';
 
@@ -41,12 +46,6 @@ export function openCommandPalette() {
   }
 }
 
-/**
- * Static destinations governed by the route guard. Entries whose resource the
- * user can't reach are filtered out so end-users aren't offered Users /
- * Settings / Infrastructure / New Desktop, etc. Commands with no path here
- * (System actions, live resource hits) are always available.
- */
 const COMMAND_PATHS = {
   'action-new-desktop': '/desktops/new',
   'action-quick-tweaks': '/scripts',
@@ -66,6 +65,7 @@ const COMMAND_PATHS = {
   'nav-users': '/users',
   'nav-identity': '/identity',
   'nav-policies': '/policies',
+  'nav-storage': '/storage',
   'nav-events': '/events',
   'nav-infrastructure': '/infrastructure',
   'nav-settings': '/settings',
@@ -75,14 +75,14 @@ const COMMAND_PATHS = {
 
 export function GlobalCommandPalette() {
   const router = useRouter();
+  const dispatch = useDispatch();
+  const { resolvedTheme, setTheme } = useAppTheme();
   const [open, setOpen] = useState(false);
   const { data: permissionsData } = useMyPermissionsQuery({
     fetchPolicy: 'cache-and-network',
   });
   const allowedResources = permissionsData?.myPermissions?.allowedResources;
 
-  // Pull recent collections from Redux to power fuzzy search. Slices are
-  // already persisted + populated by InitialDataLoader, so this is free.
   const desktops = useSelector((s) => s.vms?.items || []);
   const departments = useSelector((s) => s.departments?.items || []);
   const templates = useSelector((s) => s.templates?.items || []);
@@ -114,6 +114,13 @@ export function GlobalCommandPalette() {
     [router],
   );
 
+  const handleToggleTheme = useCallback(() => {
+    const next = resolvedTheme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    dispatch(setThemePreference(next));
+    setOpen(false);
+  }, [resolvedTheme, setTheme, dispatch]);
+
   const handleLogout = useCallback(async () => {
     setOpen(false);
     await auth.logout();
@@ -129,7 +136,7 @@ export function GlobalCommandPalette() {
     () => [
       {
         id: 'action-new-desktop',
-        label: 'Create New Desktop',
+        label: 'New Desktop',
         description: 'Provision and launch a new virtual desktop',
         section: 'Quick Actions',
         icon: <Plus size={14} />,
@@ -138,11 +145,11 @@ export function GlobalCommandPalette() {
       },
       {
         id: 'action-quick-tweaks',
-        label: 'Quick Tweaks & Starter Packs',
-        description: 'Apply 1-click optimizations, scripts & starter packs',
+        label: 'Quick Tweaks & Scripts',
+        description: 'Run OS optimizations, maintenance scripts, and tweaks',
         section: 'Quick Actions',
         icon: <Sparkles size={14} />,
-        keywords: ['tweaks', 'starter', 'packs', 'optimize', 'scripts', 'automation', 'quick'],
+        keywords: ['tweaks', 'optimize', 'scripts', 'automation', 'quick', 'maintenance'],
         action: () => go('/scripts'),
       },
       {
@@ -160,7 +167,7 @@ export function GlobalCommandPalette() {
         description: 'Create and scale pooled virtual desktops',
         section: 'Quick Actions',
         icon: <Layers size={14} />,
-        keywords: ['pools', 'manage', 'vdi', 'group', 'autoscaling', 'desktop pool'],
+        keywords: ['pools', 'manage', 'vdi', 'group', 'autoscaling', 'desktop pool', 'ready'],
         action: () => go('/pools'),
       },
       {
@@ -176,15 +183,13 @@ export function GlobalCommandPalette() {
     [go],
   );
 
-  // Resource entries: live from Redux for instant fuzzy jump to every VM,
-  // Department, Blueprint, and User.
   const resourceCommands = useMemo(() => {
     const out = [];
     for (const d of desktops) {
       const deptName = d.department?.name || d.departmentName;
       const dest = deptName
         ? `/departments/${encodeURIComponent(deptName)}/desktops/${d.id}`
-        : `/desktops`;
+        : `/desktops/${d.id}`;
       const meta = [deptName, d.status, d.configuration?.os || d.os]
         .filter(Boolean)
         .join(' · ');
@@ -265,20 +270,20 @@ export function GlobalCommandPalette() {
         action: () => go('/overview'),
       },
       {
-        id: 'nav-departments',
-        label: 'Go to Departments',
-        section: 'Navigate',
-        icon: <Building2 size={14} />,
-        keywords: ['dept', 'teams', 'org', 'unit'],
-        action: () => go('/departments'),
-      },
-      {
         id: 'nav-desktops',
         label: 'Go to Desktops',
         section: 'Navigate',
         icon: <Monitor size={14} />,
         keywords: ['vm', 'virtual', 'machines', 'computers', 'hosts'],
         action: () => go('/desktops'),
+      },
+      {
+        id: 'nav-departments',
+        label: 'Go to Departments',
+        section: 'Navigate',
+        icon: <Building2 size={14} />,
+        keywords: ['dept', 'teams', 'org', 'unit'],
+        action: () => go('/departments'),
       },
       {
         id: 'nav-pools',
@@ -297,20 +302,20 @@ export function GlobalCommandPalette() {
         action: () => go('/sessions'),
       },
       {
-        id: 'nav-images',
-        label: 'Go to Images & ISOs',
-        section: 'Navigate',
-        icon: <Disc size={14} />,
-        keywords: ['golden', 'images', 'iso', 'ubuntu', 'fedora', 'windows'],
-        action: () => go('/images'),
-      },
-      {
         id: 'nav-blueprints',
         label: 'Go to Blueprints',
         section: 'Navigate',
         icon: <Blocks size={14} />,
         keywords: ['template', 'config', 'preset', 'recipe', 'os'],
         action: () => go('/blueprints'),
+      },
+      {
+        id: 'nav-images',
+        label: 'Go to Images & ISOs',
+        section: 'Navigate',
+        icon: <Disc size={14} />,
+        keywords: ['golden', 'images', 'iso', 'ubuntu', 'fedora', 'windows'],
+        action: () => go('/images'),
       },
       {
         id: 'nav-applications',
@@ -353,6 +358,14 @@ export function GlobalCommandPalette() {
         action: () => go('/policies'),
       },
       {
+        id: 'nav-storage',
+        label: 'Go to Storage',
+        section: 'Navigate',
+        icon: <HardDrive size={14} />,
+        keywords: ['disks', 'pools', 'reclaim', 'qcow2', 'space'],
+        action: () => go('/storage'),
+      },
+      {
         id: 'nav-events',
         label: 'Go to Events',
         section: 'Navigate',
@@ -370,10 +383,10 @@ export function GlobalCommandPalette() {
       },
       {
         id: 'nav-settings',
-        label: 'Go to Settings',
+        label: 'Go to Settings & Themes',
         section: 'Navigate',
         icon: <Settings size={14} />,
-        keywords: ['config', 'preferences', 'branding', 'api', 'license'],
+        keywords: ['config', 'preferences', 'branding', 'theme', 'appearance', 'dark', 'light'],
         action: () => go('/settings'),
       },
       {
@@ -401,6 +414,14 @@ export function GlobalCommandPalette() {
         action: () => go('/departments'),
       },
       {
+        id: 'system-toggle-theme',
+        label: resolvedTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        section: 'System',
+        icon: resolvedTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />,
+        keywords: ['theme', 'dark', 'light', 'appearance', 'color'],
+        action: handleToggleTheme,
+      },
+      {
         id: 'system-reload',
         label: 'Reload the page',
         section: 'System',
@@ -418,14 +439,9 @@ export function GlobalCommandPalette() {
         action: handleLogout,
       },
     ],
-    [quickActionCommands, resourceCommands, go, handleLogout, handleReload],
+    [quickActionCommands, resourceCommands, go, resolvedTheme, handleToggleTheme, handleLogout, handleReload],
   );
 
-  // Hide any destination the route guard would bounce the user away from, so
-  // end-users aren't offered Users / Settings / Infrastructure / New Desktop —
-  // nor live department/user/blueprint hits that resolve to operator pages.
-  // Static nav entries declare their target in COMMAND_PATHS; resource entries
-  // carry their own `path`.
   const commands = useMemo(() => {
     if (!allowedResources) return allCommands;
     return allCommands.filter((c) => {

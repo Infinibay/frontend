@@ -18,22 +18,19 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  Avatar,
   Badge,
   Button,
-  Card,
   EmptyState,
-  FormField,
   IconButton,
-  Progress,
   ResponsiveGrid,
   ResponsiveStack,
-  Select,
   Skeleton,
   Switch,
-  TextField,
 } from '@infinibay/harbor';
 import { toast } from 'sonner';
 
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { useUsersQuery } from '@/gql/hooks';
 import {
   MEMBERS_Q,
@@ -58,17 +55,17 @@ function getQuotaPct(used, max) {
   return Math.round((Math.max(0, used) / max) * 100);
 }
 
-function getMeterTone(pct, baseTone) {
-  if (pct == null) return baseTone;
-  if (pct >= 100) return 'rose';
-  if (pct >= 80) return 'amber';
-  return baseTone;
+function barToneClass(pct) {
+  if (pct == null) return 'bg-accent';
+  if (pct >= 90) return 'bg-danger';
+  if (pct >= 75) return 'bg-warning';
+  return 'bg-accent';
 }
 
 function getBadgeTone(pct) {
   if (pct == null) return 'neutral';
-  if (pct >= 100) return 'danger';
-  if (pct >= 80) return 'warning';
+  if (pct >= 90) return 'danger';
+  if (pct >= 75) return 'warning';
   return 'neutral';
 }
 
@@ -83,62 +80,58 @@ function QuotaLimitField({ label, value, max, step = 1, unit, onChange }) {
   };
 
   return (
-    <FormField
-      label={
-        <span className="inline-flex items-center justify-between gap-2 w-full">
-          <span>{label}</span>
-          {isUnlimited ? (
-            <Badge tone="neutral">Unlimited</Badge>
-          ) : unit ? (
-            <span className="text-[11px] font-mono text-fg-muted">{unit}</span>
-          ) : null}
-        </span>
-      }
-    >
-      <TextField
-        type="number"
-        min={0}
-        max={max}
-        step={step}
-        placeholder="0"
-        value={value}
-        onChange={(e) => {
-          const raw = e.target.value;
-          if (raw === '') {
-            onChange('');
-            return;
-          }
-          const parsed = Number(raw);
-          if (!Number.isFinite(parsed) || parsed < 0) {
-            onChange('0');
-            return;
-          }
-          onChange(String(Math.min(max, Math.floor(parsed))));
-        }}
-        suffix={
-          <div className="flex items-center gap-0.5 pe-1">
-            <IconButton
-              size="sm"
-              variant="ghost"
-              reactive={false}
-              label={`Decrease ${label}`}
-              icon={<Minus size={12} />}
-              disabled={isUnlimited}
-              onClick={() => handleStep(-step)}
-            />
-            <IconButton
-              size="sm"
-              variant="ghost"
-              reactive={false}
-              label={`Increase ${label}`}
-              icon={<Plus size={12} />}
-              disabled={numVal >= max}
-              onClick={() => handleStep(step)}
-            />
-          </div>
-        }
-      />
-    </FormField>
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-fg-subtle">
+        <span>{label}</span>
+        {isUnlimited ? (
+          <Badge tone="neutral">Unlimited</Badge>
+        ) : unit ? (
+          <span className="font-mono text-fg-muted">{unit}</span>
+        ) : null}
+      </div>
+      <div className="flex items-center rounded-md border border-border-default bg-surface-1 focus-within:border-accent overflow-hidden">
+        <input
+          type="number"
+          min={0}
+          max={max}
+          step={step}
+          placeholder="0"
+          value={value}
+          onChange={(e) => {
+            const raw = e.target.value;
+            if (raw === '') {
+              onChange('');
+              return;
+            }
+            const parsed = Number(raw);
+            if (!Number.isFinite(parsed) || parsed < 0) {
+              onChange('0');
+              return;
+            }
+            onChange(String(Math.min(max, Math.floor(parsed))));
+          }}
+          className="w-full h-9 bg-transparent px-3 font-mono text-xs text-fg focus:outline-none"
+        />
+        <div className="flex items-center gap-0.5 pr-1 shrink-0">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={`Decrease ${label}`}
+            icon={<Minus size={12} />}
+            disabled={isUnlimited}
+            onClick={() => handleStep(-step)}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={`Increase ${label}`}
+            icon={<Plus size={12} />}
+            disabled={numVal >= max}
+            onClick={() => handleStep(step)}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -228,7 +221,6 @@ const DepartmentTeamQuotasTab = ({ department }) => {
         used: ov?.allocatedVcpus ?? 0,
         max: ov?.maxVcpus && ov.maxVcpus > 0 ? ov.maxVcpus : null,
         unit: 'vCPUs',
-        baseTone: 'sky',
       },
       {
         key: 'ram',
@@ -237,7 +229,6 @@ const DepartmentTeamQuotasTab = ({ department }) => {
         used: ov?.allocatedRamGB ?? 0,
         max: ov?.maxRamGB && ov.maxRamGB > 0 ? ov.maxRamGB : null,
         unit: 'GB',
-        baseTone: 'purple',
       },
       {
         key: 'vram',
@@ -246,7 +237,6 @@ const DepartmentTeamQuotasTab = ({ department }) => {
         used: vramUsed,
         max: ov?.maxVramGB && ov.maxVramGB > 0 ? ov.maxVramGB : null,
         unit: 'GB',
-        baseTone: 'green',
       },
       {
         key: 'storage',
@@ -255,7 +245,6 @@ const DepartmentTeamQuotasTab = ({ department }) => {
         used: ov?.allocatedStorageGB ?? 0,
         max: ov?.maxStorageGB && ov.maxStorageGB > 0 ? ov.maxStorageGB : null,
         unit: 'GB',
-        baseTone: 'sky',
       },
       {
         key: 'desktops',
@@ -264,7 +253,6 @@ const DepartmentTeamQuotasTab = ({ department }) => {
         used: ov?.totalDesktops ?? 0,
         max: ov?.maxDesktops && ov.maxDesktops > 0 ? ov.maxDesktops : null,
         unit: 'desktops',
-        baseTone: 'purple',
       },
     ];
   }, [ov]);
@@ -363,29 +351,32 @@ const DepartmentTeamQuotasTab = ({ department }) => {
   }
 
   return (
-    <ResponsiveStack direction="col" gap={4}>
+    <div className="space-y-5">
       {/* Live Quota Usage Overview */}
-      <Card
-        variant="default"
-        spotlight={false}
-        glow={false}
-        leadingIcon={<Activity size={18} />}
-        leadingIconTone="sky"
-        title="Live Quota Usage"
-        description="Real-time department resource allocation against configured quota limits."
-      >
-        <ResponsiveGrid columns={{ base: 1, sm: 2, lg: 5 }} gap={3}>
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+            <Activity size={15} />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-fg">Live Quota Usage</h2>
+            <p className="text-xs text-fg-muted">
+              Real-time department resource allocation against configured quota limits.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
           {usageMeters.map((m) => {
             const Icon = m.icon;
             const pct = getQuotaPct(m.used, m.max);
-            const barTone = getMeterTone(pct, m.baseTone);
             const badgeTone = getBadgeTone(pct);
             const barValue = pct != null ? Math.min(100, pct) : m.used > 0 ? 18 : 0;
 
             return (
               <div
                 key={m.key}
-                className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex flex-col gap-2"
+                className="rounded-lg border border-border-subtle bg-surface-1/60 p-3 flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg min-w-0">
@@ -393,9 +384,13 @@ const DepartmentTeamQuotasTab = ({ department }) => {
                     <span className="truncate">{m.label}</span>
                   </span>
                   {pct != null ? (
-                    <Badge tone={badgeTone} className="shrink-0">{pct}%</Badge>
+                    <Badge tone={badgeTone} className="shrink-0">
+                      {pct}%
+                    </Badge>
                   ) : (
-                    <Badge tone="neutral" className="shrink-0">Unlimited</Badge>
+                    <Badge tone="neutral" className="shrink-0">
+                      Unlimited
+                    </Badge>
                   )}
                 </div>
 
@@ -412,213 +407,240 @@ const DepartmentTeamQuotasTab = ({ department }) => {
                 </div>
 
                 {m.max != null ? (
-                  <Progress value={barValue} max={100} tone={barTone} />
+                  <div className="h-1.5 w-full rounded-full bg-surface-3 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${barToneClass(pct)}`}
+                      style={{ width: `${Math.max(barValue > 0 ? 4 : 0, barValue)}%` }}
+                    />
+                  </div>
                 ) : null}
               </div>
             );
           })}
-        </ResponsiveGrid>
-      </Card>
+        </div>
+      </div>
 
-      <ResponsiveGrid columns={{ base: 1, lg: 2 }} gap={4}>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
         {/* Resource Quotas & Auto-Sleep */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Sliders size={18} />}
-          leadingIconTone="purple"
-          title="Resource Quotas & Auto-Sleep"
-          description="Set guardrails for vCPU, RAM, InfiniGPU VRAM, storage, and automatic idle suspension. Enter 0 or leave blank for unlimited."
-          footer={
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                <Sliders size={15} />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-fg">Resource Quotas &amp; Auto-Sleep</h2>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Set hard ceilings for vCPU, RAM, InfiniGPU VRAM, storage, and idle suspension. Enter 0 or leave blank for unlimited.
+                </p>
+              </div>
+            </div>
             <Button
               size="sm"
               variant="primary"
-              icon={<Save size={14} />}
+              icon={<Save size={13} />}
               loading={savingQuotas}
               onClick={handleSaveQuotas}
             >
-              Save Quotas &amp; Policy
+              Save Quotas
             </Button>
-          }
-        >
-          <ResponsiveStack direction="col" gap={4}>
-            <ResponsiveGrid columns={{ base: 1, sm: 2 }} gap={3}>
-              <QuotaLimitField
-                label="Max vCPUs"
-                unit="vCPUs"
-                value={quotas.maxVcpus}
-                max={1024}
-                step={1}
-                onChange={(v) => setQuotas((q) => ({ ...q, maxVcpus: v }))}
-              />
-              <QuotaLimitField
-                label="Max RAM (GB)"
-                unit="GB"
-                value={quotas.maxRamGB}
-                max={4096}
-                step={1}
-                onChange={(v) => setQuotas((q) => ({ ...q, maxRamGB: v }))}
-              />
-              <QuotaLimitField
-                label="Max InfiniGPU VRAM (GB)"
-                unit="GB"
-                value={quotas.maxVramGB}
-                max={1024}
-                step={1}
-                onChange={(v) => setQuotas((q) => ({ ...q, maxVramGB: v }))}
-              />
-              <QuotaLimitField
-                label="Max Storage (GB)"
-                unit="GB"
-                value={quotas.maxStorageGB}
-                max={100000}
-                step={10}
-                onChange={(v) => setQuotas((q) => ({ ...q, maxStorageGB: v }))}
-              />
-              <QuotaLimitField
-                label="Max Desktops"
-                unit="desktops"
-                value={quotas.maxDesktops}
-                max={500}
-                step={1}
-                onChange={(v) => setQuotas((q) => ({ ...q, maxDesktops: v }))}
-              />
-            </ResponsiveGrid>
+          </div>
 
-            <div className="pt-3 border-t border-[color:var(--harbor-border-subtle)] flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-medium text-fg">
-                  <Moon size={15} className="text-emerald-400" />
-                  <span>Auto-Sleep Idle Desktops</span>
-                </div>
-                <Switch
-                  checked={quotas.autoSleepEnabled}
-                  onChange={(e) =>
-                    setQuotas((q) => ({ ...q, autoSleepEnabled: e.target.checked }))
-                  }
-                />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <QuotaLimitField
+              label="Max vCPUs"
+              unit="vCPUs"
+              value={quotas.maxVcpus}
+              max={1024}
+              step={1}
+              onChange={(v) => setQuotas((q) => ({ ...q, maxVcpus: v }))}
+            />
+            <QuotaLimitField
+              label="Max RAM (GB)"
+              unit="GB"
+              value={quotas.maxRamGB}
+              max={4096}
+              step={1}
+              onChange={(v) => setQuotas((q) => ({ ...q, maxRamGB: v }))}
+            />
+            <QuotaLimitField
+              label="Max InfiniGPU VRAM (GB)"
+              unit="GB"
+              value={quotas.maxVramGB}
+              max={1024}
+              step={1}
+              onChange={(v) => setQuotas((q) => ({ ...q, maxVramGB: v }))}
+            />
+            <QuotaLimitField
+              label="Max Storage (GB)"
+              unit="GB"
+              value={quotas.maxStorageGB}
+              max={100000}
+              step={10}
+              onChange={(v) => setQuotas((q) => ({ ...q, maxStorageGB: v }))}
+            />
+            <QuotaLimitField
+              label="Max Desktops"
+              unit="desktops"
+              value={quotas.maxDesktops}
+              max={500}
+              step={1}
+              onChange={(v) => setQuotas((q) => ({ ...q, maxDesktops: v }))}
+            />
+          </div>
+
+          <div className="pt-4 border-t border-border-subtle space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                <Moon size={14} className="text-emerald-400" />
+                <span>Auto-Sleep Idle Desktops</span>
               </div>
-              {quotas.autoSleepEnabled ? (
-                <FormField
-                  label="Suspend desktops after idle timeout"
-                  helper="Running desktops with sustained low activity will be suspended automatically."
-                >
-                  <Select
-                    value={String(quotas.autoSleepIdleMinutes || 30)}
-                    onChange={(v) =>
-                      setQuotas((q) => ({
-                        ...q,
-                        autoSleepIdleMinutes: Number(v) || 30,
-                      }))
-                    }
-                    options={autoSleepOptions}
-                  />
-                </FormField>
-              ) : null}
+              <Switch
+                checked={quotas.autoSleepEnabled}
+                onChange={(e) =>
+                  setQuotas((q) => ({ ...q, autoSleepEnabled: e.target.checked }))
+                }
+              />
             </div>
-          </ResponsiveStack>
-        </Card>
+
+            {quotas.autoSleepEnabled ? (
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-fg-subtle">
+                  Suspend desktops after idle timeout
+                </label>
+                <StudioSelect
+                  size="sm"
+                  value={String(quotas.autoSleepIdleMinutes || 30)}
+                  onChange={(v) =>
+                    setQuotas((q) => ({
+                      ...q,
+                      autoSleepIdleMinutes: Number(v) || 30,
+                    }))
+                  }
+                  ariaLabel="Auto-sleep idle timeout"
+                  options={autoSleepOptions}
+                />
+                <p className="text-[11px] text-fg-muted">
+                  Running desktops with sustained low activity will be suspended automatically.
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </div>
 
         {/* Department Team Members */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Users size={18} />}
-          leadingIconTone="sky"
-          title={`Department Team (${members.length})`}
-          description="Managers can operate all desktops, pools, and scripts in this department."
-        >
-          <ResponsiveStack direction="col" gap={4}>
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="flex-1 min-w-[180px]">
-                <FormField label="Add user">
-                  <Select
-                    value={selectedUserId}
-                    onChange={setSelectedUserId}
-                    options={[
-                      { value: '', label: 'Select a user…' },
-                      ...availableUsers.map((u) => ({
-                        value: u.id,
-                        label: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
-                      })),
-                    ]}
-                  />
-                </FormField>
-              </div>
-              <div className="w-32">
-                <FormField label="Role">
-                  <Select
-                    value={selectedRole}
-                    onChange={setSelectedRole}
-                    options={[
-                      { value: 'MEMBER', label: 'Member' },
-                      { value: 'MANAGER', label: 'Manager' },
-                    ]}
-                  />
-                </FormField>
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus size={14} />}
-                loading={addingMember}
-                disabled={!selectedUserId}
-                onClick={handleAddMember}
-              >
-                Add
-              </Button>
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex items-start gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+              <Users size={15} />
             </div>
+            <div>
+              <h2 className="text-sm font-bold text-fg">
+                Department Team ({members.length})
+              </h2>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Managers can operate all desktops, pools, and scripts in this department.
+              </p>
+            </div>
+          </div>
 
-            {members.length === 0 ? (
-              <EmptyState
-                variant="dashed"
-                icon={<Users size={16} />}
-                title="No explicit department members"
-                description="Global administrators always have access. Add team members or managers above."
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex-1 min-w-[180px] space-y-1">
+              <label className="block text-[11px] font-semibold text-fg-subtle">Add user</label>
+              <StudioSelect
+                size="sm"
+                searchable
+                value={selectedUserId}
+                onChange={setSelectedUserId}
+                placeholder="Select a user…"
+                ariaLabel="Select user to add"
+                options={availableUsers.map((u) => {
+                  const full = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email;
+                  return {
+                    value: u.id,
+                    label: full,
+                    subtitle: u.email !== full ? u.email : undefined,
+                    avatarName: full,
+                  };
+                })}
               />
-            ) : (
-              <div className="flex flex-col gap-2">
-                {members.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                  >
+            </div>
+            <div className="w-32 space-y-1">
+              <label className="block text-[11px] font-semibold text-fg-subtle">Role</label>
+              <StudioSelect
+                size="sm"
+                value={selectedRole}
+                onChange={setSelectedRole}
+                ariaLabel="Department role"
+                options={[
+                  { value: 'MEMBER', label: 'Member' },
+                  { value: 'MANAGER', label: 'Manager' },
+                ]}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              loading={addingMember}
+              disabled={!selectedUserId}
+              onClick={handleAddMember}
+            >
+              Add
+            </Button>
+          </div>
+
+          {members.length === 0 ? (
+            <EmptyState
+              variant="dashed"
+              icon={<Users size={16} />}
+              title="No explicit department members"
+              description="Global administrators always have access. Add team members or managers above."
+            />
+          ) : (
+            <div className="space-y-2">
+              {members.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar name={m.userName || m.userEmail} size="sm" />
                     <div className="min-w-0">
                       <div className="font-semibold text-fg truncate">{m.userName}</div>
                       <div className="text-fg-muted truncate">{m.userEmail}</div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          handleChangeRole(
-                            m,
-                            m.role === 'MANAGER' ? 'MEMBER' : 'MANAGER',
-                          )
-                        }
-                      >
-                        <Badge tone={m.role === 'MANAGER' ? 'purple' : 'neutral'}>
-                          {m.role}
-                        </Badge>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={<Trash2 size={13} />}
-                        onClick={() => handleRemoveMember(m)}
-                      />
-                    </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </ResponsiveStack>
-        </Card>
-      </ResponsiveGrid>
-    </ResponsiveStack>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        handleChangeRole(
+                          m,
+                          m.role === 'MANAGER' ? 'MEMBER' : 'MANAGER',
+                        )
+                      }
+                    >
+                      <Badge tone={m.role === 'MANAGER' ? 'info' : 'neutral'}>
+                        {m.role}
+                      </Badge>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<Trash2 size={13} />}
+                      aria-label={`Remove ${m.userName}`}
+                      onClick={() => handleRemoveMember(m)}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 };
 

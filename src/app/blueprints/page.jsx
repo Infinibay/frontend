@@ -5,187 +5,160 @@ import { useDispatch } from 'react-redux';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
+  Blocks,
   Layers,
   FolderTree,
   Copy,
-  Settings,
   Plus,
   Pencil,
+  Play,
   Trash2,
   RefreshCw,
-  AlertCircle,
-  ChevronRight,
-  Monitor,
 } from 'lucide-react';
 import {
   Page,
   Button,
-  ButtonGroup,
   Alert,
   EmptyState,
   Spinner,
-  Dialog,
-  DialogTitle,
-  DialogDescription,
-  DialogBody,
-  DialogButtons,
   IconButton,
-  ResponsiveStack,
   Tooltip,
-  ContextMenu,
-  Menu,
-  MenuItem,
   Badge,
 } from '@infinibay/harbor';
 import { PageHeader } from '@/components/common/PageHeader';
-import { OsIcon } from '@/components/common/OsBadge';
-import { formatVramRange } from './lib/blueprint-model';
+import { OsIcon } from '@/components/common/OsIcon';
+import { StudioModal } from '@/components/common/StudioModal';
+import { formatVramRange, osLabel } from './lib/blueprint-model';
 
-// Create/Edit drawers retired in favour of dedicated pages — see
-// /blueprints/new and /blueprints/[id]/edit. Keeping the category
-// dialogs because they're still simple enough for a drawer.
 import { CreateCategoryDialog } from './components/create-category-dialog';
 import { EditCategoryDialog } from './components/edit-category-dialog';
-import {
-  destroyTemplate,
-  fetchTemplates,
-} from '@/state/slices/templates';
+import { BlueprintEditorModal } from './components/BlueprintEditorModal';
+import { destroyTemplate, fetchTemplates } from '@/state/slices/templates';
 import {
   destroyTemplateCategory,
   fetchTemplateCategories,
 } from '@/state/slices/templateCategories';
+import { fetchApplications } from '@/state/slices/applications';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { createDebugger } from '@/utils/debug';
 
 const debug = createDebugger('frontend:pages:templates');
 
-/** Dense row for a single blueprint. Operator-console density, not card grid. */
-function BlueprintRow({ template, onEdit, onDelete }) {
-  const inUse = (template.totalMachines || 0) > 0;
-
-  const rowMenu = (
-    <Menu>
-      <MenuItem
-        icon={<Pencil size={14} />}
-        onClick={() => onEdit?.()}
-      >
-        Edit
-      </MenuItem>
-      <MenuItem
-        icon={<Trash2 size={14} />}
-        danger
-        disabled={inUse}
-        onClick={() => {
-          if (inUse) return;
-          onDelete?.(template);
-        }}
-      >
-        Delete
-      </MenuItem>
-    </Menu>
-  );
+function BlueprintCard({ template, appNameById, onEdit, onDeploy }) {
+  const inUseCount = template.totalMachines || 0;
+  const appNames = useMemo(() => {
+    const links = template.applications || [];
+    return links
+      .map((a) => a.name || appNameById.get(a.applicationId) || null)
+      .filter(Boolean);
+  }, [template.applications, appNameById]);
 
   return (
-    <ContextMenu menu={rowMenu}>
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onEdit?.()}
+      onClick={() => onEdit(template)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onEdit?.();
+          onEdit(template);
         }
       }}
-      className="group flex items-center gap-3 py-2 px-2 rounded-md cursor-pointer hover:bg-white/[0.03] transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      className="studio-card studio-card-hover p-5 flex flex-col justify-between gap-4 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
-      <div className="shrink-0 h-6 w-6 rounded-md bg-white/5 flex items-center justify-center">
-        {template.osType ? (
-          <OsIcon os={template.osType} size={14} />
-        ) : (
-          <Monitor size={14} className="text-fg-muted" />
-        )}
-      </div>
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-medium truncate">{template.name}</span>
-          {template.status === 'draft' ? (
-            <Badge tone="warning" size="sm">Draft</Badge>
-          ) : null}
-          {template.gpuEnabled ? (
-            <Badge tone="accent" size="sm">
-              InfiniGPU {formatVramRange(template.gpuVramMinMb, template.gpuVramMaxMb, template.gpuMode)}
-            </Badge>
-          ) : null}
-          {template.goldenImage?.status === 'published' ? (
-            <Badge tone="success" size="sm">
-              Baked · ~{template.estimatedBootSec || 14}s
-            </Badge>
-          ) : null}
-          {inUse ? (
-            <span className="text-fg-muted text-xs shrink-0">
-              · {template.totalMachines} in use
-            </span>
-          ) : null}
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-lg border border-border-subtle bg-surface-1 flex items-center justify-center shrink-0">
+              <OsIcon os={template.osType || 'windows11'} size={22} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-fg truncate m-0">{template.name}</h3>
+                {template.status === 'draft' && (
+                  <Badge tone="warning" size="sm">
+                    Draft
+                  </Badge>
+                )}
+              </div>
+              <div className="text-xs text-fg-muted mt-0.5">
+                {template.osType ? osLabel(template.osType) : 'OS not set'}
+                {template.goldenImage?.status === 'published'
+                  ? ` · Baked (~${template.estimatedBootSec || 14}s)`
+                  : ''}
+              </div>
+            </div>
+          </div>
+          <Badge tone="neutral">{inUseCount} in use</Badge>
         </div>
+
         {template.description ? (
-          <span className="text-fg-muted text-xs truncate">
+          <p className="text-xs text-fg-muted leading-relaxed m-0 line-clamp-2">
             {template.description}
-          </span>
+          </p>
         ) : null}
-      </div>
-      <div className="hidden sm:flex items-center gap-1.5 font-mono text-xs text-fg-muted whitespace-nowrap">
-        <span className="text-fg">{template.cores}</span>
-        <span className="text-fg-subtle">vCPU</span>
-        <span className="text-fg-subtle">·</span>
-        <span className="text-fg">{template.ram}</span>
-        <span className="text-fg-subtle">GB</span>
-        <span className="text-fg-subtle">·</span>
-        <span className="text-fg">{template.storage}</span>
-        <span className="text-fg-subtle">GB</span>
-      </div>
-      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label="Edit blueprint"
-          icon={<Pencil size={14} />}
-          onClick={(e) => {
-            e.stopPropagation();
-            onEdit?.();
-          }}
-        />
-        {inUse ? (
-          <Tooltip
-            content={`In use by ${template.totalMachines} desktop${template.totalMachines !== 1 ? 's' : ''}`}
-          >
-            <span>
-              <IconButton
-                size="sm"
-                variant="ghost"
-                label="Delete blueprint"
-                icon={<Trash2 size={14} />}
-                disabled
-              />
+
+        <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+          <span className="rounded bg-surface-2 px-2 py-0.5 text-fg">{template.cores} vCPU</span>
+          <span className="rounded bg-surface-2 px-2 py-0.5 text-fg">{template.ram} GB RAM</span>
+          <span className="rounded bg-surface-2 px-2 py-0.5 text-fg">
+            {template.storage} GB Disk
+          </span>
+          {template.gpuEnabled && (
+            <span className="rounded bg-accent/15 text-accent px-2 py-0.5">
+              InfiniGPU{' '}
+              {formatVramRange(template.gpuVramMinMb, template.gpuVramMaxMb, template.gpuMode)}
             </span>
-          </Tooltip>
-        ) : (
-          <IconButton
-            size="sm"
-            variant="ghost"
-            label="Delete blueprint"
-            icon={<Trash2 size={14} />}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete?.(template);
-            }}
-          />
-        )}
+          )}
+        </div>
+
+        <div className="text-[11px] text-fg-muted flex flex-wrap items-center gap-1.5">
+          <span>Includes:</span>
+          {appNames.length === 0 ? (
+            <span className="text-fg">Base OS only</span>
+          ) : (
+            <>
+              {appNames.slice(0, 3).map((appName) => (
+                <span
+                  key={appName}
+                  className="rounded border border-border-subtle bg-surface-1 px-1.5 py-0.5 text-fg"
+                >
+                  {appName}
+                </span>
+              ))}
+              {appNames.length > 3 && (
+                <span className="rounded bg-accent/15 text-accent font-mono px-1.5 py-0.5 font-semibold">
+                  +{appNames.length - 3} more
+                </span>
+              )}
+            </>
+          )}
+        </div>
       </div>
-      <ChevronRight size={14} className="text-fg-subtle shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
+
+      <div
+        className="flex items-center justify-between pt-3 border-t border-border-subtle gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={<Pencil size={12} />}
+          onClick={() => onEdit(template)}
+        >
+          View &amp; Edit
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<Play size={13} />}
+          onClick={() => onDeploy(template)}
+        >
+          Deploy Desktop
+        </Button>
+      </div>
     </div>
-    </ContextMenu>
   );
 }
 
@@ -193,6 +166,9 @@ export default function TemplatesPage() {
   const dispatch = useDispatch();
   const router = useRouter();
 
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingBlueprint, setEditingBlueprint] = useState(null);
+  const [defaultCategoryId, setDefaultCategoryId] = useState('');
   const [deleteTemplateTarget, setDeleteTemplateTarget] = useState(null);
   const [deleteCategoryTarget, setDeleteCategoryTarget] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
@@ -221,15 +197,38 @@ export default function TemplatesPage() {
     transform: (data) => data.items || data || [],
   });
 
+  const { data: apps = [] } = useEnsureData('applications', fetchApplications, {
+    strategy: LOADING_STRATEGIES.BACKGROUND,
+    ttl: 5 * 60 * 1000,
+  });
+
+  const appNameById = useMemo(
+    () => new Map((apps || []).map((a) => [a.id, a.name])),
+    [apps]
+  );
+
   const loading = templatesLoading || categoriesLoading;
   const error = templatesError || categoriesError;
 
-  // refresh() rethrows past its retry budget; the slice already records
-  // error.fetch for the UI, so swallow the rejection to avoid an unhandled
-  // promise rejection on a failing backend.
   const handleRefresh = () => {
     refreshTemplates().catch(() => {});
     refreshCategories().catch(() => {});
+  };
+
+  const openCreate = (catId = '') => {
+    setEditingBlueprint(null);
+    setDefaultCategoryId(catId || categories?.[0]?.id || '');
+    setEditorOpen(true);
+  };
+
+  const openEdit = (bp) => {
+    setEditingBlueprint(bp);
+    setDefaultCategoryId(bp.categoryId || '');
+    setEditorOpen(true);
+  };
+
+  const handleDeployDesktop = (bp) => {
+    router.push(`/desktops/new?blueprint=${encodeURIComponent(bp.id)}`);
   };
 
   const handleDeleteTemplate = async () => {
@@ -237,7 +236,7 @@ export default function TemplatesPage() {
     setIsDeletingTemplate(true);
     try {
       await dispatch(destroyTemplate(deleteTemplateTarget.id)).unwrap();
-      toast.success('Blueprint deleted');
+      toast.success(`Blueprint "${deleteTemplateTarget.name}" deleted`);
       refreshTemplates().catch(() => {});
       setDeleteTemplateTarget(null);
     } catch (err) {
@@ -253,7 +252,7 @@ export default function TemplatesPage() {
     setIsDeletingCategory(true);
     try {
       await dispatch(destroyTemplateCategory(deleteCategoryTarget.id)).unwrap();
-      toast.success('Category deleted');
+      toast.success(`Category "${deleteCategoryTarget.name}" deleted`);
       refreshCategories().catch(() => {});
       setDeleteCategoryTarget(null);
     } catch (err) {
@@ -274,9 +273,6 @@ export default function TemplatesPage() {
     return map;
   }, [templates]);
 
-  // Blueprints whose categoryId is null or points at a category we didn't
-  // fetch (deleted/unknown) would otherwise vanish from the list while still
-  // being counted in the header. Surface them under an "Uncategorized" section.
   const uncategorized = useMemo(() => {
     const known = new Set((categories || []).map((c) => c.id));
     return (templates || []).filter((t) => !t.categoryId || !known.has(t.categoryId));
@@ -294,72 +290,51 @@ export default function TemplatesPage() {
   const helpConfig = useMemo(
     () => ({
       title: 'Blueprints',
-      description: 'Reusable desktop configurations grouped by category.',
+      description: 'Reusable desktop recipes combining OS, compute specs, elastic GPU VRAM, apps, and startup scripts.',
       icon: <Layers size={20} />,
       sections: [
         {
-          id: 'blueprints',
-          title: 'What blueprints are',
+          id: 'what',
+          title: 'What it is',
           icon: <Layers size={16} />,
           content: (
             <p>
-              Reusable configurations applied when creating a desktop: hardware,
-              OS, and (coming soon) pre-installed apps and settings. Skip the
-              manual wiring step.
+              Reusable workstation configurations combining operating system, exact CPU/RAM/Disk
+              specs, InfiniGPU VRAM, pre-installed apps, and startup scripts.
             </p>
           ),
         },
         {
-          id: 'categories',
-          title: 'Categories',
+          id: 'when',
+          title: 'When to use it',
           icon: <FolderTree size={16} />,
           content: (
             <p>
-              Group blueprints by purpose (Dev, Production, Testing) or by
-              team. A category can only be deleted when empty.
+              Define a Blueprint once per team or workload so new desktops deploy in one click with
+              consistent tooling.
             </p>
           ),
         },
         {
-          id: 'lifecycle',
-          title: 'Lifecycle',
+          id: 'action',
+          title: 'Recommended action',
           icon: <Copy size={16} />,
           content: (
             <p>
-              Blueprints used by desktops can&apos;t be deleted until every
-              desktop that uses them is removed or moved to another blueprint.
+              Click Deploy Desktop on any Blueprint card to open the New Desktop wizard pre-filled
+              with that recipe.
             </p>
           ),
         },
-        {
-          id: 'conventions',
-          title: 'Conventions',
-          icon: <Settings size={16} />,
-          content: (
-            <ul>
-              <li>Use descriptive names (OS + purpose + resource tier)</li>
-              <li>Keep ISOs current with security patches</li>
-              <li>Document edge cases in the blueprint description</li>
-            </ul>
-          ),
-        },
-      ],
-      quickTips: [
-        'Hover over a blueprint to reveal edit / delete',
-        'Categories cannot be deleted while they contain blueprints',
-        'The refresh button reloads both blueprints and categories',
       ],
     }),
     []
   );
 
-  // NOTE: title is intentionally omitted here. The in-page <PageHeader> below
-  // renders the page <h1>; setting `title` here too would make GlobalHeader
-  // emit a second, duplicate <h1>. We still drive breadcrumbs + help.
   usePageHeader(
     {
       breadcrumbs: [
-        { label: 'Home', href: '/' },
+        { label: 'Home', href: '/overview' },
         { label: 'Blueprints', isCurrent: true },
       ],
       actions: [],
@@ -369,82 +344,24 @@ export default function TemplatesPage() {
     []
   );
 
-  const countText = stats.templates === 0
-    ? null
-    : [
-        `${stats.templates} blueprint${stats.templates !== 1 ? 's' : ''}`,
-        `${stats.categories} categor${stats.categories !== 1 ? 'ies' : 'y'}`,
-        stats.inUse > 0 ? `${stats.inUse} in use` : null,
-      ].filter(Boolean).join(' · ');
-
-  const pageHeader = (
-    <PageHeader
-      title="Blueprints"
-      count={countText}
-      secondary={
-        <div className="flex items-center gap-2">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            label="Refresh"
-            icon={<RefreshCw size={14} />}
-            onClick={handleRefresh}
-            disabled={loading}
-          />
-          <CreateCategoryDialog>
-            <Button size="sm" variant="secondary" icon={<Plus size={14} />}>
-              New Category
-            </Button>
-          </CreateCategoryDialog>
-        </div>
-      }
-      primary={
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Plus size={14} />}
-          onClick={() =>
-            router.push(
-              categories?.[0]?.id
-                ? `/blueprints/new?category=${categories[0].id}`
-                : '/blueprints/new'
-            )
-          }
-        >
-          New Blueprint
-        </Button>
-      }
-    />
-  );
-
-  const errorBlock = error ? (
-    <Alert
-      tone="danger"
-      title="Couldn't load blueprints"
-      actions={
-        <Button
-          size="sm"
-          onClick={handleRefresh}
-          icon={<RefreshCw size={14} />}
-        >
-          Retry
-        </Button>
-      }
-    >
-      {String(error.message || error)}
-    </Alert>
-  ) : null;
+  const countText =
+    stats.templates === 0
+      ? null
+      : [
+          `${stats.templates} blueprint${stats.templates !== 1 ? 's' : ''}`,
+          `${stats.categories} categor${stats.categories !== 1 ? 'ies' : 'y'}`,
+          stats.inUse > 0 ? `${stats.inUse} in use` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   let body;
-  // Show the spinner while EITHER resource is still loading and categories
-  // aren't yet available — never flash "No categories yet" mid-load or under an
-  // error alert.
-  if ((templatesLoading || categoriesLoading) && (categories || []).length === 0) {
+  if ((templatesLoading || categoriesLoading) && (categories || []).length === 0 && (templates || []).length === 0) {
     body = (
-      <ResponsiveStack direction="row" gap={3} align="center" justify="center">
+      <div className="flex items-center justify-center gap-3 py-16 text-sm text-fg-muted">
         <Spinner />
         <span>Loading blueprints…</span>
-      </ResponsiveStack>
+      </div>
     );
   } else if (
     !categoriesLoading &&
@@ -453,53 +370,49 @@ export default function TemplatesPage() {
     uncategorized.length === 0
   ) {
     body = (
-      <EmptyState
-        icon={<FolderTree size={18} />}
-        title="No categories yet"
-        description="Create a category to start organising blueprints."
-        actions={
-          <CreateCategoryDialog>
-            <Button size="sm" variant="primary" icon={<Plus size={14} />}>
-              New Category
-            </Button>
-          </CreateCategoryDialog>
-        }
-      />
+      <div className="studio-card p-10">
+        <EmptyState
+          icon={<Blocks size={24} />}
+          title="No blueprints yet"
+          description="Create a category and your first Blueprint so every new team member gets a ready-to-work desktop in one click."
+          actions={
+            <CreateCategoryDialog>
+              <Button size="sm" variant="primary" icon={<Plus size={14} />}>
+                New Category
+              </Button>
+            </CreateCategoryDialog>
+          }
+        />
+      </div>
     );
   } else {
     body = (
-      <ResponsiveStack direction="col" gap={6}>
+      <div className="space-y-6">
         {(categories || []).map((category) => {
           const list = templatesByCategory[category.id] || [];
-          // Gate delete on the LIVE, locally-derived list length rather than
-          // the server-side category.totalTemplates snapshot, which goes stale
-          // after a blueprint is created/deleted without a categories refetch.
           const canDelete = list.length === 0;
 
           return (
-            <section key={category.id} className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/5">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-semibold m-0">
-                      {category.name}
-                    </h2>
-                    <span className="text-fg-muted text-xs">
-                      · {list.length} blueprint{list.length !== 1 ? 's' : ''}
-                    </span>
-                  </div>
+            <section key={category.id} className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle m-0 truncate">
+                    {category.name}
+                  </h2>
+                  <span className="text-xs text-fg-muted font-mono">({list.length})</span>
                   {category.description ? (
-                    <span className="text-fg-muted text-xs">
-                      {category.description.replace(/machine templates/gi, 'blueprints')}
+                    <span className="hidden md:inline text-xs text-fg-muted truncate">
+                      — {category.description.replace(/machine templates/gi, 'blueprints')}
                     </span>
                   ) : null}
                 </div>
-                <div className="flex items-center gap-1">
+
+                <div className="flex items-center gap-1 shrink-0">
                   <IconButton
                     size="sm"
                     variant="ghost"
                     label="Edit category"
-                    icon={<Pencil size={14} />}
+                    icon={<Pencil size={13} />}
                     onClick={() => setEditingCategory(category)}
                   />
                   {canDelete ? (
@@ -507,7 +420,7 @@ export default function TemplatesPage() {
                       size="sm"
                       variant="ghost"
                       label="Delete category"
-                      icon={<Trash2 size={14} />}
+                      icon={<Trash2 size={13} />}
                       onClick={() => setDeleteCategoryTarget(category)}
                     />
                   ) : (
@@ -519,7 +432,7 @@ export default function TemplatesPage() {
                           size="sm"
                           variant="ghost"
                           label="Delete category"
-                          icon={<Trash2 size={14} />}
+                          icon={<Trash2 size={13} />}
                           disabled
                         />
                       </span>
@@ -527,33 +440,36 @@ export default function TemplatesPage() {
                   )}
                   <Button
                     size="sm"
-                    variant="secondary"
-                    icon={<Plus size={14} />}
-                    onClick={() => router.push(`/blueprints/new?category=${category.id}`)}
+                    variant="ghost"
+                    icon={<Plus size={13} />}
+                    onClick={() => openCreate(category.id)}
                   >
-                    New Blueprint
+                    Add
                   </Button>
                 </div>
               </div>
 
               {list.length === 0 ? (
-                <div className="py-4 px-2 text-fg-muted text-sm">
-                  No blueprints in this category yet.{' '}
-                  <button
-                    className="text-accent underline underline-offset-2 hover:no-underline"
-                    onClick={() => router.push(`/blueprints/new?category=${category.id}`)}
+                <div className="studio-card p-5 text-xs text-fg-muted flex items-center justify-between">
+                  <span>No blueprints in this category yet.</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Plus size={13} />}
+                    onClick={() => openCreate(category.id)}
                   >
-                    Create one
-                  </button>
+                    New Blueprint
+                  </Button>
                 </div>
               ) : (
-                <div className="flex flex-col divide-y divide-[var(--harbor-border-subtle)]">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {list.map((template) => (
-                    <BlueprintRow
+                    <BlueprintCard
                       key={template.id}
                       template={template}
-                      onEdit={() => router.push(`/blueprints/${template.id}/edit`)}
-                      onDelete={setDeleteTemplateTarget}
+                      appNameById={appNameById}
+                      onEdit={openEdit}
+                      onDeploy={handleDeployDesktop}
                     />
                   ))}
                 </div>
@@ -562,43 +478,91 @@ export default function TemplatesPage() {
           );
         })}
 
-        {uncategorized.length > 0 ? (
-          <section className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/5">
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base font-semibold m-0">Uncategorized</h2>
-                  <span className="text-fg-muted text-xs">
-                    · {uncategorized.length} blueprint{uncategorized.length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-                <span className="text-fg-muted text-xs">
-                  Blueprints with no category, or whose category was deleted. Edit
-                  each one to assign it to a category.
-                </span>
-              </div>
+        {uncategorized.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle m-0">
+                Uncategorized
+              </h2>
+              <span className="text-xs text-fg-muted font-mono">({uncategorized.length})</span>
             </div>
-            <div className="flex flex-col divide-y divide-[var(--harbor-border-subtle)]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {uncategorized.map((template) => (
-                <BlueprintRow
+                <BlueprintCard
                   key={template.id}
                   template={template}
-                  onEdit={() => router.push(`/blueprints/${template.id}/edit`)}
-                  onDelete={setDeleteTemplateTarget}
+                  appNameById={appNameById}
+                  onEdit={openEdit}
+                  onDeploy={handleDeployDesktop}
                 />
               ))}
             </div>
           </section>
-        ) : null}
-      </ResponsiveStack>
+        )}
+      </div>
     );
   }
 
   return (
     <Page size="xl" gap="lg">
-      {pageHeader}
-      {errorBlock}
+      <PageHeader
+        title="Blueprints"
+        count={countText}
+        description="Reusable desktop recipes combining OS, compute specs, elastic GPU VRAM, apps, and startup scripts."
+        secondary={
+          <div className="flex items-center gap-2">
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label="Refresh"
+              icon={<RefreshCw size={14} />}
+              onClick={handleRefresh}
+              disabled={loading}
+            />
+            <CreateCategoryDialog>
+              <Button size="sm" variant="secondary" icon={<Plus size={14} />}>
+                New Category
+              </Button>
+            </CreateCategoryDialog>
+          </div>
+        }
+        primary={
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus size={14} />}
+            onClick={() => openCreate()}
+          >
+            New Blueprint
+          </Button>
+        }
+      />
+
+      {error ? (
+        <Alert
+          tone="danger"
+          title="Couldn't load blueprints"
+          actions={
+            <Button size="sm" onClick={handleRefresh} icon={<RefreshCw size={14} />}>
+              Retry
+            </Button>
+          }
+        >
+          {String(error.message || error)}
+        </Alert>
+      ) : null}
+
       {body}
+
+      <BlueprintEditorModal
+        open={editorOpen}
+        blueprint={editingBlueprint}
+        categories={categories || []}
+        defaultCategoryId={defaultCategoryId}
+        onClose={() => setEditorOpen(false)}
+        onSaved={() => refreshTemplates().catch(() => {})}
+        onRequestDelete={(bp) => setDeleteTemplateTarget(bp)}
+      />
 
       {editingCategory ? (
         <EditCategoryDialog
@@ -608,32 +572,17 @@ export default function TemplatesPage() {
         />
       ) : null}
 
-      <Dialog
+      <StudioModal
         open={!!deleteTemplateTarget}
         onClose={() => !isDeletingTemplate && setDeleteTemplateTarget(null)}
+        title={`Delete "${deleteTemplateTarget?.name || 'blueprint'}"?`}
+        description="Only the blueprint is removed; existing desktops created from it keep running."
         size="sm"
-      >
-        <DialogTitle>
-          <ResponsiveStack direction="row" gap={2} align="center">
-            <AlertCircle size={16} />
-            <span>Delete blueprint</span>
-          </ResponsiveStack>
-        </DialogTitle>
-        <DialogDescription>
-          {deleteTemplateTarget
-            ? `Remove ${deleteTemplateTarget.name}? Desktops already created from it are unaffected.`
-            : ''}
-        </DialogDescription>
-        <DialogBody>
-          <p>
-            This cannot be undone. Only the blueprint is removed; existing
-            desktops keep running.
-          </p>
-        </DialogBody>
-        <DialogButtons align="end">
-          <ButtonGroup attached={false}>
+        footer={
+          <>
             <Button
               variant="secondary"
+              size="sm"
               onClick={() => setDeleteTemplateTarget(null)}
               disabled={isDeletingTemplate}
             >
@@ -641,42 +590,32 @@ export default function TemplatesPage() {
             </Button>
             <Button
               variant="destructive"
+              size="sm"
               onClick={handleDeleteTemplate}
               loading={isDeletingTemplate}
               disabled={isDeletingTemplate}
             >
-              Delete
+              Delete Blueprint
             </Button>
-          </ButtonGroup>
-        </DialogButtons>
-      </Dialog>
+          </>
+        }
+      >
+        <p className="text-xs text-fg-muted m-0">
+          This action cannot be undone. You can recreate the recipe later if needed.
+        </p>
+      </StudioModal>
 
-      <Dialog
+      <StudioModal
         open={!!deleteCategoryTarget}
         onClose={() => !isDeletingCategory && setDeleteCategoryTarget(null)}
+        title={`Delete category "${deleteCategoryTarget?.name || ''}"?`}
+        description="The category must be empty before it can be removed."
         size="sm"
-      >
-        <DialogTitle>
-          <ResponsiveStack direction="row" gap={2} align="center">
-            <AlertCircle size={16} />
-            <span>Delete category</span>
-          </ResponsiveStack>
-        </DialogTitle>
-        <DialogDescription>
-          {deleteCategoryTarget
-            ? `Remove the ${deleteCategoryTarget.name} category?`
-            : ''}
-        </DialogDescription>
-        <DialogBody>
-          <p>
-            The category must be empty. Blueprints inside must be removed or
-            moved first.
-          </p>
-        </DialogBody>
-        <DialogButtons align="end">
-          <ButtonGroup attached={false}>
+        footer={
+          <>
             <Button
               variant="secondary"
+              size="sm"
               onClick={() => setDeleteCategoryTarget(null)}
               disabled={isDeletingCategory}
             >
@@ -684,16 +623,20 @@ export default function TemplatesPage() {
             </Button>
             <Button
               variant="destructive"
+              size="sm"
               onClick={handleDeleteCategory}
               loading={isDeletingCategory}
               disabled={isDeletingCategory}
             >
-              Delete
+              Delete Category
             </Button>
-          </ButtonGroup>
-        </DialogButtons>
-      </Dialog>
+          </>
+        }
+      >
+        <p className="text-xs text-fg-muted m-0">
+          This permanently removes the empty category from the Blueprints catalog.
+        </p>
+      </StudioModal>
     </Page>
   );
 }
-

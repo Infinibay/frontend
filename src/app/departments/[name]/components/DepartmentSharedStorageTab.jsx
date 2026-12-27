@@ -19,14 +19,10 @@ import {
 import {
   Badge,
   Button,
-  Card,
   EmptyState,
-  NumberField,
-  Progress,
   ResponsiveStack,
   Skeleton,
   Switch,
-  TextField,
 } from '@infinibay/harbor';
 import { toast } from 'sonner';
 
@@ -54,7 +50,7 @@ const formatBytes = (bytes) => {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
 };
 
-const DepartmentSharedStorageTab = ({ department }) => {
+const DepartmentSharedStorageTab = ({ department, onChanged }) => {
   const [quotaGB, setQuotaGB] = useState(100);
   const [newFolderName, setNewFolderName] = useState('');
   const [deletingName, setDeletingName] = useState(null);
@@ -95,6 +91,7 @@ const DepartmentSharedStorageTab = ({ department }) => {
       setMountResult(null);
       toast.success(enabled ? 'Shared drive enabled' : 'Shared drive disabled');
       refetch();
+      onChanged?.();
     } catch (err) {
       toast.error(err?.message || 'Could not update shared storage');
     }
@@ -110,6 +107,7 @@ const DepartmentSharedStorageTab = ({ department }) => {
       });
       toast.success(`Quota updated to ${quotaGB} GB`);
       refetch();
+      onChanged?.();
     } catch (err) {
       toast.error(err?.message || 'Could not update quota');
     }
@@ -218,7 +216,6 @@ const DepartmentSharedStorageTab = ({ department }) => {
       <ResponsiveStack direction="col" gap={4}>
         <Skeleton height={140} />
         <Skeleton height={160} />
-        <Skeleton height={200} />
       </ResponsiveStack>
     );
   }
@@ -230,235 +227,191 @@ const DepartmentSharedStorageTab = ({ department }) => {
   );
   const quotaChanged =
     storage?.quotaGB != null && Number(quotaGB) !== Number(storage.quotaGB);
+  const barTone = usedPct >= 90 ? 'bg-danger' : usedPct >= 75 ? 'bg-warning' : 'bg-accent';
 
   return (
-    <ResponsiveStack direction="col" gap={4}>
-      {/* 1. Storage Usage Meter + Enable/Quota Controls */}
-      <Card
-        variant="default"
-        spotlight={false}
-        glow={false}
-        leadingIcon={<HardDrive size={18} />}
-        leadingIconTone="emerald"
-        title={
-          <ResponsiveStack direction="row" gap={2} align="center">
-            <span>Shared Department Drive</span>
-            <Badge tone={storage?.enabled ? 'success' : 'neutral'}>
-              {storage?.enabled ? 'Active' : 'Disabled'}
-            </Badge>
-          </ResponsiveStack>
-        }
-        description={
-          storage?.enabled
-            ? `${formatBytes(storage.usedBytes)} used of ${storage.quotaGB} GB · ${storage.fileCount} ${storage.fileCount === 1 ? 'file' : 'files'}`
-            : 'Enable a shared folder accessible across desktops in this department.'
-        }
-        footer={
-          <ResponsiveStack
-            direction="row"
-            justify="between"
-            align="center"
-            wrap
-            gap={3}
-          >
-            <Switch
-              label={
-                storage?.enabled ? 'Shared drive enabled' : 'Enable shared drive'
-              }
-              checked={Boolean(storage?.enabled)}
-              disabled={updating}
-              onChange={(e) => handleToggle(e.target.checked)}
-            />
-            {storage?.enabled ? (
-              <div className="flex items-end gap-2">
-                <div className="w-36">
-                  <NumberField
-                    label="Quota limit (GB)"
-                    value={quotaGB}
-                    min={1}
-                    max={100000}
-                    onChange={(v) => setQuotaGB(v || 100)}
-                  />
-                </div>
-                <Button
-                  size="sm"
-                  variant={quotaChanged ? 'primary' : 'secondary'}
-                  icon={<Save size={13} />}
-                  loading={updating}
-                  disabled={!quotaChanged}
-                  onClick={handleSaveQuota}
-                >
-                  Save
-                </Button>
+    <div className="space-y-5">
+      {/* 1. Shared Department Drive Header + Usage + Quota */}
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+              <HardDrive size={17} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-fg">Department Shared Drive</h2>
+                <Badge tone={storage?.enabled ? 'success' : 'neutral'}>
+                  {storage?.enabled ? 'Active' : 'Disabled'}
+                </Badge>
               </div>
-            ) : null}
-          </ResponsiveStack>
-        }
-      >
+              <p className="text-xs text-fg-muted mt-0.5">
+                {storage?.enabled
+                  ? `${formatBytes(storage.usedBytes)} used of ${storage.quotaGB} GB · ${storage.fileCount} ${storage.fileCount === 1 ? 'file' : 'files'}`
+                  : 'Enable a shared folder accessible across all desktops in this department.'}
+              </p>
+            </div>
+          </div>
+
+          <Switch
+            label={storage?.enabled ? 'Enabled' : 'Enable shared drive'}
+            checked={Boolean(storage?.enabled)}
+            disabled={updating}
+            onChange={(e) => handleToggle(e.target.checked)}
+          />
+        </div>
+
         {storage?.enabled ? (
-          <ResponsiveStack direction="col" gap={2.5}>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-fg">
-                {formatBytes(storage.usedBytes)}{' '}
-                <span className="text-fg-muted font-normal">
-                  / {storage.quotaGB} GB
-                </span>
-              </span>
-              <span className="text-fg-muted tabular-nums">{usedPct}% used</span>
-            </div>
-            <Progress
-              value={usedPct}
-              tone={usedPct >= 85 ? 'warning' : 'purple'}
-            />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-fg-muted">
-              <span>Host: {storage.hostPath}</span>
-              <span>Tag: {storage.mountTag}</span>
-            </div>
-          </ResponsiveStack>
-        ) : null}
-      </Card>
-
-      {/* 2. How desktops access it */}
-      {storage?.enabled ? (
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Monitor size={18} />}
-          leadingIconTone="purple"
-          title="How desktops access it"
-          description="Attach and mount this shared drive inside department desktops."
-          footer={
-            <ResponsiveStack
-              direction="row"
-              justify="between"
-              align="center"
-              wrap
-              gap={3}
-            >
-              <span className="text-xs text-fg-muted">
-                Mounts VirtIO-9p on Linux VMs and syncs files to Windows 11 / 10
-                VMs via Infinibay Agent.
-              </span>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<PlugZap size={14} />}
-                loading={mounting}
-                onClick={handleMountAndSync}
-              >
-                Mount &amp; Sync on Running VMs
-              </Button>
-            </ResponsiveStack>
-          }
-        >
-          <ResponsiveStack direction="col" gap={3}>
-            <div className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 text-xs font-medium text-fg">
-                  <Terminal size={14} className="text-emerald-400 shrink-0" />
-                  <span>Linux (Ubuntu, Fedora &amp; others)</span>
-                </div>
-                <Badge tone="success">VirtIO-9p Auto-mount</Badge>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-3 border-t border-border-subtle text-xs">
+            <div className="space-y-1.5">
+              <div className="flex justify-between font-mono">
+                <span className="text-fg-muted">Used: {formatBytes(storage.usedBytes)}</span>
+                <span className="text-fg font-semibold">Quota: {storage.quotaGB} GB ({usedPct}%)</span>
               </div>
-              <p className="text-xs text-fg-muted">
-                Auto-mounted at{' '}
-                <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
-                  /mnt/shared
-                </code>{' '}
-                (and{' '}
-                <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
-                  ~/Desktop/Shared
-                </code>
-                ) via VirtIO-9p using mount tag{' '}
-                <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
-                  {storage.mountTag}
-                </code>
-                . Desktops that were already running before you enabled the
-                drive need one restart so QEMU attaches the shared device.
-              </p>
+              <div className="h-2 w-full rounded-full bg-surface-3 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${barTone}`}
+                  style={{ width: `${Math.max(usedPct > 0 ? 4 : 0, usedPct)}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-fg-subtle pt-1">
+                <span>Host: {storage.hostPath}</span>
+                <span>Tag: {storage.mountTag}</span>
+              </div>
             </div>
 
-            <div className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 text-xs font-medium text-fg">
-                  <Monitor size={14} className="text-sky-400 shrink-0" />
-                  <span>Windows 11 / 10</span>
-                </div>
-                <Badge tone="success">Infinibay Agent Sync</Badge>
-              </div>
-              <p className="text-xs text-fg-muted">
-                Synced to{' '}
-                <code className="px-1.5 py-0.5 rounded bg-[rgb(var(--harbor-bg-elev-2))] text-fg font-mono text-[11px]">
-                  C:\Users\Public\Desktop\Shared
-                </code>{' '}
-                via Infinibay Agent. Click{' '}
-                <span className="font-medium text-fg">
-                  Mount &amp; Sync on Running VMs
-                </span>{' '}
-                anytime to push new or updated department files and client
-                uploads to running Windows desktops.
-              </p>
-            </div>
-
-            {mountResult ? (
-              <div className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] p-3 flex flex-col gap-2 text-xs">
-                <div className="flex items-center gap-2 font-medium text-fg">
-                  {mountResult.errors?.length ? (
-                    <AlertCircle size={14} className="text-amber-400 shrink-0" />
-                  ) : (
-                    <CheckCircle2
-                      size={14}
-                      className="text-emerald-400 shrink-0"
-                    />
-                  )}
-                  <span>
-                    Mounted &amp; synced on {mountResult.mountedCount}{' '}
-                    {mountResult.mountedCount === 1 ? 'desktop' : 'desktops'}
-                    {mountResult.skippedCount > 0
-                      ? ` · ${mountResult.skippedCount} skipped`
-                      : ''}
-                  </span>
-                </div>
-                {mountResult.errors?.length ? (
-                  <ul className="list-disc pl-5 text-amber-300/90 space-y-0.5">
-                    {mountResult.errors.map((err, idx) => (
-                      <li key={idx} className="break-words">
-                        {err}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-          </ResponsiveStack>
-        </Card>
-      ) : null}
-
-      {/* 3. Folder Browser */}
-      {storage?.enabled ? (
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          title="Folders & Files"
-          description="Create top-level folders to organize team assets, datasets, and shared documents."
-          footer={
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex-1 min-w-[180px] max-w-xs">
-                <TextField
-                  placeholder="New folder name…"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCreateFolder();
-                  }}
+            <div className="flex items-end gap-2 md:justify-end">
+              <div className="w-40">
+                <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                  Drive Quota (GB)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step={50}
+                  value={quotaGB}
+                  onChange={(e) => setQuotaGB(Math.max(1, Number(e.target.value) || 100))}
+                  className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
                 />
               </div>
               <Button
                 size="sm"
-                variant="primary"
-                icon={<FolderPlus size={14} />}
+                variant={quotaChanged ? 'primary' : 'secondary'}
+                icon={<Save size={13} />}
+                loading={updating}
+                disabled={!quotaChanged}
+                onClick={handleSaveQuota}
+              >
+                Save Quota
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 2. Desktop Access & Sync */}
+      {storage?.enabled ? (
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-fg">How Desktops Access It</h3>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Mounts VirtIO-9p on Linux VMs and syncs files to Windows 11 / 10 VMs via Infinibay Agent.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<PlugZap size={14} />}
+              loading={mounting}
+              onClick={handleMountAndSync}
+            >
+              Mount &amp; Sync on Running VMs
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+                  <Terminal size={13} className="text-emerald-400" /> Linux (Ubuntu, Fedora)
+                </span>
+                <Badge tone="success">VirtIO-9p</Badge>
+              </div>
+              <p className="text-fg-muted leading-relaxed">
+                Auto-mounted at <code className="px-1 py-0.5 rounded bg-surface-2 font-mono text-[11px] text-fg">/mnt/shared</code> and{' '}
+                <code className="px-1 py-0.5 rounded bg-surface-2 font-mono text-[11px] text-fg">~/Desktop/Shared</code> using tag{' '}
+                <code className="px-1 py-0.5 rounded bg-surface-2 font-mono text-[11px] text-fg">{storage.mountTag}</code>.
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+                  <Monitor size={13} className="text-sky-400" /> Windows 11 / 10
+                </span>
+                <Badge tone="info">Agent Sync</Badge>
+              </div>
+              <p className="text-fg-muted leading-relaxed">
+                Synced to <code className="px-1 py-0.5 rounded bg-surface-2 font-mono text-[11px] text-fg">C:\Users\Public\Desktop\Shared</code> via Infinibay Agent. Click Mount &amp; Sync anytime to push new files.
+              </p>
+            </div>
+          </div>
+
+          {mountResult ? (
+            <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-3 space-y-1.5 text-xs">
+              <div className="flex items-center gap-2 font-medium text-fg">
+                {mountResult.errors?.length ? (
+                  <AlertCircle size={14} className="text-warning shrink-0" />
+                ) : (
+                  <CheckCircle2 size={14} className="text-success shrink-0" />
+                )}
+                <span>
+                  Mounted &amp; synced on {mountResult.mountedCount}{' '}
+                  {mountResult.mountedCount === 1 ? 'desktop' : 'desktops'}
+                  {mountResult.skippedCount > 0 ? ` · ${mountResult.skippedCount} skipped` : ''}
+                </span>
+              </div>
+              {mountResult.errors?.length ? (
+                <ul className="list-disc pl-5 text-warning space-y-0.5">
+                  {mountResult.errors.map((err, idx) => (
+                    <li key={idx} className="break-words">
+                      {err}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* 3. Folders & Files */}
+      {storage?.enabled ? (
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-fg">Folders &amp; Files</h3>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Organize shared team assets, datasets, and documents (up to 25 MB per web upload).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                placeholder="New folder name…"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleCreateFolder();
+                }}
+                className="h-8 w-44 rounded-md border border-border-default bg-surface-1 px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<FolderPlus size={13} />}
                 loading={creatingFolder}
                 disabled={!newFolderName.trim()}
                 onClick={handleCreateFolder}
@@ -473,23 +426,23 @@ const DepartmentSharedStorageTab = ({ department }) => {
               />
               <Button
                 size="sm"
-                variant="secondary"
-                icon={<Upload size={14} />}
+                variant="primary"
+                icon={<Upload size={13} />}
                 loading={uploadingFile}
                 disabled={uploadingFile}
                 onClick={() => fileInputRef.current?.click()}
               >
-                Upload file
+                Upload File
               </Button>
             </div>
-          }
-        >
+          </div>
+
           {storage.entries?.length ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="space-y-1.5">
               {storage.entries.map((entry) => (
                 <div
                   key={entry.name}
-                  className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  className="rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     {entry.isDirectory ? (
@@ -497,18 +450,17 @@ const DepartmentSharedStorageTab = ({ department }) => {
                     ) : (
                       <File size={14} className="text-sky-400 shrink-0" />
                     )}
-                    <span className="font-medium text-fg truncate">
-                      {entry.name}
-                    </span>
+                    <span className="font-medium text-fg truncate">{entry.name}</span>
                   </div>
                   <div className="flex items-center gap-3 shrink-0 text-fg-muted">
-                    <span>
+                    <span className="font-mono">
                       {entry.isDirectory ? 'Folder' : formatBytes(entry.sizeBytes)}
                     </span>
                     <Button
                       size="sm"
                       variant="ghost"
                       icon={<Trash2 size={13} />}
+                      aria-label={`Delete ${entry.name}`}
                       loading={deletingName === entry.name}
                       disabled={deletingName === entry.name}
                       onClick={() => handleDelete(entry.name)}
@@ -522,12 +474,12 @@ const DepartmentSharedStorageTab = ({ department }) => {
               variant="dashed"
               icon={<Folder size={18} />}
               title="Shared drive is empty"
-              description="Create folders here (e.g. Assets, Datasets, Models) so everyone in the department sees them under /mnt/shared."
+              description="Create folders here (e.g. Assets, Datasets, Models) so everyone in the department sees them."
             />
           )}
-        </Card>
+        </div>
       ) : null}
-    </ResponsiveStack>
+    </div>
   );
 };
 

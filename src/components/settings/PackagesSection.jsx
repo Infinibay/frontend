@@ -18,7 +18,6 @@ import {
   Wrench,
 } from "lucide-react";
 import {
-  Card,
   Button,
   Badge,
   Dialog,
@@ -386,13 +385,13 @@ export default function PackagesSection({ embedded = false, className = "" }) {
       )}
 
       {!embedded && (
-        <Card variant="default" className="mt-5">
+        <div className="studio-card p-5 mt-5">
           <div className="flex items-start gap-3">
             <div className="h-9 w-9 rounded-lg bg-surface-2 text-fg-muted grid place-items-center shrink-0">
               <Wrench className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h4 className="text-sm font-semibold text-fg">
+              <h4 className="text-sm font-semibold text-fg m-0">
                 Install external packages
               </h4>
               <p className="text-xs text-fg-muted mt-0.5 mb-2">
@@ -403,7 +402,7 @@ export default function PackagesSection({ embedded = false, className = "" }) {
               </code>
             </div>
           </div>
-        </Card>
+        </div>
       )}
 
       <Dialog

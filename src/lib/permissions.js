@@ -6,7 +6,6 @@ export const ROUTE_RESOURCE_BY_ID = {
   sessions: 'desktops',
   storage: 'infrastructure',
   events: 'policies',
-  profile: 'workspace',
   computers: 'desktops',
   templates: 'blueprints',
   notification: 'overview',
@@ -35,6 +34,9 @@ export function resourceForNavId(id) {
 export function resourceForPath(pathname) {
   if (!pathname || pathname === '/') return null;
   if (pathname.startsWith('/auth/')) return null;
+  // Self-service profile & client access page is available to all authenticated users
+  // (Super Admin, Operator, and End User alike).
+  if (pathname === '/profile' || pathname.startsWith('/profile/')) return null;
 
   const firstSegment = pathname.split('/').filter(Boolean)[0];
   return resourceForNavId(firstSegment);

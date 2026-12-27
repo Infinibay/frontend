@@ -11,10 +11,10 @@ import {
   DialogDescription,
   DialogTitle,
   ResponsiveStack,
-  Select,
   Switch,
   TextField,
 } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { Shield } from 'lucide-react';
 import {
   UPDATE_NODE_FENCING_MUTATION,
@@ -26,22 +26,22 @@ const FENCING_MODE_OPTIONS = [
   {
     value: 'manual',
     label: 'Manual (no auto-restart)',
-    description: 'Marks VMs as stranded when the node goes offline and requires operator confirmation.',
+    subtitle: 'Marks desktops stranded when offline until operator confirms host is off.',
   },
   {
     value: 'self_fence',
     label: 'Self-Fence (30s lease)',
-    description: 'Compute agent kills local QEMU processes after 30s without heartbeat (< 40s failover).',
+    subtitle: 'Compute agent kills local QEMU processes after 30s without heartbeat.',
   },
   {
     value: 'watchdog',
     label: 'Watchdog (/dev/watchdog)',
-    description: 'Self-fence reinforced with a Linux kernel watchdog to cover host freezes.',
+    subtitle: 'Self-fence reinforced with a Linux kernel watchdog to cover host freezes.',
   },
   {
     value: 'ipmi',
     label: 'IPMI / Redfish (STONITH)',
-    description: 'Physical power-off via Redfish BMC (iDRAC / iLO / Supermicro) before failover.',
+    subtitle: 'Physical power-off via Redfish BMC (iDRAC / iLO / Supermicro) before failover.',
   },
 ];
 
@@ -144,15 +144,19 @@ export function ConfigureFencingDialog({ node, onClose, onSaved }) {
       </DialogDescription>
       <DialogBody>
         <ResponsiveStack direction="col" gap={4}>
-          <Select
-            label="Fencing mode"
-            value={mode}
-            onChange={(val) => {
-              setMode(val);
-              setValidationError(null);
-            }}
-            options={FENCING_MODE_OPTIONS}
-          />
+          <div>
+            <label className="block text-xs font-medium text-fg mb-1.5">Fencing mode</label>
+            <StudioSelect
+              size="md"
+              ariaLabel="Fencing mode"
+              value={mode}
+              onChange={(val) => {
+                setMode(val);
+                setValidationError(null);
+              }}
+              options={FENCING_MODE_OPTIONS}
+            />
+          </div>
 
           {mode === 'manual' ? (
             <Alert tone="info" title="Safe default mode">

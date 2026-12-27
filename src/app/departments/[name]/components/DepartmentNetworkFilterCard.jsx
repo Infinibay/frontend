@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Ban,
   Filter,
+  Globe,
   Pencil,
   Plus,
   Search,
@@ -15,21 +16,13 @@ import {
 import {
   Badge,
   Button,
-  Card,
-  Dialog,
-  DialogBody,
-  DialogButtons,
-  DialogDescription,
-  DialogTitle,
   EmptyState,
-  FormField,
-  ResponsiveStack,
-  Select,
   Switch,
-  TextField,
 } from '@infinibay/harbor';
 import { toast } from 'sonner';
 
+import { StudioModal } from '@/components/common/StudioModal';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import {
   ADD_DEPT_NETWORK_FILTER_M,
   BULK_IMPORT_DEPT_NETWORK_FILTERS_M,
@@ -68,6 +61,11 @@ const STARTER_PRESETS = [
       'mixpanel.com',
     ].join('\n'),
   },
+  {
+    label: 'Personal Cloud Storage',
+    category: 'Cloud Storage',
+    entries: ['mega.nz', 'wetransfer.com', 'mediafire.com'].join('\n'),
+  },
 ];
 
 const ACTION_OPTIONS = [
@@ -79,11 +77,14 @@ const DepartmentNetworkFilterCard = ({
   departmentId,
   gatewayIP,
   filters = [],
+  desktopOptions = [],
   onChanged,
 }) => {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [quickIp, setQuickIp] = useState('');
+  const [quickDomain, setQuickDomain] = useState('');
 
   // Add / Edit modal
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
@@ -141,6 +142,50 @@ const DepartmentNetworkFilterCard = ({
     () => filters.filter((f) => f.enabled).length,
     [filters],
   );
+
+  const handleQuickAdd = async (rawTarget, categoryLabel, clearFn) => {
+    const val = rawTarget.trim();
+    if (!val) return;
+    try {
+      await addFilter({
+        variables: {
+          departmentId,
+          input: {
+            target: val,
+            action: 'BLOCK',
+            category: categoryLabel,
+          },
+        },
+      });
+      toast.success(`Blocked ${val}`);
+      clearFn('');
+      onChanged?.();
+    } catch (err) {
+      toast.error(err?.message || `Could not block ${val}`);
+    }
+  };
+
+  const handleQuickPresetBlock = async (preset) => {
+    try {
+      const res = await bulkImport({
+        variables: {
+          departmentId,
+          input: {
+            rawList: preset.entries,
+            action: 'BLOCK',
+            category: preset.category,
+          },
+        },
+      });
+      const r = res.data?.bulkImportDepartmentNetworkFilters;
+      toast.success(
+        `Applied ${preset.label} pack (${r?.added || 0} added${r?.duplicates ? `, ${r.duplicates} already existed` : ''})`,
+      );
+      onChanged?.();
+    } catch (err) {
+      toast.error(err?.message || `Could not apply ${preset.label} pack`);
+    }
+  };
 
   const openAddModal = () => {
     setEditingRule(null);
@@ -278,7 +323,7 @@ const DepartmentNetworkFilterCard = ({
     }
   };
 
-  const applyPreset = (preset) => {
+  const applyPresetToModal = (preset) => {
     setImportForm((prev) => ({
       ...prev,
       rawList: prev.rawList.trim()
@@ -289,35 +334,122 @@ const DepartmentNetworkFilterCard = ({
   };
 
   return (
-    <>
-      <Card
-        variant="default"
-        spotlight={false}
-        glow={false}
-        leadingIcon={<Ban size={18} />}
-        leadingIconTone="rose"
-        title={`Content & Network Filter (${activeCount}/${filters.length})`}
-        description={`Block or redirect websites (domains & subdomains via DNS${gatewayIP ? ` on ${gatewayIP}` : ''}) and IPv4/CIDR addresses (via nftables on this bridge).`}
-        footer={
-          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus size={14} />}
-                onClick={openAddModal}
-              >
-                Add Rule
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<Upload size={14} />}
-                onClick={() => setImportModalOpen(true)}
-              >
-                Import List
-              </Button>
+    <div className="space-y-5">
+      {/* Quick IP & Website Blocking Row (Matches Prototype Studio) */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="studio-card p-5 space-y-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-danger/15 text-danger flex items-center justify-center shrink-0">
+              <Ban size={15} />
             </div>
+            <div>
+              <h3 className="text-sm font-bold text-fg">IP &amp; CIDR Blocklist</h3>
+              <p className="text-xs text-fg-muted">
+                Block external IPv4 addresses or CIDR ranges via nftables on this department bridge.
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={quickIp}
+              onChange={(e) => setQuickIp(e.target.value)}
+              onKeyDown={(e) =>
+                e.key === 'Enter' && handleQuickAdd(quickIp, 'IP Blocklist', setQuickIp)
+              }
+              placeholder="e.g. 203.0.113.45 or 198.51.100.0/24"
+              className="flex-1 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Plus size={13} />}
+              loading={adding}
+              disabled={!quickIp.trim()}
+              onClick={() => handleQuickAdd(quickIp, 'IP Blocklist', setQuickIp)}
+            >
+              Block IP
+            </Button>
+          </div>
+        </div>
+
+        <div className="studio-card p-5 space-y-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-warning/15 text-warning flex items-center justify-center shrink-0">
+              <Globe size={15} />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-fg">Website &amp; Domain Blocking</h3>
+              <p className="text-xs text-fg-muted">
+                Enforced at department DNS{gatewayIP ? ` (${gatewayIP})` : ''} — blocks domains &amp; subdomains.
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={quickDomain}
+              onChange={(e) => setQuickDomain(e.target.value)}
+              onKeyDown={(e) =>
+                e.key === 'Enter' && handleQuickAdd(quickDomain, 'Websites', setQuickDomain)
+              }
+              placeholder="e.g. tiktok.com, youtube.com"
+              className="flex-1 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Plus size={13} />}
+              loading={adding}
+              disabled={!quickDomain.trim()}
+              onClick={() => handleQuickAdd(quickDomain, 'Websites', setQuickDomain)}
+            >
+              Block Site
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-fg-subtle font-medium">Quick block packs:</span>
+            {STARTER_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={importing}
+                onClick={() => handleQuickPresetBlock(preset)}
+                className="rounded border border-border-subtle bg-surface-1 hover:border-accent px-2 py-0.5 text-fg-muted hover:text-fg transition-colors disabled:opacity-50"
+              >
+                + {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Active Content & Network Filters Table / List */}
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-fg">
+              Active Content &amp; Network Filters ({activeCount}/{filters.length})
+            </h3>
+            <p className="text-xs text-fg-muted mt-0.5">
+              Block or redirect websites and IPv4/CIDR ranges across all desktops in this department.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={openAddModal}
+            >
+              Add Rule
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Upload size={14} />}
+              onClick={() => setImportModalOpen(true)}
+            >
+              Import List
+            </Button>
             {filters.length > 0 ? (
               <Button
                 size="sm"
@@ -329,8 +461,8 @@ const DepartmentNetworkFilterCard = ({
               </Button>
             ) : null}
           </div>
-        }
-      >
+        </div>
+
         {filters.length === 0 ? (
           <EmptyState
             variant="dashed"
@@ -339,15 +471,16 @@ const DepartmentNetworkFilterCard = ({
             description="Block social media, ad/tracker lists, or unsafe IPs, or redirect domains to an internal server."
           />
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="space-y-3">
             {/* Search & filters */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex-1 min-w-[200px]">
-                <TextField
+              <div className="relative flex-1 min-w-[200px]">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle pointer-events-none" />
+                <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search domain, IP, category, or note…"
-                  leadingIcon={<Search size={14} />}
+                  className="w-full h-9 rounded-md border border-border-default bg-surface-1 pl-8 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -363,10 +496,12 @@ const DepartmentNetworkFilterCard = ({
                 ))}
               </div>
               {categories.length > 0 ? (
-                <div className="min-w-[150px]">
-                  <Select
+                <div className="min-w-[160px]">
+                  <StudioSelect
+                    size="sm"
                     value={categoryFilter}
                     onChange={(v) => setCategoryFilter(v || 'ALL')}
+                    ariaLabel="Filter by category"
                     options={[
                       { value: 'ALL', label: 'All categories' },
                       ...categories.map((c) => ({ value: c, label: c })),
@@ -384,11 +519,11 @@ const DepartmentNetworkFilterCard = ({
                 description="Try clearing your search or category filter."
               />
             ) : (
-              <div className="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto pr-1">
+              <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
                 {filteredRules.map((rule) => (
                   <div
                     key={rule.id}
-                    className={`rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                    className={`rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2 flex items-center justify-between gap-2 text-xs ${
                       rule.enabled ? '' : 'opacity-60'
                     }`}
                   >
@@ -443,193 +578,257 @@ const DepartmentNetworkFilterCard = ({
             )}
           </div>
         )}
-      </Card>
+      </div>
 
-      {/* Add / Edit Rule Dialog */}
-      <Dialog
+      {/* Add / Edit Rule Modal */}
+      <StudioModal
         open={ruleModalOpen}
         onClose={() => {
           setRuleModalOpen(false);
           setEditingRule(null);
         }}
+        title={editingRule ? 'Edit Filter Rule' : 'Add Network Filter Rule'}
+        description="Domains also match subdomains (e.g. facebook.com blocks www.facebook.com)."
         size="sm"
-      >
-        <DialogTitle>{editingRule ? 'Edit Filter Rule' : 'Add Network Filter Rule'}</DialogTitle>
-        <DialogDescription>
-          Domains also match subdomains (e.g. facebook.com blocks www.facebook.com).
-        </DialogDescription>
-        <DialogBody>
-          <ResponsiveStack direction="col" gap={3}>
-            <FormField
-              label="Domain, URL, IPv4, or CIDR"
-              helper="URLs are automatically normalized to their domain (e.g. https://facebook.com/watch → facebook.com)."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setRuleModalOpen(false);
+                setEditingRule(null);
+              }}
             >
-              <TextField
-                value={ruleForm.target}
-                disabled={Boolean(editingRule)}
-                onChange={(e) => setRuleForm((f) => ({ ...f, target: e.target.value }))}
-                placeholder="facebook.com or 185.220.101.0/24"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && ruleForm.target.trim()) handleSaveRule();
-                }}
-              />
-            </FormField>
-            <FormField label="Action">
-              <Select
-                value={ruleForm.action}
-                onChange={(v) => setRuleForm((f) => ({ ...f, action: v }))}
-                options={ACTION_OPTIONS}
-              />
-            </FormField>
-            {ruleForm.action === 'REDIRECT' ? (
-              <FormField
-                label="Redirect IPv4 address"
-                helper="Destination IPv4 address where matching DNS or IP traffic is sent (e.g. 10.10.1.50 or 127.0.0.1)."
-              >
-                <TextField
-                  value={ruleForm.redirectTo}
-                  onChange={(e) => setRuleForm((f) => ({ ...f, redirectTo: e.target.value }))}
-                  placeholder="10.10.1.50"
-                />
-              </FormField>
-            ) : null}
-            <FormField label="Category (optional)">
-              <TextField
-                value={ruleForm.category}
-                onChange={(e) => setRuleForm((f) => ({ ...f, category: e.target.value }))}
-                placeholder="Social Media, Ads, Malware…"
-              />
-            </FormField>
-            <FormField label="Note (optional)">
-              <TextField
-                value={ruleForm.note}
-                onChange={(e) => setRuleForm((f) => ({ ...f, note: e.target.value }))}
-                placeholder="Blocked per company policy"
-              />
-            </FormField>
-          </ResponsiveStack>
-        </DialogBody>
-        <DialogButtons align="end">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setRuleModalOpen(false);
-              setEditingRule(null);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={adding || updating}
-            disabled={!ruleForm.target.trim() || (ruleForm.action === 'REDIRECT' && !ruleForm.redirectTo.trim())}
-            onClick={handleSaveRule}
-          >
-            {editingRule ? 'Save Changes' : 'Add Rule'}
-          </Button>
-        </DialogButtons>
-      </Dialog>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={adding || updating}
+              disabled={
+                !ruleForm.target.trim() ||
+                (ruleForm.action === 'REDIRECT' && !ruleForm.redirectTo.trim())
+              }
+              onClick={handleSaveRule}
+            >
+              {editingRule ? 'Save Changes' : 'Add Rule'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+              Domain, URL, IPv4, or CIDR
+            </label>
+            <input
+              value={ruleForm.target}
+              disabled={Boolean(editingRule)}
+              onChange={(e) => setRuleForm((f) => ({ ...f, target: e.target.value }))}
+              placeholder="facebook.com or 185.220.101.0/24"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && ruleForm.target.trim()) handleSaveRule();
+              }}
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg disabled:opacity-60 focus:outline-none focus:border-accent"
+            />
+          </div>
 
-      {/* Bulk Import Dialog */}
-      <Dialog
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">Action</label>
+            <StudioSelect
+              size="sm"
+              value={ruleForm.action}
+              onChange={(v) => setRuleForm((f) => ({ ...f, action: v }))}
+              ariaLabel="Filter action"
+              options={ACTION_OPTIONS}
+            />
+          </div>
+
+          {ruleForm.action === 'REDIRECT' ? (
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-semibold text-fg-subtle">
+                Redirect destination (Desktop or IPv4)
+              </label>
+              {desktopOptions.length > 0 ? (
+                <StudioSelect
+                  size="sm"
+                  searchable
+                  value={
+                    desktopOptions.some((o) => o.value === ruleForm.redirectTo)
+                      ? ruleForm.redirectTo
+                      : ''
+                  }
+                  placeholder="Pick a desktop in this department…"
+                  ariaLabel="Pick destination desktop"
+                  onChange={(ip) => setRuleForm((f) => ({ ...f, redirectTo: ip }))}
+                  options={desktopOptions}
+                />
+              ) : null}
+              <input
+                value={ruleForm.redirectTo}
+                onChange={(e) => setRuleForm((f) => ({ ...f, redirectTo: e.target.value }))}
+                placeholder="Or enter IPv4 directly (e.g. 10.10.1.50)"
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+              />
+            </div>
+          ) : null}
+
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+              Category (optional)
+            </label>
+            <input
+              value={ruleForm.category}
+              onChange={(e) => setRuleForm((f) => ({ ...f, category: e.target.value }))}
+              placeholder="Social Media, Ads, Malware…"
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+              Note (optional)
+            </label>
+            <input
+              value={ruleForm.note}
+              onChange={(e) => setRuleForm((f) => ({ ...f, note: e.target.value }))}
+              placeholder="Blocked per company policy"
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+            />
+          </div>
+        </div>
+      </StudioModal>
+
+      {/* Bulk Import Modal */}
+      <StudioModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
+        title="Import Filter List"
+        description="Paste domains, URLs, IPv4/CIDR addresses, hosts-file lines (0.0.0.0 domain), or AdBlock rules (||domain^). Up to 2,000 entries per import."
         size="md"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setImportModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={importing}
+              disabled={
+                !importForm.rawList.trim() ||
+                (importForm.action === 'REDIRECT' && !importForm.redirectTo.trim())
+              }
+              onClick={handleBulkImport}
+            >
+              Import Rules
+            </Button>
+          </>
+        }
       >
-        <DialogTitle>Import Filter List</DialogTitle>
-        <DialogDescription>
-          Paste domains, URLs, IPv4/CIDR addresses, hosts-file lines (0.0.0.0 domain), or AdBlock rules (||domain^). Up to 2,000 entries per import.
-        </DialogDescription>
-        <DialogBody>
-          <ResponsiveStack direction="col" gap={3}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-fg-muted mr-1">Starter presets:</span>
-              {STARTER_PRESETS.map((preset) => (
-                <Button
-                  key={preset.label}
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => applyPreset(preset)}
-                >
-                  + {preset.label}
-                </Button>
-              ))}
-            </div>
-            <FormField label="Entries (one per line)">
-              <textarea
-                rows={8}
-                value={importForm.rawList}
-                onChange={(e) => setImportForm((f) => ({ ...f, rawList: e.target.value }))}
-                placeholder={'facebook.com\n0.0.0.0 doubleclick.net\n||googlesyndication.com^\n185.220.101.0/24'}
-                className="w-full rounded-lg border border-[color:var(--harbor-border-default)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-[color:var(--harbor-border-strong)]"
-              />
-            </FormField>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Action">
-                <Select
-                  value={importForm.action}
-                  onChange={(v) => setImportForm((f) => ({ ...f, action: v }))}
-                  options={ACTION_OPTIONS}
-                />
-              </FormField>
-              <FormField label="Category (optional)">
-                <TextField
-                  value={importForm.category}
-                  onChange={(e) => setImportForm((f) => ({ ...f, category: e.target.value }))}
-                  placeholder="Ads & Trackers"
-                />
-              </FormField>
-            </div>
-            {importForm.action === 'REDIRECT' ? (
-              <FormField label="Redirect IPv4 address">
-                <TextField
-                  value={importForm.redirectTo}
-                  onChange={(e) => setImportForm((f) => ({ ...f, redirectTo: e.target.value }))}
-                  placeholder="10.10.1.50"
-                />
-              </FormField>
-            ) : null}
-          </ResponsiveStack>
-        </DialogBody>
-        <DialogButtons align="end">
-          <Button variant="secondary" onClick={() => setImportModalOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={importing}
-            disabled={!importForm.rawList.trim() || (importForm.action === 'REDIRECT' && !importForm.redirectTo.trim())}
-            onClick={handleBulkImport}
-          >
-            Import Rules
-          </Button>
-        </DialogButtons>
-      </Dialog>
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-fg-muted mr-1">Starter presets:</span>
+            {STARTER_PRESETS.map((preset) => (
+              <Button
+                key={preset.label}
+                size="sm"
+                variant="secondary"
+                onClick={() => applyPresetToModal(preset)}
+              >
+                + {preset.label}
+              </Button>
+            ))}
+          </div>
 
-      {/* Clear Confirmation Dialog */}
-      <Dialog
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+              Entries (one per line)
+            </label>
+            <textarea
+              rows={7}
+              value={importForm.rawList}
+              onChange={(e) => setImportForm((f) => ({ ...f, rawList: e.target.value }))}
+              placeholder={'facebook.com\n0.0.0.0 doubleclick.net\n||googlesyndication.com^\n185.220.101.0/24'}
+              className="w-full rounded-lg border border-border-default bg-surface-1 px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">Action</label>
+              <StudioSelect
+                size="sm"
+                value={importForm.action}
+                onChange={(v) => setImportForm((f) => ({ ...f, action: v }))}
+                ariaLabel="Import action"
+                options={ACTION_OPTIONS}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                Category (optional)
+              </label>
+              <input
+                value={importForm.category}
+                onChange={(e) => setImportForm((f) => ({ ...f, category: e.target.value }))}
+                placeholder="Ads & Trackers"
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+              />
+            </div>
+          </div>
+
+          {importForm.action === 'REDIRECT' ? (
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                Redirect IPv4 address
+              </label>
+              <input
+                value={importForm.redirectTo}
+                onChange={(e) => setImportForm((f) => ({ ...f, redirectTo: e.target.value }))}
+                placeholder="10.10.1.50"
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+              />
+            </div>
+          ) : null}
+        </div>
+      </StudioModal>
+
+      {/* Clear Confirmation Modal */}
+      <StudioModal
         open={clearConfirmOpen}
-        onClose={() => setClearConfirmOpen(false)}
-        size="sm"
-      >
-        <DialogTitle>
-          {categoryFilter !== 'ALL' ? `Clear "${categoryFilter}" rules?` : 'Clear all filter rules?'}
-        </DialogTitle>
-        <DialogDescription>
-          {categoryFilter !== 'ALL'
+        onClose={() => !clearing && setClearConfirmOpen(false)}
+        title={
+          categoryFilter !== 'ALL'
+            ? `Clear "${categoryFilter}" rules?`
+            : 'Clear all filter rules?'
+        }
+        description={
+          categoryFilter !== 'ALL'
             ? `This will permanently delete all network filter rules in the "${categoryFilter}" category and immediately restore access.`
-            : 'This will permanently delete all network filter rules in this department and immediately restore access.'}
-        </DialogDescription>
-        <DialogButtons align="end">
-          <Button variant="secondary" onClick={() => setClearConfirmOpen(false)}>
-            Cancel
-          </Button>
-          <Button variant="danger" loading={clearing} onClick={handleClear}>
-            Clear Rules
-          </Button>
-        </DialogButtons>
-      </Dialog>
-    </>
+            : 'This will permanently delete all network filter rules in this department and immediately restore access.'
+        }
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={clearing}
+              onClick={() => setClearConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" loading={clearing} onClick={handleClear}>
+              Clear Rules
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-fg-muted">This action cannot be undone.</p>
+      </StudioModal>
+    </div>
   );
 };
 

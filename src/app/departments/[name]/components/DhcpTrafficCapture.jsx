@@ -6,16 +6,15 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
   CodeBlock,
   EmptyState,
   FormField,
   LoadingOverlay,
   ResponsiveGrid,
   ResponsiveStack,
-  Select,
   Stat,
 } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { useCaptureDepartmentDhcpTrafficLazyQuery } from '@/gql/hooks';
 import { toast } from 'sonner';
 
@@ -73,14 +72,14 @@ const DhcpTrafficCapture = ({ departmentId }) => {
   };
 
   return (
-    <Card
-      variant="default"
-      spotlight={false}
-      glow={false}
-      leadingIcon={<Radio size={18} />}
-      leadingIconTone="sky"
-      title="DHCP Traffic Capture"
-    >
+    <div className="studio-card p-5 space-y-4">
+      <div className="flex items-center gap-2.5">
+        <div className="h-8 w-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+          <Radio size={15} />
+        </div>
+        <h3 className="text-sm font-bold text-fg">DHCP Traffic Capture</h3>
+      </div>
+
       <ResponsiveStack direction="col" gap={4}>
         <Alert
           tone="info"
@@ -92,15 +91,20 @@ const DhcpTrafficCapture = ({ departmentId }) => {
         </Alert>
 
         <ResponsiveStack direction="row" gap={3} align="end" wrap>
-          <FormField label="Duration">
-            <Select
-              value={duration}
-              onChange={setDuration}
-              options={DURATION_OPTIONS}
-            />
-          </FormField>
+          <div className="w-40">
+            <FormField label="Duration">
+              <StudioSelect
+                size="sm"
+                value={duration}
+                onChange={setDuration}
+                ariaLabel="Capture duration"
+                options={DURATION_OPTIONS}
+              />
+            </FormField>
+          </div>
           <Button
             variant="primary"
+            size="sm"
             onClick={handleStartCapture}
             disabled={isDisabled}
             loading={loading}
@@ -110,6 +114,7 @@ const DhcpTrafficCapture = ({ departmentId }) => {
           {captureData ? (
             <Button
               variant="secondary"
+              size="sm"
               onClick={() => setCaptureData(null)}
               disabled={!departmentId}
             >
@@ -162,42 +167,34 @@ const DhcpTrafficCapture = ({ departmentId }) => {
             ) : null}
 
             {captureData.packets.length > 0 ? (
-              <Card
-                variant="default"
-                spotlight={false}
-                glow={false}
-                title={
-                  <ResponsiveStack direction="row" gap={2} align="center">
+              <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-fg">
                     <span>Captured packets</span>
                     <Badge tone="neutral">{captureData.packets.length}</Badge>
-                  </ResponsiveStack>
-                }
-                footer={
-                  <ResponsiveStack direction="row" justify="end">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon={
-                        copied ? (
-                          <CheckCircle size={14} />
-                        ) : (
-                          <Copy size={14} />
-                        )
-                      }
-                      onClick={handleCopyPackets}
-                    >
-                      {copied ? 'Copied' : 'Copy all'}
-                    </Button>
-                  </ResponsiveStack>
-                }
-              >
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={
+                      copied ? (
+                        <CheckCircle size={14} />
+                      ) : (
+                        <Copy size={14} />
+                      )
+                    }
+                    onClick={handleCopyPackets}
+                  >
+                    {copied ? 'Copied' : 'Copy all'}
+                  </Button>
+                </div>
                 <CodeBlock code={captureData.packets.join('\n')} />
-              </Card>
+              </div>
             ) : null}
           </ResponsiveStack>
         ) : null}
       </ResponsiveStack>
-    </Card>
+    </div>
   );
 };
 

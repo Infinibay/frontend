@@ -3,51 +3,37 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Settings2,
-  Package,
-  ShieldCheck,
-  Monitor,
-  Info,
-  RefreshCw,
+  Check,
   Code2,
+  Cpu,
+  FileCode,
+  Info,
+  Layers,
   LayoutGrid,
+  Package,
+  RefreshCw,
   Search,
+  X,
 } from 'lucide-react';
 import {
   Page,
-  Card,
   Button,
   ButtonGroup,
   Badge,
   Alert,
-  TextField,
-  Textarea,
-  Select,
   Checkbox,
-  Tabs,
-  TabList,
-  Tab,
-  TabPanel,
-  ToggleGroup,
-  FormField,
-  FieldRow,
   ResponsiveStack,
-  ResponsiveGrid,
-  Tooltip,
-  Dialog,
-  DialogTitle,
-  DialogDescription,
-  DialogBody,
-  DialogButtons,
   IconButton,
   Spinner,
 } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
+import { StudioModal } from '@/components/common/StudioModal';
+import { AppIcon } from '@/components/common/AppIcon';
 import { useScriptsQuery } from '@/gql/hooks';
 import { toast } from 'sonner';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { fetchApplications } from '@/state/slices/applications';
 import { getScriptDetails } from '../script-details';
-import { createSanitizedSVGMarkup } from '@/utils/svg-sanitizer';
 import {
   osFamily,
   POWER_PLAN_OPTIONS,
@@ -78,23 +64,21 @@ const HARDENING_PRESETS = {
   ],
 };
 
-const HARDENING_GROUPS = [
-  {
-    id: 'privacy',
-    label: 'Privacy',
-    matches: (s) => (s.tags ?? []).some((t) => ['privacy', 'telemetry', 'ads'].includes(t)),
-  },
-  {
-    id: 'bloatware',
-    label: 'Bloatware',
-    matches: (s) => (s.tags ?? []).some((t) => ['bloatware', 'snap'].includes(t)),
-  },
-  {
-    id: 'performance',
-    label: 'Performance',
-    matches: (s) => (s.tags ?? []).some((t) => ['performance', 'tracker'].includes(t)),
-  },
-];
+function isImageIconUrl(icon) {
+  return typeof icon === 'string' && /^(https?:\/\/|\/|data:image\/)/i.test(icon.trim());
+}
+
+function inferAppCategory(app) {
+  if (app.category) return app.category;
+  const hay = `${app.name || ''} ${app.description || ''}`.toLowerCase();
+  if (/code|studio|git|docker|node|python|ide|dev|jetbrains|cursor|postman/.test(hay)) return 'Development';
+  if (/chrome|firefox|edge|brave|browser/.test(hay)) return 'Browser';
+  if (/blender|davinci|obs|gimp|inkscape|figma|krita|adobe|3d|video|photo/.test(hay)) return 'Creative & 3D';
+  if (/office|libreoffice|notion|obsidian|pdf|calc|writer|docs/.test(hay)) return 'Productivity';
+  if (/slack|teams|discord|zoom|mail|thunderbird|chat/.test(hay)) return 'Communication';
+  if (/steam|game|proton|lutris/.test(hay)) return 'Gaming';
+  return 'Utilities';
+}
 
 function statusTone(status) {
   if (status === 'draft') return 'warning';
@@ -103,7 +87,7 @@ function statusTone(status) {
 }
 
 function scriptMatchesOs(s, targetOs, targetFamily) {
-  const matchesFamily = (s.os ?? []).some((o) => o.toLowerCase() === targetFamily);
+  const matchesFamily = (s.os ?? []).some((o) => String(o).toLowerCase() === targetFamily);
   if (!matchesFamily) return false;
   if (targetFamily !== 'linux') return true;
   const haystack = `${s.name ?? ''} ${s.fileName ?? ''} ${(s.tags ?? []).join(' ')}`.toLowerCase();
@@ -113,9 +97,9 @@ function scriptMatchesOs(s, targetOs, targetFamily) {
 }
 
 /**
- * BlueprintStudio — Full-width 70/30 Studio shell for /blueprints/new and
- * /blueprints/[id]/edit. Uses horizontal underline tabs inside the existing
- * Infinibay AppShell (no double sidebar) + sticky LiveSummaryRail + UI|YAML sync.
+ * BlueprintStudio — 3-tab (`General & OS`, `Hardware & GPU`, `Apps & Scripts`)
+ * + bidirectional `YAML` view + sticky `LiveSummaryRail` for `/blueprints/new`
+ * and `/blueprints/[id]/edit`.
  */
 export function BlueprintStudio({
   mode = 'create',
@@ -129,12 +113,23 @@ export function BlueprintStudio({
   onSubmit,
 }) {
   const [viewMode, setViewMode] = useState('ui');
-  const [appSearch, setAppSearch] = useState('');
+  const [appQuery, setAppQuery] = useState('');
+  const [appCategory, setAppCategory] = useState('all');
+  const [showSelectedAppsOnly, setShowSelectedAppsOnly] = useState(false);
+  const [scriptQuery, setScriptQuery] = useState('');
   const [infoScript, setInfoScript] = useState(null);
 
   const osType = form.osType ?? '';
   const family = osFamily(osType);
-  const activeTab = form._activeTab || 'basics';
+
+  // Map legacy tab names cleanly to the 3 canonical studio tabs
+  const rawTab = form._activeTab || 'general';
+  const activeTab =
+    rawTab === 'basics' || rawTab === 'os'
+      ? 'general'
+      : rawTab === 'apps' || rawTab === 'hardening'
+        ? 'software'
+        : rawTab;
 
   const {
     data: apps = [],
@@ -154,59 +149,73 @@ export function BlueprintStudio({
   } = useScriptsQuery();
 
   const scripts = useMemo(() => scriptsData?.scripts ?? [], [scriptsData]);
+  const selectedAppIds = useMemo(() => form.applicationIds ?? [], [form.applicationIds]);
+  const selectedScriptIds = useMemo(() => form.scriptIds ?? [], [form.scriptIds]);
 
   const categoryOptions = useMemo(
     () => [
-      { value: '', label: '— pick a category —' },
+      { value: '', label: '— Pick a category —' },
       ...(categories ?? []).map((c) => ({ value: c.id, label: c.name })),
     ],
     [categories]
   );
 
-  const filteredApps = useMemo(() => {
+  const compatibleApps = useMemo(() => {
     if (!family) return [];
-    const q = appSearch.trim().toLowerCase();
-    return apps.filter((a) => {
-      const osOk = (a.os ?? []).some((o) => {
-        const v = o.toLowerCase();
+    return apps.filter((a) =>
+      (a.os ?? []).some((o) => {
+        const v = String(o).toLowerCase();
         return v === family || v === osType;
-      });
-      if (!osOk) return false;
-      if (!q) return true;
-      return `${a.name ?? ''} ${a.description ?? ''}`.toLowerCase().includes(q);
+      })
+    );
+  }, [apps, family, osType]);
+
+  const appCategories = useMemo(
+    () => Array.from(new Set(compatibleApps.map((a) => inferAppCategory(a)))).sort(),
+    [compatibleApps]
+  );
+
+  const filteredApps = useMemo(() => {
+    const q = appQuery.trim().toLowerCase();
+    return compatibleApps.filter((a) => {
+      if (showSelectedAppsOnly && !selectedAppIds.includes(a.id)) return false;
+      const cat = inferAppCategory(a);
+      if (appCategory !== 'all' && cat !== appCategory) return false;
+      if (
+        q &&
+        !String(a.name ?? '').toLowerCase().includes(q) &&
+        !cat.toLowerCase().includes(q) &&
+        !String(a.description ?? '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
     });
-  }, [apps, family, osType, appSearch]);
+  }, [compatibleApps, appQuery, appCategory, showSelectedAppsOnly, selectedAppIds]);
 
-  const goldenImageScripts = useMemo(() => {
+  const compatibleScripts = useMemo(() => {
     if (!family) return [];
-    return scripts.filter(
-      (s) =>
-        (s.category === 'Golden Image' || s.fileName?.startsWith('golden-image/')) &&
-        scriptMatchesOs(s, osType, family)
-    );
+    return scripts.filter((s) => scriptMatchesOs(s, osType, family));
   }, [scripts, family, osType]);
 
-  const otherScripts = useMemo(() => {
-    if (!family) return [];
-    return scripts.filter(
-      (s) =>
-        !(s.category === 'Golden Image' || s.fileName?.startsWith('golden-image/')) &&
-        scriptMatchesOs(s, osType, family)
-    );
-  }, [scripts, family, osType]);
+  const goldenImageScripts = useMemo(
+    () =>
+      compatibleScripts.filter(
+        (s) => s.category === 'Golden Image' || s.fileName?.startsWith('golden-image/')
+      ),
+    [compatibleScripts]
+  );
 
-  const scriptsByGroup = useMemo(() => {
-    const out = HARDENING_GROUPS.map((g) => ({ ...g, items: [] }));
-    const other = { id: 'other', label: 'Other', items: [] };
-    for (const s of goldenImageScripts) {
-      const group = out.find((g) => g.matches(s));
-      if (group) group.items.push(s);
-      else other.items.push(s);
-    }
-    const result = out.filter((g) => g.items.length > 0);
-    if (other.items.length > 0) result.push(other);
-    return result;
-  }, [goldenImageScripts]);
+  const filteredScripts = useMemo(() => {
+    const q = scriptQuery.trim().toLowerCase();
+    return compatibleScripts.filter(
+      (s) =>
+        !q ||
+        String(s.name ?? '').toLowerCase().includes(q) ||
+        String(s.category ?? '').toLowerCase().includes(q) ||
+        String(s.description ?? '').toLowerCase().includes(q)
+    );
+  }, [compatibleScripts, scriptQuery]);
 
   const catalogs = useMemo(
     () => ({ categories, apps, scripts }),
@@ -230,7 +239,7 @@ export function BlueprintStudio({
       apps
         .filter((a) =>
           (a.os ?? []).some((o) => {
-            const v = o.toLowerCase();
+            const v = String(o).toLowerCase();
             return v === newFamily || v === newOsType;
           })
         )
@@ -244,7 +253,8 @@ export function BlueprintStudio({
     const prevApps = form.applicationIds ?? [];
     const prevScripts = form.scriptIds ?? [];
     const nextApps = apps.length > 0 ? prevApps.filter((id) => validApps.has(id)) : prevApps;
-    const nextScripts = scripts.length > 0 ? prevScripts.filter((id) => validScripts.has(id)) : prevScripts;
+    const nextScripts =
+      scripts.length > 0 ? prevScripts.filter((id) => validScripts.has(id)) : prevScripts;
     const dropped =
       prevApps.length - nextApps.length + (prevScripts.length - nextScripts.length);
 
@@ -266,24 +276,22 @@ export function BlueprintStudio({
       return;
     }
     const hardeningIds = new Set(goldenImageScripts.map((s) => s.id));
-    const customPicks = (form.scriptIds ?? []).filter((id) => !hardeningIds.has(id));
+    const customPicks = selectedScriptIds.filter((id) => !hardeningIds.has(id));
     onChange({ scriptIds: [...customPicks, ...presetIds] });
   };
 
-  const appsCount = (form.applicationIds ?? []).length;
-  const scriptsCount = (form.scriptIds ?? []).length;
   const gpuTag = form.gpuEnabled
     ? formatVramRange(form.gpuVramMinMb, form.gpuVramMaxMb, form.gpuMode)
     : null;
 
   const infoDetails = infoScript ? getScriptDetails(infoScript) : null;
   const titleText =
-    form.name?.trim() || (mode === 'edit' ? 'Edit blueprint' : 'New blueprint');
+    form.name?.trim() || (mode === 'edit' ? 'Edit Blueprint' : 'New Blueprint');
 
   return (
     <Page size="2xl">
       <ResponsiveStack direction="col" gap={5}>
-        {/* ------------------------ Studio Top Header ------------------------ */}
+        {/* Studio Top Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
           <div className="flex items-center gap-3 min-w-0">
             <h1 className="text-xl font-semibold tracking-tight text-fg m-0 truncate">
@@ -300,23 +308,32 @@ export function BlueprintStudio({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <ToggleGroup
-              size="sm"
-              value={viewMode}
-              onChange={(v) => {
-                if (typeof v === 'string') setViewMode(v);
-              }}
-              items={[
-                { value: 'ui', label: 'UI', icon: <LayoutGrid size={13} /> },
-                { value: 'yaml', label: 'YAML', icon: <Code2 size={13} /> },
-              ]}
-            />
+            <div className="inline-flex rounded-md border border-border-default bg-surface-1 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('ui')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-medium transition-colors ${
+                  viewMode === 'ui' ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                <LayoutGrid size={13} /> UI
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('yaml')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-medium transition-colors ${
+                  viewMode === 'yaml' ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                <Code2 size={13} /> YAML
+              </button>
+            </div>
             <ButtonGroup attached={false}>
-              <Button variant="secondary" onClick={onCancel} disabled={submitting}>
+              <Button variant="secondary" size="sm" onClick={onCancel} disabled={submitting}>
                 Cancel
               </Button>
-              <Button onClick={onSubmit} loading={submitting} disabled={submitting}>
-                {mode === 'edit' ? 'Save changes' : 'Create blueprint'}
+              <Button size="sm" onClick={onSubmit} loading={submitting} disabled={submitting}>
+                {mode === 'edit' ? 'Save Blueprint' : 'Create Blueprint'}
               </Button>
             </ButtonGroup>
           </div>
@@ -324,392 +341,535 @@ export function BlueprintStudio({
 
         {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
 
-        {/* -------------------- Main 70/30 Studio Workspace ------------------ */}
+        {/* Main 70/30 Studio Workspace */}
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
-          {/* Left 70% column */}
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-4">
             {viewMode === 'yaml' ? (
               <YamlEditorView form={form} onChange={onChange} catalogs={catalogs} />
             ) : (
-              <Tabs
-                value={activeTab}
-                onValueChange={(v) => onChange({ _activeTab: v })}
-                variant="underline"
-              >
-                <TabList>
-                  <Tab value="basics" icon={<Settings2 size={14} />}>
-                    Basics &amp; Hardware
-                  </Tab>
-                  <Tab value="apps" icon={<Package size={14} />}>
-                    Apps{appsCount > 0 ? ` (${appsCount})` : ''}
-                  </Tab>
-                  <Tab value="hardening" icon={<ShieldCheck size={14} />}>
-                    Hardening{scriptsCount > 0 ? ` (${scriptsCount})` : ''}
-                  </Tab>
-                  <Tab value="os" icon={<Monitor size={14} />}>
-                    OS Settings
-                  </Tab>
-                </TabList>
+              <>
+                {/* 3-Tab Studio Switcher */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex flex-wrap rounded-lg border border-border-default bg-surface-1 p-0.5 gap-0.5 text-xs">
+                    {[
+                      { id: 'general', label: 'General & OS', icon: <Layers size={13} /> },
+                      { id: 'hardware', label: 'Hardware & GPU', icon: <Cpu size={13} /> },
+                      {
+                        id: 'software',
+                        label: `Apps & Scripts (${selectedAppIds.length + selectedScriptIds.length})`,
+                        icon: <Package size={13} />,
+                      },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onChange({ _activeTab: t.id })}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-colors ${
+                          activeTab === t.id
+                            ? 'bg-accent text-white'
+                            : 'text-fg-muted hover:text-fg'
+                        }`}
+                      >
+                        {t.icon}
+                        <span>{t.label}</span>
+                      </button>
+                    ))}
+                  </div>
 
-                {/* ---------------- Tab 1: Basics & Hardware ---------------- */}
-                <TabPanel value="basics">
-                  <ResponsiveStack direction="col" gap={4} className="pt-2">
-                    <Card spotlight={false} className="p-5">
-                      <div className="mb-4">
-                        <h3 className="text-sm font-semibold text-fg m-0">
-                          Identity &amp; Operating System
-                        </h3>
-                        <p className="text-xs text-fg-muted mt-0.5 mb-0">
-                          Pick an OS to filter compatible apps and hardening scripts automatically.
-                        </p>
+                  <span className="font-mono text-xs text-fg-muted">
+                    {form.cores}c · {form.ram} GB RAM · {form.storage} GB Disk
+                  </span>
+                </div>
+
+                {/* Tab 1: General & OS */}
+                {activeTab === 'general' && (
+                  <div className="studio-card p-5 space-y-5">
+                    <div>
+                      <h3 className="text-sm font-semibold text-fg m-0">
+                        Identity &amp; Operating System
+                      </h3>
+                      <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                        Pick an OS to filter compatible applications and startup scripts
+                        automatically.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-fg-subtle mb-2">
+                        Operating System *
+                      </label>
+                      <OsCardSelector
+                        value={osType}
+                        onChange={handleOsChange}
+                        error={errors.osType}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                          Blueprint Name *
+                        </label>
+                        <input
+                          placeholder="e.g. Win11 CAD & 3D Workstation"
+                          value={form.name ?? ''}
+                          onChange={(e) => onChange({ name: e.target.value })}
+                          autoFocus={mode === 'create'}
+                          className={`w-full h-9 rounded-md border bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent ${
+                            errors.name ? 'border-danger' : 'border-border-default'
+                          }`}
+                        />
+                        {errors.name ? (
+                          <span className="text-[11px] text-danger mt-0.5 block">
+                            {errors.name}
+                          </span>
+                        ) : null}
                       </div>
 
-                      <ResponsiveStack direction="col" gap={4}>
-                        <FormField label="Operating system" required error={errors.osType}>
-                          <OsCardSelector
-                            value={osType}
-                            onChange={handleOsChange}
-                            error={errors.osType}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                          Category *
+                        </label>
+                        <StudioSelect
+                          size="sm"
+                          value={form.categoryId ?? ''}
+                          onChange={(v) => onChange({ categoryId: v })}
+                          ariaLabel="Category"
+                          options={categoryOptions}
+                        />
+                        {errors.categoryId ? (
+                          <span className="text-[11px] text-danger mt-0.5 block">
+                            {errors.categoryId}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                          Status
+                        </label>
+                        <StudioSelect
+                          size="sm"
+                          value={form.status || 'active'}
+                          onChange={(v) => onChange({ status: v })}
+                          ariaLabel="Status"
+                          options={STATUS_OPTIONS}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                        Description
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={form.description ?? ''}
+                        onChange={(e) => onChange({ description: e.target.value })}
+                        placeholder="What department or workload is this blueprint designed for?"
+                        className="w-full rounded-md border border-border-default bg-surface-1 px-3 py-2 text-xs text-fg focus:outline-none focus:border-accent resize-none"
+                      />
+                    </div>
+
+                    <div className="pt-3 border-t border-border-subtle space-y-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-fg-subtle">
+                        OS Experience &amp; Encryption
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                            Desktop Wallpaper URL
+                          </label>
+                          <input
+                            placeholder="https://… or /wallpapers/company.jpg"
+                            value={form.wallpaperUrl ?? ''}
+                            onChange={(e) => onChange({ wallpaperUrl: e.target.value })}
+                            className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
                           />
-                        </FormField>
-
-                        <FieldRow template="2fr 1fr 1fr">
-                          <FormField label="Blueprint Name" required error={errors.name}>
-                            <TextField
-                              placeholder="e.g. Win11 CAD & 3D Workstation"
-                              value={form.name ?? ''}
-                              onChange={(e) => onChange({ name: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey && onSubmit) {
-                                  e.preventDefault();
-                                  onSubmit();
-                                }
-                              }}
-                              autoFocus={mode === 'create'}
-                              required
-                            />
-                          </FormField>
-
-                          <FormField label="Category" required error={errors.categoryId}>
-                            <Select
-                              value={form.categoryId ?? ''}
-                              onChange={(v) => onChange({ categoryId: v })}
-                              options={categoryOptions}
-                            />
-                          </FormField>
-
-                          <FormField label="Status">
-                            <Select
-                              value={form.status || 'active'}
-                              onChange={(v) => onChange({ status: v })}
-                              options={STATUS_OPTIONS}
-                            />
-                          </FormField>
-                        </FieldRow>
-
-                        <FormField label="Description">
-                          <Textarea
-                            value={form.description ?? ''}
-                            onChange={(e) => onChange({ description: e.target.value })}
-                            rows={2}
-                            placeholder="What department or workload is this blueprint designed for?"
-                          />
-                        </FormField>
-                      </ResponsiveStack>
-                    </Card>
-
-                    <HardwareCard form={form} onChange={onChange} errors={errors} />
-                  </ResponsiveStack>
-                </TabPanel>
-
-                {/* ---------------- Tab 2: Apps ---------------- */}
-                <TabPanel value="apps">
-                  <Card spotlight={false} className="p-5 mt-2">
-                    {!family ? (
-                      <Alert tone="info" size="sm">
-                        Select an <strong>operating system</strong> under{' '}
-                        <button
-                          type="button"
-                          className="underline font-medium"
-                          onClick={() => onChange({ _activeTab: 'basics' })}
-                        >
-                          Basics &amp; OS
-                        </button>{' '}
-                        to browse compatible applications.
-                      </Alert>
-                    ) : (
-                      <ResponsiveStack direction="col" gap={4}>
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <h3 className="text-sm font-semibold text-fg m-0">
-                              Pre-installed Applications
-                            </h3>
-                            <p className="text-xs text-fg-muted mt-0.5 mb-0">
-                              Installed via Infinibay Agent on desktops created from this blueprint ({filteredApps.length} compatible with {osType}).
-                            </p>
-                          </div>
-                          <div className="w-full sm:w-64">
-                            <TextField
-                              size="sm"
-                              icon={<Search size={13} />}
-                              placeholder="Filter apps…"
-                              value={appSearch}
-                              onChange={(e) => setAppSearch(e.target.value)}
-                            />
-                          </div>
                         </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                            Power Plan
+                          </label>
+                          <StudioSelect
+                            size="sm"
+                            value={form.powerPlan ?? ''}
+                            onChange={(v) => onChange({ powerPlan: v })}
+                            ariaLabel="Power plan"
+                            options={POWER_PLAN_OPTIONS}
+                          />
+                        </div>
+                      </div>
 
-                        {appsLoading && apps.length === 0 ? (
-                          <ResponsiveStack direction="row" gap={3} align="center" justify="center" className="py-8">
-                            <Spinner />
-                            <span className="text-sm text-fg-muted">Loading applications…</span>
-                          </ResponsiveStack>
-                        ) : appsError && apps.length === 0 ? (
-                          <Alert
-                            tone="danger"
-                            title="Couldn't load applications"
-                            actions={
-                              <Button
-                                size="sm"
-                                icon={<RefreshCw size={14} />}
-                                onClick={() => refreshApps().catch(() => {})}
-                              >
-                                Retry
-                              </Button>
-                            }
-                          >
-                            {String(appsError?.message || appsError)}
-                          </Alert>
-                        ) : filteredApps.length === 0 ? (
-                          <div className="text-sm text-fg-muted py-6 text-center">
-                            No matching applications for this OS. Add some from the{' '}
-                            <Link
-                              className="text-accent underline underline-offset-2 hover:no-underline"
-                              href="/applications"
-                            >
-                              Applications
-                            </Link>{' '}
-                            catalog.
+                      {family === 'windows' ? (
+                        <div className="p-3.5 rounded-lg bg-surface-1/60 border border-border-subtle">
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <Checkbox
+                              checked={!!form.encryptDisk}
+                              onChange={(e) => onChange({ encryptDisk: !!e.target.checked })}
+                            />
+                            <div className="flex flex-col">
+                              <span className="text-xs font-semibold text-fg">
+                                Enable BitLocker (TPM 2.0)
+                              </span>
+                              <span className="text-[11px] text-fg-muted mt-0.5">
+                                Full-disk encryption on C: with TPM protection.
+                              </span>
+                            </div>
+                          </label>
+                        </div>
+                      ) : family === 'linux' ? (
+                        <div className="p-3.5 rounded-lg bg-surface-1/60 border border-border-subtle flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-semibold text-fg-muted">
+                              Disk encryption (LUKS)
+                            </div>
+                            <div className="text-[11px] text-fg-subtle mt-0.5">
+                              Requires install-time partitioning (preseed / cloud-init).
+                            </div>
                           </div>
-                        ) : (
-                          <ResponsiveGrid columns={{ base: 1, sm: 2, lg: 3 }} gap={2.5}>
-                            {filteredApps.map((app) => (
-                              <AppTile
-                                key={app.id}
-                                app={app}
-                                checked={(form.applicationIds ?? []).includes(app.id)}
-                                onToggle={() => toggleId('applicationIds', app.id)}
-                              />
-                            ))}
-                          </ResponsiveGrid>
-                        )}
-                      </ResponsiveStack>
-                    )}
-                  </Card>
-                </TabPanel>
+                          <Badge tone="warning" size="sm">
+                            Coming soon
+                          </Badge>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
 
-                {/* ---------------- Tab 4: Hardening & Scripts ---------------- */}
-                <TabPanel value="hardening">
-                  <Card spotlight={false} className="p-5 mt-2">
+                {/* Tab 2: Hardware & GPU */}
+                {activeTab === 'hardware' && (
+                  <HardwareCard form={form} onChange={onChange} errors={errors} />
+                )}
+
+                {/* Tab 3: Apps & Scripts */}
+                {activeTab === 'software' && (
+                  <div className="studio-card p-5 space-y-5">
                     {!family ? (
                       <Alert tone="info" size="sm">
                         Select an <strong>operating system</strong> under{' '}
                         <button
                           type="button"
                           className="underline font-medium"
-                          onClick={() => onChange({ _activeTab: 'basics' })}
+                          onClick={() => onChange({ _activeTab: 'general' })}
                         >
-                          Basics &amp; OS
+                          General &amp; OS
                         </button>{' '}
-                        to configure hardening and first-boot scripts.
-                      </Alert>
-                    ) : scriptsLoading ? (
-                      <ResponsiveStack direction="row" gap={3} align="center" justify="center" className="py-8">
-                        <Spinner />
-                        <span className="text-sm text-fg-muted">Loading scripts…</span>
-                      </ResponsiveStack>
-                    ) : scriptsError ? (
-                      <Alert
-                        tone="danger"
-                        title="Couldn't load scripts"
-                        actions={
-                          <Button size="sm" icon={<RefreshCw size={14} />} onClick={() => refetchScripts()}>
-                            Retry
-                          </Button>
-                        }
-                      >
-                        {scriptsError.message || 'The scripts catalog failed to load.'}
+                        to browse compatible applications and scripts.
                       </Alert>
                     ) : (
-                      <ResponsiveStack direction="col" gap={5}>
-                        <ResponsiveStack direction="col" gap={3}>
-                          <ResponsiveStack direction="row" gap={2} align="center" justify="between" wrap>
+                      <>
+                        {/* Scalable Pre-Installed Applications Picker */}
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <h3 className="text-sm font-semibold text-fg m-0">
-                                OS Hardening Scripts
+                                Pre-Installed Applications ({selectedAppIds.length} selected of{' '}
+                                {compatibleApps.length})
                               </h3>
                               <p className="text-xs text-fg-muted mt-0.5 mb-0">
-                                Run automatically on first boot for every desktop instantiated from this blueprint.
+                                Installed silently via Infinibay Agent on desktops created from
+                                this blueprint.
                               </p>
                             </div>
-                            <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                              <span className="text-xs text-fg-muted whitespace-nowrap">Presets:</span>
-                              {Object.keys(HARDENING_PRESETS).map((name) => (
-                                <button
-                                  key={name}
-                                  type="button"
-                                  className="px-2.5 py-1 text-xs rounded-[var(--harbor-radius-sm)] bg-white/[0.04] hover:bg-white/[0.08] border border-[color:var(--harbor-border-subtle)] whitespace-nowrap"
-                                  onClick={() => applyHardeningPreset(name)}
-                                >
-                                  {name}
-                                </button>
-                              ))}
+                            {selectedAppIds.length > 0 && (
                               <button
                                 type="button"
-                                className="px-2.5 py-1 text-xs rounded-[var(--harbor-radius-sm)] text-fg-muted hover:bg-white/[0.04] whitespace-nowrap"
-                                onClick={() => {
-                                  const hardeningIds = new Set(goldenImageScripts.map((s) => s.id));
-                                  const next = (form.scriptIds ?? []).filter((id) => !hardeningIds.has(id));
-                                  onChange({ scriptIds: next });
-                                }}
+                                onClick={() => onChange({ applicationIds: [] })}
+                                className="text-xs text-fg-muted hover:text-danger transition-colors"
                               >
-                                Clear
+                                Clear all
                               </button>
-                            </ResponsiveStack>
-                          </ResponsiveStack>
-
-                          {goldenImageScripts.length === 0 ? (
-                            <div className="text-sm text-fg-muted py-4">
-                              No hardening scripts seeded for {osType}.
-                            </div>
-                          ) : (
-                            <ResponsiveStack direction="col" gap={4}>
-                              {scriptsByGroup.map((group) => (
-                                <ScriptGroup
-                                  key={group.id}
-                                  title={group.label}
-                                  scripts={group.items}
-                                  selected={form.scriptIds ?? []}
-                                  onToggle={(id) => toggleId('scriptIds', id)}
-                                  onShowInfo={setInfoScript}
-                                />
-                              ))}
-                            </ResponsiveStack>
-                          )}
-                        </ResponsiveStack>
-
-                        <div className="border-t border-[color:var(--harbor-border-subtle)]" />
-
-                        <ResponsiveStack direction="col" gap={3}>
-                          <div>
-                            <h3 className="text-sm font-semibold text-fg m-0">Custom scripts</h3>
-                            <p className="text-xs text-fg-muted mt-0.5 mb-0">
-                              Scripts authored under <code>/scripts</code> compatible with this OS.
-                            </p>
+                            )}
                           </div>
 
-                          {otherScripts.length === 0 ? (
-                            <div className="text-sm text-fg-muted py-2">
-                              No custom scripts available for {osType}.{' '}
-                              <Link
-                                className="text-accent underline underline-offset-2 hover:no-underline"
-                                href="/scripts/new"
-                              >
-                                Create one
-                              </Link>
-                              .
+                          {/* Selected Apps Pill Strip */}
+                          {selectedAppIds.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 rounded-lg border border-border-subtle bg-surface-1/60 p-2 max-h-24 overflow-y-auto">
+                              {selectedAppIds.map((appId) => {
+                                const matched = apps.find((a) => a.id === appId);
+                                const label = matched?.name || appId;
+                                return (
+                                  <span
+                                    key={appId}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-accent/35 bg-accent/10 px-2 py-1 text-[11px] font-medium text-fg"
+                                  >
+                                    <AppIcon
+                                      appId={appId}
+                                      name={label}
+                                      iconUrl={
+                                        isImageIconUrl(matched?.icon) ? matched.icon : undefined
+                                      }
+                                      size="sm"
+                                      className="!h-5 !w-5"
+                                    />
+                                    <span>{label}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleId('applicationIds', appId)}
+                                      className="text-fg-muted hover:text-danger"
+                                      aria-label={`Remove ${label}`}
+                                    >
+                                      <X size={11} />
+                                    </button>
+                                  </span>
+                                );
+                              })}
                             </div>
-                          ) : (
-                            <ScriptGroup
-                              title="Available"
-                              scripts={otherScripts}
-                              selected={form.scriptIds ?? []}
-                              onToggle={(id) => toggleId('scriptIds', id)}
-                              onShowInfo={setInfoScript}
-                            />
                           )}
-                        </ResponsiveStack>
-                      </ResponsiveStack>
-                    )}
-                  </Card>
-                </TabPanel>
 
-                {/* ---------------- Tab 5: OS Settings ---------------- */}
-                <TabPanel value="os">
-                  <Card spotlight={false} className="p-5 mt-2">
-                    {!family ? (
-                      <Alert tone="info" size="sm">
-                        Select an <strong>operating system</strong> under{' '}
-                        <button
-                          type="button"
-                          className="underline font-medium"
-                          onClick={() => onChange({ _activeTab: 'basics' })}
-                        >
-                          Basics &amp; OS
-                        </button>{' '}
-                        to configure OS settings and disk encryption.
-                      </Alert>
-                    ) : (
-                      <ResponsiveStack direction="col" gap={4}>
-                        <div>
-                          <h3 className="text-sm font-semibold text-fg m-0">
-                            OS Experience &amp; Encryption
-                          </h3>
-                          <p className="text-xs text-fg-muted mt-0.5 mb-0">
-                            Applied automatically on first boot via guest provisioning.
-                          </p>
+                          {/* Search + Category Filter + Selected-Only Toggle */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative flex-1 min-w-[200px]">
+                              <Search
+                                size={13}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle"
+                              />
+                              <input
+                                value={appQuery}
+                                onChange={(e) => setAppQuery(e.target.value)}
+                                placeholder="Search applications by name or category…"
+                                className="w-full h-9 rounded-md border border-border-default bg-surface-1 pl-8 pr-3 text-xs text-fg focus:outline-none focus:border-accent"
+                              />
+                            </div>
+                            <StudioSelect
+                              size="sm"
+                              value={appCategory}
+                              onChange={setAppCategory}
+                              ariaLabel="Filter applications by category"
+                              className="w-44"
+                              options={[
+                                { value: 'all', label: 'All categories' },
+                                ...appCategories.map((c) => ({ value: c, label: c })),
+                              ]}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowSelectedAppsOnly((v) => !v)}
+                              className={`h-9 px-3 rounded-md border text-xs font-medium transition-colors ${
+                                showSelectedAppsOnly
+                                  ? 'border-accent bg-accent/15 text-accent'
+                                  : 'border-border-default bg-surface-1 text-fg-muted hover:text-fg'
+                              }`}
+                            >
+                              Selected only
+                            </button>
+                          </div>
+
+                          {appsLoading && apps.length === 0 ? (
+                            <div className="py-6 flex items-center justify-center gap-2 text-xs text-fg-muted">
+                              <Spinner size="xs" /> Loading applications…
+                            </div>
+                          ) : appsError && apps.length === 0 ? (
+                            <Alert
+                              tone="danger"
+                              title="Couldn't load applications"
+                              actions={
+                                <Button
+                                  size="sm"
+                                  icon={<RefreshCw size={14} />}
+                                  onClick={() => refreshApps().catch(() => {})}
+                                >
+                                  Retry
+                                </Button>
+                              }
+                            >
+                              {String(appsError?.message || appsError)}
+                            </Alert>
+                          ) : (
+                            <div className="rounded-lg border border-border-subtle bg-surface-1/40 max-h-60 overflow-y-auto divide-y divide-border-subtle">
+                              {filteredApps.length === 0 ? (
+                                <div className="p-5 text-center text-xs text-fg-muted">
+                                  No matching applications for {osType}. Add some in the{' '}
+                                  <Link
+                                    className="text-accent underline underline-offset-2"
+                                    href="/applications"
+                                  >
+                                    Applications
+                                  </Link>{' '}
+                                  catalog.
+                                </div>
+                              ) : (
+                                filteredApps.map((app) => {
+                                  const active = selectedAppIds.includes(app.id);
+                                  const cat = inferAppCategory(app);
+                                  return (
+                                    <button
+                                      key={app.id}
+                                      type="button"
+                                      onClick={() => toggleId('applicationIds', app.id)}
+                                      className={`w-full px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors ${
+                                        active ? 'bg-accent/10' : 'hover:bg-surface-2/60'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <AppIcon
+                                          appId={app.id}
+                                          name={app.name}
+                                          category={cat}
+                                          iconUrl={isImageIconUrl(app.icon) ? app.icon : undefined}
+                                          size="sm"
+                                        />
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-semibold text-fg truncate">
+                                            {app.name}
+                                          </div>
+                                          <div className="text-[11px] text-fg-muted truncate">
+                                            {cat}
+                                            {app.description ? ` · ${app.description}` : ''}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <span
+                                        className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                          active
+                                            ? 'bg-accent border-accent text-white'
+                                            : 'border-border-strong bg-surface-raised'
+                                        }`}
+                                      >
+                                        {active && <Check size={11} strokeWidth={3} />}
+                                      </span>
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        <FieldRow template="1fr 1fr">
-                          <FormField label="Desktop wallpaper URL">
-                            <TextField
-                              placeholder="https://…  or  /wallpapers/company.jpg"
-                              value={form.wallpaperUrl ?? ''}
-                              onChange={(e) => onChange({ wallpaperUrl: e.target.value })}
-                            />
-                          </FormField>
-                          <FormField label="Power plan">
-                            <Select
-                              value={form.powerPlan ?? ''}
-                              onChange={(v) => onChange({ powerPlan: v })}
-                              options={POWER_PLAN_OPTIONS}
-                            />
-                          </FormField>
-                        </FieldRow>
-
-                        {family === 'windows' ? (
-                          <div className="p-4 rounded-[var(--harbor-radius-md)] bg-white/[0.02] border border-[color:var(--harbor-border-subtle)]">
-                            <label className="flex items-start gap-3 cursor-pointer">
-                              <Checkbox
-                                checked={!!form.encryptDisk}
-                                onChange={(e) => onChange({ encryptDisk: !!e.target.checked })}
-                              />
-                              <div className="flex flex-col">
-                                <span className="text-sm font-medium text-fg">
-                                  Enable BitLocker (TPM 2.0)
-                                </span>
-                                <span className="text-xs text-fg-muted mt-0.5">
-                                  Full-disk encryption on C: with TPM protection. Encrypted Vault key escrow arrives in Phase 2.
-                                </span>
-                              </div>
-                            </label>
-                          </div>
-                        ) : (
-                          <div className="p-4 rounded-[var(--harbor-radius-md)] bg-white/[0.02] border border-[color:var(--harbor-border-subtle)]">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-fg-muted">Disk encryption (LUKS)</span>
-                              <Badge tone="warning" size="sm">Coming soon</Badge>
+                        {/* Searchable Startup & Hardening Scripts Picker */}
+                        <div className="pt-4 border-t border-border-subtle space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-semibold text-fg m-0 flex items-center gap-1.5">
+                                <FileCode size={14} className="text-accent" />
+                                Startup &amp; Hardening Scripts ({selectedScriptIds.length}{' '}
+                                selected)
+                              </h3>
+                              <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                                Run automatically on first boot for every desktop created from this
+                                blueprint.
+                              </p>
                             </div>
-                            <span className="text-xs text-fg-muted mt-1 block">
-                              LUKS disk encryption on Linux requires install-time partitioning (preseed / cloud-init).
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {Object.keys(HARDENING_PRESETS).map((presetName) => (
+                                <button
+                                  key={presetName}
+                                  type="button"
+                                  onClick={() => applyHardeningPreset(presetName)}
+                                  className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-border-subtle bg-surface-1 text-fg-muted hover:text-fg hover:border-border-strong transition-colors"
+                                >
+                                  {presetName}
+                                </button>
+                              ))}
+                              <div className="relative w-48">
+                                <Search
+                                  size={12}
+                                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle"
+                                />
+                                <input
+                                  value={scriptQuery}
+                                  onChange={(e) => setScriptQuery(e.target.value)}
+                                  placeholder="Filter scripts…"
+                                  className="w-full h-8 rounded-md border border-border-default bg-surface-1 pl-7 pr-2.5 text-xs text-fg focus:outline-none focus:border-accent"
+                                />
+                              </div>
+                            </div>
                           </div>
-                        )}
-                      </ResponsiveStack>
+
+                          {scriptsLoading && scripts.length === 0 ? (
+                            <div className="py-4 flex items-center justify-center gap-2 text-xs text-fg-muted">
+                              <Spinner size="xs" /> Loading scripts…
+                            </div>
+                          ) : scriptsError ? (
+                            <Alert
+                              tone="danger"
+                              title="Couldn't load scripts"
+                              actions={
+                                <Button
+                                  size="sm"
+                                  icon={<RefreshCw size={14} />}
+                                  onClick={() => refetchScripts()}
+                                >
+                                  Retry
+                                </Button>
+                              }
+                            >
+                              {scriptsError.message || 'The scripts catalog failed to load.'}
+                            </Alert>
+                          ) : (
+                            <div className="rounded-lg border border-border-subtle bg-surface-1/40 max-h-48 overflow-y-auto divide-y divide-border-subtle">
+                              {filteredScripts.length === 0 ? (
+                                <div className="p-4 text-center text-xs text-fg-muted">
+                                  No matching scripts for {osType}.{' '}
+                                  <Link className="text-accent underline" href="/scripts/new">
+                                    Create one
+                                  </Link>
+                                  .
+                                </div>
+                              ) : (
+                                filteredScripts.map((sc) => {
+                                  const active = selectedScriptIds.includes(sc.id);
+                                  return (
+                                    <div
+                                      key={sc.id}
+                                      onClick={() => toggleId('scriptIds', sc.id)}
+                                      role="button"
+                                      tabIndex={0}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                          e.preventDefault();
+                                          toggleId('scriptIds', sc.id);
+                                        }
+                                      }}
+                                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                                        active ? 'bg-accent/10' : 'hover:bg-surface-2/60'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-xs font-medium text-fg truncate">
+                                          {sc.name}
+                                        </span>
+                                        {sc.category ? (
+                                          <Badge tone="neutral">{sc.category}</Badge>
+                                        ) : null}
+                                      </div>
+                                      <div
+                                        className="flex items-center gap-1.5 shrink-0"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <IconButton
+                                          size="sm"
+                                          variant="ghost"
+                                          label={`Details for ${sc.name}`}
+                                          icon={<Info size={13} />}
+                                          onClick={() => setInfoScript(sc)}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleId('scriptIds', sc.id)}
+                                          className={`h-4 w-4 rounded border flex items-center justify-center transition-colors ${
+                                            active
+                                              ? 'bg-accent border-accent text-white'
+                                              : 'border-border-strong bg-surface-raised'
+                                          }`}
+                                          aria-label={`Toggle ${sc.name}`}
+                                        >
+                                          {active && <Check size={11} strokeWidth={3} />}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </>
                     )}
-                  </Card>
-                </TabPanel>
-              </Tabs>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -718,148 +878,65 @@ export function BlueprintStudio({
         </div>
       </ResponsiveStack>
 
-      {/* --------------------- Script info dialog --------------------- */}
-      <Dialog open={!!infoScript} onClose={() => setInfoScript(null)} size="md">
-        <DialogTitle>{infoScript?.name ?? ''}</DialogTitle>
-        <DialogDescription>{infoScript?.description ?? ''}</DialogDescription>
-        <DialogBody>
-          <ResponsiveStack direction="col" gap={4}>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-fg-muted mb-1">
-                What it does
-              </div>
-              <div className="text-sm">
-                {infoDetails?.whatItDoes || infoScript?.description || ''}
-              </div>
-            </div>
-
-            {infoDetails?.pros?.length ? (
-              <div>
-                <div className="text-xs uppercase tracking-wide text-fg-muted mb-1">Pros</div>
-                <ul className="list-disc list-inside text-sm text-success">
-                  {infoDetails.pros.map((p, i) => (
-                    <li key={i}>{p}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            {infoDetails?.cons?.length ? (
-              <div>
-                <div className="text-xs uppercase tracking-wide text-fg-muted mb-1">Cons</div>
-                <ul className="list-disc list-inside text-sm text-danger">
-                  {infoDetails.cons.map((c, i) => (
-                    <li key={i}>{c}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            {infoDetails?.notes ? (
-              <div className="p-3 rounded-[var(--harbor-radius-md)] bg-white/[0.02] border border-[color:var(--harbor-border-subtle)]">
-                <div className="text-xs uppercase tracking-wide text-fg-muted mb-1">Notes</div>
-                <div className="text-sm text-warning">{infoDetails.notes}</div>
-              </div>
-            ) : null}
-          </ResponsiveStack>
-        </DialogBody>
-        <DialogButtons align="end">
-          <Button variant="secondary" onClick={() => setInfoScript(null)}>
+      {/* Script info dialog */}
+      <StudioModal
+        open={!!infoScript}
+        onClose={() => setInfoScript(null)}
+        title={infoScript?.name ?? ''}
+        description={infoScript?.description ?? ''}
+        size="md"
+        footer={
+          <Button variant="secondary" size="sm" onClick={() => setInfoScript(null)}>
             Close
           </Button>
-        </DialogButtons>
-      </Dialog>
-    </Page>
-  );
-}
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-fg-subtle mb-1">
+              What it does
+            </div>
+            <div className="text-fg leading-relaxed">
+              {infoDetails?.whatItDoes || infoScript?.description || ''}
+            </div>
+          </div>
 
-function AppTile({ app, checked, onToggle }) {
-  return (
-    <label
-      className={[
-        'flex items-start gap-2.5 px-3 py-2.5 rounded-[var(--harbor-radius-md)] cursor-pointer border transition-colors',
-        checked
-          ? 'border-[rgb(var(--harbor-accent)/0.6)] bg-[rgb(var(--harbor-accent)/0.08)]'
-          : 'border-[color:var(--harbor-border-subtle)] bg-white/[0.015] hover:bg-white/[0.04]',
-      ].join(' ')}
-    >
-      <Checkbox checked={checked} onChange={onToggle} />
-      {app.icon ? (
-        <div className="shrink-0 mt-0.5 w-5 h-5 overflow-hidden flex items-center justify-center">
-          {app.icon.startsWith('<svg') ? (
-            <span
-              dangerouslySetInnerHTML={createSanitizedSVGMarkup(app.icon)}
-              className="w-5 h-5 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:block"
-            />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={app.icon} alt="" className="w-5 h-5 object-contain" />
-          )}
-        </div>
-      ) : null}
-      <div className="flex flex-col min-w-0">
-        <span className="text-sm font-medium text-fg truncate">{app.name}</span>
-        {app.description ? (
-          <Tooltip content={app.description}>
-            <span className="text-xs text-fg-muted truncate block">
-              {app.description}
-            </span>
-          </Tooltip>
-        ) : null}
-      </div>
-    </label>
-  );
-}
-
-function ScriptGroup({ title, scripts, selected, onToggle, onShowInfo }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <div className="text-xs uppercase tracking-wide text-fg-muted">{title}</div>
-        <div className="flex-1 border-b border-[color:var(--harbor-border-subtle)]" />
-        <span className="text-xs text-fg-muted tabular-nums">{scripts.length}</span>
-      </div>
-      <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={2}>
-        {scripts.map((s) => {
-          const isChecked = selected.includes(s.id);
-          return (
-            <label
-              key={s.id}
-              className={[
-                'group flex items-start gap-2.5 px-3 py-2.5 rounded-[var(--harbor-radius-md)] cursor-pointer border transition-colors',
-                isChecked
-                  ? 'border-[rgb(var(--harbor-accent)/0.6)] bg-[rgb(var(--harbor-accent)/0.08)]'
-                  : 'border-[color:var(--harbor-border-subtle)] bg-white/[0.015] hover:bg-white/[0.04]',
-              ].join(' ')}
-            >
-              <Checkbox checked={isChecked} onChange={() => onToggle(s.id)} />
-              <div className="flex flex-col min-w-0 flex-1">
-                <span className="text-sm font-medium text-fg truncate">{s.name}</span>
-                {s.description ? (
-                  <Tooltip content={s.description}>
-                    <span className="text-xs text-fg-muted truncate block">
-                      {s.description}
-                    </span>
-                  </Tooltip>
-                ) : null}
+          {infoDetails?.pros?.length ? (
+            <div>
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-fg-subtle mb-1">
+                Pros
               </div>
-              {onShowInfo ? (
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  label="More info"
-                  icon={<Info size={14} />}
-                  className="shrink-0 mt-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onShowInfo(s);
-                  }}
-                />
-              ) : null}
-            </label>
-          );
-        })}
-      </ResponsiveGrid>
-    </div>
+              <ul className="list-disc list-inside text-success space-y-0.5">
+                {infoDetails.pros.map((p, i) => (
+                  <li key={i}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {infoDetails?.cons?.length ? (
+            <div>
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-fg-subtle mb-1">
+                Cons
+              </div>
+              <ul className="list-disc list-inside text-danger space-y-0.5">
+                {infoDetails.cons.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {infoDetails?.notes ? (
+            <div className="p-3 rounded-lg bg-surface-1 border border-border-subtle">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-fg-subtle mb-1">
+                Notes
+              </div>
+              <div className="text-warning">{infoDetails.notes}</div>
+            </div>
+          ) : null}
+        </div>
+      </StudioModal>
+    </Page>
   );
 }

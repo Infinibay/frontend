@@ -7,7 +7,6 @@ import { useMutation } from '@apollo/client/react';
 import { toast } from 'sonner';
 import {
   Page,
-  Card,
   Button,
   ButtonGroup,
   IconButton,
@@ -19,18 +18,49 @@ import {
   ResponsiveStack,
   ResponsiveGrid,
   Spinner,
+  Tooltip,
 } from '@infinibay/harbor';
 import {
+  Camera,
+  Download,
   Lock,
   ExternalLink,
   Eye,
   EyeOff,
+  Keyboard,
+  Monitor,
+  User as UserIcon,
 } from 'lucide-react';
 
 import { UpdateUserDocument } from '@/gql/hooks';
 import { realTimeCurrentUserUpdated, fetchCurrentUser } from '@/state/slices/auth';
+import { PageHeader } from '@/components/common/PageHeader';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { getGravatarUrl } from '@/utils/gravatar';
+import {
+  detectClientOs,
+  getClientDownloadLinks,
+  getClientReleasesUrl,
+} from '@/utils/displayProtocol';
+
+const KEYBOARD_SHORTCUTS = [
+  ['Ctrl + K', 'Open Command Palette (jump anywhere or trigger actions)'],
+  ['↑ / ↓ (in Desktops)', 'Inspect workstations live without leaving Split Studio'],
+  ['Enter (in Desktops)', 'Open full Workstation Studio for the selected desktop'],
+  ['Tab / ↑ / ↓ (in Console)', 'Autocomplete commands & browse shell history'],
+  ['Ctrl + L (in Console)', 'Clear terminal screen'],
+];
+
+function getRoleMeta(role) {
+  const normalized = String(role || '').toUpperCase();
+  if (normalized === 'SUPER_ADMIN') {
+    return { key: 'owner', label: 'Super Admin', shellLabel: 'Super Admin · Operator Console' };
+  }
+  if (normalized === 'ADMIN') {
+    return { key: 'admin', label: 'Operator', shellLabel: 'Operator · Operator Console' };
+  }
+  return { key: 'viewer', label: 'End User', shellLabel: 'End User · Workspace' };
+}
 
 export default function ProfilePage() {
   const dispatch = useDispatch();
@@ -40,6 +70,11 @@ export default function ProfilePage() {
   const [hideCurrent, setHideCurrent] = useState(true);
   const [hideNew, setHideNew] = useState(true);
   const [hideConfirm, setHideConfirm] = useState(true);
+  const [clientOs, setClientOs] = useState('unknown');
+
+  useEffect(() => {
+    setClientOs(detectClientOs());
+  }, []);
 
   const {
     control,
@@ -58,10 +93,6 @@ export default function ProfilePage() {
     },
   });
 
-  // The password section is "active" purely as a function of its content —
-  // never merely because a field was focused. This prevents keyboard users who
-  // tab through the (empty) password fields from latching required-validation
-  // and being blocked from a name-only save.
   const currentPassword = watch('currentPassword');
   const newPassword = watch('newPassword');
   const confirmPassword = watch('confirmPassword');
@@ -71,7 +102,6 @@ export default function ProfilePage() {
     onCompleted: (data) => {
       dispatch(realTimeCurrentUserUpdated(data.updateUser));
       toast.success('Profile updated successfully');
-      // Clearing the fields also collapses the (now content-derived) section.
       setValue('currentPassword', '');
       setValue('newPassword', '');
       setValue('confirmPassword', '');
@@ -94,16 +124,38 @@ export default function ProfilePage() {
     }
   }, [user, reset]);
 
+  const helpConfig = useMemo(
+    () => ({
+      title: 'Profile & Client Access',
+      description: 'Manage your account details, password, and 1-Click Infinibay Client downloads.',
+      icon: <UserIcon size={20} />,
+      sections: [
+        {
+          id: 'account',
+          title: 'Account & password',
+          content: 'Update your display name or rotate your password. Email changes are handled by an administrator.',
+        },
+        {
+          id: 'client',
+          title: '1-Click Desktop Client',
+          content: 'Install the native Infinibay Client for low-latency GPU streaming, USB passthrough, audio, and drag-and-drop file sharing.',
+        },
+      ],
+    }),
+    [],
+  );
+
   usePageHeader(
     {
       breadcrumbs: [
-        { label: 'Home', href: '/' },
+        { label: 'Home', href: '/overview' },
         { label: 'Profile', isCurrent: true },
       ],
-      title: 'Profile',
       actions: [],
+      helpConfig,
+      helpTooltip: 'Profile help',
     },
-    []
+    [helpConfig],
   );
 
   const onSubmit = async (data) => {
@@ -132,26 +184,39 @@ export default function ProfilePage() {
 
       await runUpdateUser({ variables: { id: user.id, input } });
     } catch {
-      // The mutation's onError handler already surfaces failures via toast;
-      // this catch just guards against an unhandled rejection.
+      // Handled by mutation onError
     }
   };
 
   const gravatarUrl = useMemo(
     () => (user?.email ? getGravatarUrl(user.email, { size: 256 }) : undefined),
-    [user?.email]
+    [user?.email],
   );
   const displayName = user
     ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email
     : '';
 
-  // The auth slice keeps `user` as an object with null fields (never null), so
-  // gate on a real id. Distinguish a failed fetch from an in-flight one so a
-  // broken load shows a retryable error instead of an eternal spinner.
+  const { primaryDownload, allDownloads } = useMemo(() => {
+    const links = getClientDownloadLinks();
+    const releasesUrl = getClientReleasesUrl();
+    const ordered = [links.windows, links.macos, links.linux, links.linuxAppImage];
+    if (clientOs === 'windows') return { primaryDownload: links.windows, allDownloads: ordered };
+    if (clientOs === 'macos') return { primaryDownload: links.macos, allDownloads: ordered };
+    if (clientOs === 'linux') return { primaryDownload: links.linux, allDownloads: ordered };
+    return {
+      primaryDownload: {
+        label: 'Download Infinibay Client',
+        url: releasesUrl,
+        note: 'Available for Windows (.exe), macOS (.dmg), and Linux (.deb / .AppImage).',
+      },
+      allDownloads: ordered,
+    };
+  }, [clientOs]);
+
   if (!user?.id) {
     return (
       <Page size="md" gap="md">
-        <Card variant="default">
+        <div className="studio-card p-6">
           {userError && !userLoading ? (
             <ResponsiveStack direction="col" gap={4}>
               <Alert tone="danger" title="Couldn't load your profile">
@@ -169,203 +234,229 @@ export default function ProfilePage() {
           ) : (
             <ResponsiveStack direction="row" gap={3} align="center" justify="center">
               <Spinner />
-              <span>Loading profile…</span>
+              <span className="text-sm text-fg-muted">Loading profile…</span>
             </ResponsiveStack>
           )}
-        </Card>
+        </div>
       </Page>
     );
   }
 
-  const roleKey = user.role
-    ? String(user.role).toLowerCase() === 'admin'
-      ? 'admin'
-      : 'viewer'
-    : null;
+  const roleMeta = getRoleMeta(user.role);
 
   return (
     <Page size="lg" gap="lg">
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <ResponsiveStack direction="col" gap={6}>
-          {/* Identity */}
-          <Card
-            variant="default"
-            title="Basic information"
-            description="Update your personal information. Only fill the fields you want to change."
-          >
-            <ResponsiveStack direction="col" gap={5}>
-              <ResponsiveStack direction="row" gap={4} align="center">
-                <Avatar name={displayName} src={gravatarUrl} size="xl" />
-                <ResponsiveStack direction="col" gap={1}>
-                  <span style={{ fontSize: 18, fontWeight: 600 }}>
-                    {displayName}
-                  </span>
-                  <span style={{ opacity: 0.7 }}>{user.email}</span>
-                  {roleKey ? (
-                    <span>
-                      <RoleBadge role={roleKey} label={user.role} size="sm" />
-                    </span>
-                  ) : null}
-                </ResponsiveStack>
-              </ResponsiveStack>
+      <div className="space-y-6 max-w-4xl">
+        <PageHeader
+          title="Profile & Client Access"
+          description="Your account details, password settings, 1-Click Desktop App downloads, and keyboard shortcuts."
+        />
 
-              <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={4}>
-                <Controller
-                  name="firstName"
-                  control={control}
-                  rules={{ required: 'First name is required' }}
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="First name"
-                      placeholder="Your first name"
-                      autoComplete="given-name"
-                      error={fieldState.error?.message}
-                      {...field}
-                    />
-                  )}
-                />
-                <Controller
-                  name="lastName"
-                  control={control}
-                  rules={{ required: 'Last name is required' }}
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="Last name"
-                      placeholder="Your last name"
-                      autoComplete="family-name"
-                      error={fieldState.error?.message}
-                      {...field}
-                    />
-                  )}
-                />
-              </ResponsiveGrid>
+        {/* Account Summary Strip */}
+        <div className="studio-card p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="rounded-lg border border-border-subtle bg-surface-1 p-3.5 flex items-center gap-3.5">
+            <Tooltip content="Change avatar on Gravatar">
+              <a
+                href="https://gravatar.com/profile/avatars"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Change avatar on Gravatar"
+                className="group relative inline-flex shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
+              >
+                <Avatar name={displayName} src={gravatarUrl} size="lg" />
+                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <Camera size={16} />
+                </span>
+              </a>
+            </Tooltip>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-fg-subtle">
+                Signed in as
+              </div>
+              <div className="text-sm font-bold text-fg truncate mt-0.5">{displayName}</div>
+              <div className="text-xs text-fg-muted truncate">{user.email}</div>
+            </div>
+          </div>
+          <div className="rounded-lg border border-border-subtle bg-surface-1 p-3.5 flex flex-col justify-center gap-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-fg-subtle">
+              Shell Role
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <RoleBadge role={roleMeta.key} label={roleMeta.label} size="sm" />
+              <span className="text-xs text-fg-muted">{roleMeta.shellLabel}</span>
+            </div>
+          </div>
+        </div>
 
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          {/* Basic Information */}
+          <section className="studio-card p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-fg">Basic Information</h2>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Update your personal details. Only fill the fields you want to change.
+              </p>
+            </div>
+
+            <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={4}>
               <Controller
-                name="email"
+                name="firstName"
                 control={control}
-                render={({ field }) => (
+                rules={{ required: 'First name is required' }}
+                render={({ field, fieldState }) => (
                   <TextField
-                    label="Email address"
-                    type="email"
-                    disabled
-                    hint="Email address cannot be changed. Ask an administrator to change it."
+                    label="First name"
+                    placeholder="Your first name"
+                    autoComplete="given-name"
+                    error={fieldState.error?.message}
                     {...field}
                   />
                 )}
               />
-            </ResponsiveStack>
-          </Card>
+              <Controller
+                name="lastName"
+                control={control}
+                rules={{ required: 'Last name is required' }}
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="Last name"
+                    placeholder="Your last name"
+                    autoComplete="family-name"
+                    error={fieldState.error?.message}
+                    {...field}
+                  />
+                )}
+              />
+            </ResponsiveGrid>
 
-          {/* Password change */}
-          <Card
-            variant="default"
-            leadingIcon={<Lock size={18} />}
-            leadingIconTone="purple"
-            title="Change password"
-            description="Leave all password fields blank to keep your current password."
-          >
-            <ResponsiveStack direction="col" gap={4}>
-              <ResponsiveGrid columns={{ base: 1, md: 3 }} gap={4}>
-                <Controller
-                  name="currentPassword"
-                  control={control}
-                  rules={{
-                    required: isPasswordSection ? 'Current password is required' : false,
-                  }}
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="Current password"
-                      type={hideCurrent ? 'password' : 'text'}
-                      autoComplete="current-password"
-                      suffix={
-                        <IconButton
-                          size="sm"
-                          variant="ghost"
-                          label={hideCurrent ? 'Show password' : 'Hide password'}
-                          icon={hideCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
-                          onClick={() => setHideCurrent((s) => !s)}
-                          type="button"
-                        />
-                      }
-                      error={fieldState.error?.message}
-                      {...field}
-                    />
-                  )}
+            <Controller
+              name="email"
+              control={control}
+              render={({ field }) => (
+                <TextField
+                  label="Email address"
+                  type="email"
+                  disabled
+                  hint="Email address cannot be changed here. Ask an administrator to update it."
+                  {...field}
                 />
+              )}
+            />
+          </section>
 
-                <Controller
-                  name="newPassword"
-                  control={control}
-                  rules={{
-                    required: isPasswordSection ? 'New password is required' : false,
-                    minLength: isPasswordSection
-                      ? { value: 8, message: 'At least 8 characters' }
-                      : undefined,
-                  }}
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="New password"
-                      type={hideNew ? 'password' : 'text'}
-                      autoComplete="new-password"
-                      suffix={
-                        <IconButton
-                          size="sm"
-                          variant="ghost"
-                          label={hideNew ? 'Show password' : 'Hide password'}
-                          icon={hideNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                          onClick={() => setHideNew((s) => !s)}
-                          type="button"
-                        />
-                      }
-                      error={fieldState.error?.message}
-                      {...field}
-                    />
-                  )}
-                />
+          {/* Change Password */}
+          <section className="studio-card p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="h-8 w-8 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0 mt-0.5">
+                <Lock size={16} />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-fg">Change Password</h2>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Leave all password fields blank to keep your current password.
+                </p>
+              </div>
+            </div>
 
-                <Controller
-                  name="confirmPassword"
-                  control={control}
-                  rules={{
-                    required: isPasswordSection ? 'Please confirm your new password' : false,
-                    validate: isPasswordSection
-                      ? (v) => v === newPassword || 'Passwords do not match'
-                      : undefined,
-                  }}
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="Confirm new password"
-                      type={hideConfirm ? 'password' : 'text'}
-                      autoComplete="new-password"
-                      suffix={
-                        <IconButton
-                          size="sm"
-                          variant="ghost"
-                          label={hideConfirm ? 'Show password' : 'Hide password'}
-                          icon={hideConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                          onClick={() => setHideConfirm((s) => !s)}
-                          type="button"
-                        />
-                      }
-                      error={fieldState.error?.message}
-                      {...field}
-                    />
-                  )}
-                />
-              </ResponsiveGrid>
+            <ResponsiveGrid columns={{ base: 1, md: 3 }} gap={4}>
+              <Controller
+                name="currentPassword"
+                control={control}
+                rules={{
+                  required: isPasswordSection ? 'Current password is required' : false,
+                }}
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="Current password"
+                    type={hideCurrent ? 'password' : 'text'}
+                    autoComplete="current-password"
+                    suffix={
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        label={hideCurrent ? 'Show password' : 'Hide password'}
+                        icon={hideCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
+                        onClick={() => setHideCurrent((s) => !s)}
+                        type="button"
+                      />
+                    }
+                    error={fieldState.error?.message}
+                    {...field}
+                  />
+                )}
+              />
 
-              {newPassword ? (
-                <PasswordStrength value={newPassword} />
-              ) : null}
+              <Controller
+                name="newPassword"
+                control={control}
+                rules={{
+                  required: isPasswordSection ? 'New password is required' : false,
+                  minLength: isPasswordSection
+                    ? { value: 8, message: 'At least 8 characters' }
+                    : undefined,
+                }}
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="New password"
+                    type={hideNew ? 'password' : 'text'}
+                    autoComplete="new-password"
+                    suffix={
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        label={hideNew ? 'Show password' : 'Hide password'}
+                        icon={hideNew ? <EyeOff size={16} /> : <Eye size={16} />}
+                        onClick={() => setHideNew((s) => !s)}
+                        type="button"
+                      />
+                    }
+                    error={fieldState.error?.message}
+                    {...field}
+                  />
+                )}
+              />
 
-              {isPasswordSection && (
-                <div>
+              <Controller
+                name="confirmPassword"
+                control={control}
+                rules={{
+                  required: isPasswordSection ? 'Please confirm your new password' : false,
+                  validate: isPasswordSection
+                    ? (v) => v === newPassword || 'Passwords do not match'
+                    : undefined,
+                }}
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="Confirm new password"
+                    type={hideConfirm ? 'password' : 'text'}
+                    autoComplete="new-password"
+                    suffix={
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        label={hideConfirm ? 'Show password' : 'Hide password'}
+                        icon={hideConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                        onClick={() => setHideConfirm((s) => !s)}
+                        type="button"
+                      />
+                    }
+                    error={fieldState.error?.message}
+                    {...field}
+                  />
+                )}
+              />
+            </ResponsiveGrid>
+
+            {newPassword ? <PasswordStrength value={newPassword} /> : null}
+
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-border-subtle">
+              <div>
+                {isPasswordSection ? (
                   <Button
                     type="button"
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      // Clearing the fields collapses the content-derived section.
                       setValue('currentPassword', '');
                       setValue('newPassword', '');
                       setValue('confirmPassword', '');
@@ -373,63 +464,116 @@ export default function ProfilePage() {
                   >
                     Cancel password change
                   </Button>
-                </div>
-              )}
-            </ResponsiveStack>
-          </Card>
-
-          <ResponsiveStack direction="row" justify="end">
-            <Button
-              type="submit"
-              size="lg"
-              loading={updateLoading}
-              disabled={updateLoading}
-            >
-              {updateLoading ? 'Saving…' : 'Save changes'}
-            </Button>
-          </ResponsiveStack>
-        </ResponsiveStack>
-      </form>
-
-      {/* Gravatar info — decoupled from the save form. */}
-      <Card
-        variant="default"
-        title="Profile avatar"
-        description="Your avatar is managed through Gravatar, based on your email address."
-      >
-        <ResponsiveStack
-          direction={{ base: 'col', sm: 'row' }}
-          gap={6}
-          align="start"
-        >
-          <Avatar name={displayName} src={gravatarUrl} size="xl" />
-          <ResponsiveStack direction="col" gap={3}>
-            <p style={{ margin: 0, opacity: 0.7 }}>
-              The avatar is automatically generated from{' '}
-              <code style={{ fontFamily: 'monospace' }}>{user.email}</code> via
-              Gravatar. Change it by creating a Gravatar account with this
-              email and uploading a picture.
-            </p>
-            <ButtonGroup>
+                ) : null}
+              </div>
               <Button
-                variant="secondary"
+                type="submit"
+                variant="primary"
                 size="sm"
-                icon={<ExternalLink size={16} />}
-                onClick={() =>
-                  window.open('https://gravatar.com', '_blank', 'noopener,noreferrer')
-                }
+                loading={updateLoading}
+                disabled={updateLoading}
               >
-                Manage on Gravatar
+                {updateLoading ? 'Saving…' : 'Save changes'}
               </Button>
-            </ButtonGroup>
-          </ResponsiveStack>
-        </ResponsiveStack>
-      </Card>
+            </div>
+          </section>
+        </form>
 
-      <Alert tone="info">
-        Need to change your email address? Ask an administrator — it can&apos;t be
-        self-serviced.
-      </Alert>
+        {/* 1-Click Desktop Client Downloads */}
+        <section className="studio-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-fg inline-flex items-center gap-2">
+                <Monitor size={15} className="text-accent" /> 1-Click Infinibay Client
+              </h2>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Native 60+ FPS GPU streaming with USB 3.0 peripherals, microphone, and drag-and-drop sharing.
+              </p>
+            </div>
+            <a
+              href={primaryDownload.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              <Download size={14} />
+              <span>{primaryDownload.label}</span>
+              <ExternalLink size={12} className="opacity-80" />
+            </a>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {allDownloads.map((item) => (
+              <a
+                key={item.shortLabel}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-lg border border-border-subtle bg-surface-1 hover:border-border-strong px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-fg">{item.shortLabel}</div>
+                  <div className="text-[11px] text-fg-muted truncate">{item.note}</div>
+                </div>
+                <ExternalLink size={13} className="text-accent shrink-0" />
+              </a>
+            ))}
+          </div>
+        </section>
+
+        {/* Keyboard Shortcuts */}
+        <section className="studio-card p-5 space-y-3">
+          <h2 className="text-sm font-bold text-fg inline-flex items-center gap-2">
+            <Keyboard size={15} className="text-accent" /> Keyboard Shortcuts
+          </h2>
+          <div className="divide-y divide-border-subtle text-xs">
+            {KEYBOARD_SHORTCUTS.map(([keys, desc]) => (
+              <div key={keys} className="py-2.5 flex items-center justify-between gap-4">
+                <span className="text-fg-muted">{desc}</span>
+                <kbd className="rounded-md border border-border-default bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-fg shrink-0">
+                  {keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Gravatar Info */}
+        <section className="studio-card p-5 space-y-3">
+          <div>
+            <h2 className="text-sm font-bold text-fg">Profile Avatar</h2>
+            <p className="text-xs text-fg-muted mt-0.5">
+              Your avatar is managed through Gravatar, based on your email address.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            <Avatar name={displayName} src={gravatarUrl} size="xl" />
+            <div className="space-y-2.5">
+              <p className="text-xs text-fg-muted m-0 leading-relaxed">
+                Automatically synced from{' '}
+                <code className="font-mono text-fg">{user.email}</code> via Gravatar.
+                Create or update your Gravatar profile to customize your avatar.
+              </p>
+              <ButtonGroup>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<ExternalLink size={14} />}
+                  onClick={() =>
+                    window.open('https://gravatar.com', '_blank', 'noopener,noreferrer')
+                  }
+                >
+                  Manage on Gravatar
+                </Button>
+              </ButtonGroup>
+            </div>
+          </div>
+        </section>
+
+        <Alert tone="info">
+          Need to change your email address? Ask an administrator — it can&apos;t be
+          self-serviced.
+        </Alert>
+      </div>
     </Page>
   );
 }

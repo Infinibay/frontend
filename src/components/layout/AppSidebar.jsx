@@ -24,8 +24,10 @@ import {
   HardDrive,
   ShieldCheck,
   Image as ImageIcon,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
-import { Avatar, Button, Drawer, ResponsiveStack, Sidebar } from '@infinibay/harbor';
+import { Avatar, Drawer, Tooltip } from '@infinibay/harbor';
 
 import { selectAppSettings } from '@/state/slices/appSettings';
 import { selectFeatureFlags } from '@/state/slices/featureFlags';
@@ -37,45 +39,32 @@ import {
   subscribeExperimentalFeatures,
 } from '@/utils/experimentalFeatures';
 
-/**
- * Ordered, labelled sections for the operator sidebar (harbor Sidebar renders
- * one labelled block per section). Items declare their `section` below.
- */
+const SIDEBAR_COLLAPSE_KEY = 'infinibay:sidebar-collapsed';
+
 const SECTION_ORDER = ['Compute', 'Catalog', 'Access', 'System'];
 
-/**
- * Operator sidebar — see docs/design/harbor_design_guidelines.md §3.1.
- * Entries with `preview: true` render with a "Preview" badge: these are real,
- * wired routes shipped as early-access surfaces while their feature set is
- * still being filled out — the badge sets expectations, it does not mark a
- * mock.
- */
 const OPERATOR_NAV_ITEMS = [
-  { id: 'overview',       section: 'Compute', href: '/overview',       icon: <LayoutDashboard size={14} />, label: 'Overview' },
-  { id: 'departments',    section: 'Compute', href: '/departments',    icon: <Building2 size={14} />,       label: 'Departments' },
-  { id: 'desktops',       section: 'Compute', href: '/desktops',       icon: <Monitor size={14} />,         label: 'Desktops' },
-  { id: 'pools',          section: 'Compute', href: '/pools',          icon: <Layers size={14} />,          label: 'Pools' },
-  { id: 'sessions',       section: 'Compute', href: '/sessions',       icon: <PlayCircle size={14} />,      label: 'Sessions',    preview: true },
-  { id: 'blueprints',     section: 'Catalog', href: '/blueprints',     icon: <Blocks size={14} />,          label: 'Blueprints' },
-  { id: 'images',         section: 'Catalog', href: '/images',         icon: <ImageIcon size={14} />,       label: 'Images & ISOs' },
-  { id: 'applications',   section: 'Catalog', href: '/applications',   icon: <Package size={14} />,         label: 'Applications' },
-  { id: 'scripts',        section: 'Catalog', href: '/scripts',        icon: <FileCode size={14} />,        label: 'Scripts' },
-  { id: 'users',          section: 'Access',  href: '/users',          icon: <Users size={14} />,           label: 'Users' },
-  { id: 'identity',       section: 'Access',  href: '/identity',       icon: <Fingerprint size={14} />,     label: 'Identity',    preview: true },
-  { id: 'policies',       section: 'Access',  href: '/policies',       icon: <ShieldCheck size={14} />,     label: 'Policies',    preview: true },
-  { id: 'storage',        section: 'System',  href: '/storage',        icon: <HardDrive size={14} />,       label: 'Storage',     preview: true, featureFlag: 'storage' },
-  { id: 'events',         section: 'System',  href: '/events',         icon: <Activity size={14} />,        label: 'Events' },
-  { id: 'infrastructure', section: 'System',  href: '/infrastructure', icon: <Server size={14} />,          label: 'Infrastructure' },
-  { id: 'settings',       section: 'System',  href: '/settings',       icon: <Settings size={14} />,        label: 'Settings' },
+  { id: 'overview',       section: 'Compute', href: '/overview',       icon: <LayoutDashboard size={16} />, label: 'Overview' },
+  { id: 'desktops',       section: 'Compute', href: '/desktops',       icon: <Monitor size={16} />,         label: 'Desktops' },
+  { id: 'departments',    section: 'Compute', href: '/departments',    icon: <Building2 size={16} />,       label: 'Departments' },
+  { id: 'pools',          section: 'Compute', href: '/pools',          icon: <Layers size={16} />,          label: 'Pools' },
+  { id: 'sessions',       section: 'Compute', href: '/sessions',       icon: <PlayCircle size={16} />,      label: 'Sessions',    preview: true },
+  { id: 'blueprints',     section: 'Catalog', href: '/blueprints',     icon: <Blocks size={16} />,          label: 'Blueprints' },
+  { id: 'images',         section: 'Catalog', href: '/images',         icon: <ImageIcon size={16} />,       label: 'Images & ISOs' },
+  { id: 'applications',   section: 'Catalog', href: '/applications',   icon: <Package size={16} />,         label: 'Applications' },
+  { id: 'scripts',        section: 'Catalog', href: '/scripts',        icon: <FileCode size={16} />,        label: 'Scripts' },
+  { id: 'users',          section: 'Access',  href: '/users',          icon: <Users size={16} />,           label: 'Users' },
+  { id: 'identity',       section: 'Access',  href: '/identity',       icon: <Fingerprint size={16} />,     label: 'Identity',    preview: true },
+  { id: 'policies',       section: 'Access',  href: '/policies',       icon: <ShieldCheck size={16} />,     label: 'Policies',    preview: true },
+  { id: 'storage',        section: 'System',  href: '/storage',        icon: <HardDrive size={16} />,       label: 'Storage',     preview: true, featureFlag: 'storage' },
+  { id: 'events',         section: 'System',  href: '/events',         icon: <Activity size={16} />,        label: 'Events' },
+  { id: 'infrastructure', section: 'System',  href: '/infrastructure', icon: <Server size={16} />,          label: 'Infrastructure' },
+  { id: 'settings',       section: 'System',  href: '/settings',       icon: <Settings size={16} />,        label: 'Settings' },
 ];
 
-/**
- * End-user (role USER) sidebar — see guideline §3.2.
- * Reduced to the two places a desktop user actually needs.
- */
 const END_USER_NAV_ITEMS = [
-  { id: 'workspace', href: '/workspace', icon: <Monitor size={14} />,      label: 'Workspace' },
-  { id: 'profile',   href: '/profile',   icon: <UserCircle size={14} />,   label: 'Profile' },
+  { id: 'workspace', href: '/workspace', icon: <Monitor size={16} />,    label: 'My Workspace' },
+  { id: 'profile',   href: '/profile',   icon: <UserCircle size={16} />, label: 'Profile & Access' },
 ];
 
 function navFor(user, allowedResources) {
@@ -83,18 +72,7 @@ function navFor(user, allowedResources) {
 }
 
 function filterAllowedNav(items, allowedResources) {
-  // `allowedResources` is undefined only while the permissions query is still
-  // resolving its first response (or has errored before any data/cache exists).
-  // In that unknown state we intentionally keep the full role-based nav visible
-  // rather than fail closed: the operator/end-user split (isEndUserView) is
-  // already decided by the role enum, the server remains the real authorization
-  // boundary and bounces disallowed routes, and hiding an admin's whole nav on a
-  // transient permissions-fetch blip is a far worse regression than a brief
-  // over-show for a restricted custom role. With cache-and-network the resolved
-  // set is served instantly on every subsequent mount, so the over-show is a
-  // one-time first-paint flash, not persistent.
   if (!allowedResources) return items;
-
   const allowed = new Set(allowedResources);
   return items.filter((item) => {
     const resource = resourceForNavId(item.id);
@@ -114,11 +92,8 @@ function filterPreviewItems(items, experimentalEnabled) {
   return items.filter((item) => !item.preview);
 }
 
-function routeForId(items, id) {
-  return items.find((i) => i.id === id)?.href || '/';
-}
-
 function activeId(items, pathname) {
+  if (!pathname) return null;
   for (const item of items) {
     if (pathname === item.href) return item.id;
     if (item.id === 'settings') {
@@ -130,40 +105,20 @@ function activeId(items, pathname) {
   return null;
 }
 
-function toSidebarItem(it) {
-  return {
-    id: it.id,
-    label: it.label,
-    icon: it.icon,
-    href: it.href,
-    badge: it.preview ? (
-      <span className="text-[9px] uppercase tracking-wider font-semibold text-fg-muted bg-white/5 border border-white/10 rounded px-1 py-px">
-        Preview
-      </span>
-    ) : undefined,
-  };
-}
-
-/**
- * Group the (already filtered) nav items into the labelled sections harbor's
- * Sidebar renders. Items without a `section` (the end-user nav) collapse into
- * a single unlabelled block, preserving the prior flat appearance.
- */
-function buildSections(items) {
+function buildGroups(items) {
   const bySection = new Map();
   for (const it of items) {
     const key = it.section || '';
     if (!bySection.has(key)) bySection.set(key, []);
     bySection.get(key).push(it);
   }
-
-  const sections = [];
+  const groups = [];
   for (const key of ['', ...SECTION_ORDER]) {
-    const group = bySection.get(key);
-    if (!group?.length) continue;
-    sections.push({ label: key || undefined, items: group.map(toSidebarItem) });
+    const list = bySection.get(key);
+    if (!list?.length) continue;
+    groups.push({ label: key || undefined, items: list });
   }
-  return sections;
+  return groups;
 }
 
 const AppSidebarInner = React.forwardRef(function AppSidebar(
@@ -175,37 +130,47 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
   const appSettings = useSelector(selectAppSettings);
   const featureFlags = useSelector(selectFeatureFlags);
   const [experimentalEnabled, setExperimentalEnabled] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     setExperimentalEnabled(getExperimentalFeaturesEnabled());
     return subscribeExperimentalFeatures(setExperimentalEnabled);
   }, []);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY);
+      if (saved === 'true') setCollapsed(true);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, String(next));
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  };
+
   const { data: permissionsData } = useMyPermissionsQuery({
     skip: !user,
     fetchPolicy: 'cache-and-network',
   });
-  // A query error is deliberately not surfaced here: on failure Apollo retains
-  // the last cached value in `permissionsData`, so an established session keeps
-  // its resolved nav, and a first-ever load that errors leaves `allowedResources`
-  // undefined — which filterAllowedNav intentionally treats as fail-open-visible
-  // (the server still enforces access; hiding an admin's nav on a transient blip
-  // would be the worse regression).
   const allowedResources = permissionsData?.myPermissions?.allowedResources;
 
-  // Close the mobile drawer whenever the route changes (selecting an item,
-  // the profile/logout footer buttons, or any in-app navigation).
   useEffect(() => {
     if (mobileOpen) onMobileClose?.();
-    // Intentionally keyed on pathname only — fire on navigation, not on the
-    // open/close toggle itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  // Close the mobile drawer when the viewport grows to lg+, where the static
-  // sidebar column takes over — otherwise a drawer opened on a narrow screen
-  // lingers after a resize until the next navigation.
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
     const mql = window.matchMedia('(min-width: 1024px)');
     const handleChange = (e) => {
       if (e.matches) onMobileClose?.();
@@ -231,92 +196,194 @@ const AppSidebarInner = React.forwardRef(function AppSidebar(
     [allowedResources, user, featureFlags, experimentalEnabled],
   );
 
-  const sections = useMemo(() => buildSections(navItems), [navItems]);
-
+  const groups = useMemo(() => buildGroups(navItems), [navItems]);
   const selected = activeId(navItems, pathname);
-
-  const handleSelect = (id) => router.push(routeForId(navItems, id));
-
-  const header = (
-    <Link href="/">
-      <Image
-        src={logoSrc}
-        alt="Infinibay"
-        width={108}
-        height={45}
-        style={{ width: '108px', height: 'auto' }}
-        unoptimized={isUnoptimizedLogo}
-        priority
-      />
-    </Link>
-  );
+  const homeHref = isEndUserView(user, allowedResources) ? '/workspace' : '/overview';
 
   const displayName = user
     ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email
     : '';
 
-  const footer = (
-    <ResponsiveStack direction="col" gap={2}>
-      {user ? (
-        <Button
-          variant="ghost"
-          size="md"
-          fullWidth
-          align="start"
-          reactive={false}
-          ripple={false}
-          icon={<Avatar name={displayName} size="sm" />}
-          onClick={() => router.push('/profile')}
-        >
-          <ResponsiveStack direction="col" gap={0} align="start">
-            <span>{displayName}</span>
-            {user.role ? <span className="text-xs text-fg-muted">{formatRoleLabel(user.role)}</span> : null}
-          </ResponsiveStack>
-        </Button>
-      ) : null}
-      <Button
-        variant="ghost"
-        size="sm"
-        fullWidth
-        align="start"
-        icon={<LogOut size={14} />}
-        onClick={() => onLogOut?.()}
+  const renderSidebarContent = (isCollapsed, isMobileDrawer = false) => (
+    <div className="flex flex-col h-full select-none">
+      {/* Header: Official Infinibay Logo + Collapse Toggle */}
+      <div
+        className={`h-[64px] pt-2 pb-1 flex items-center justify-between transition-[padding] duration-200 ease-out shrink-0 ${
+          isCollapsed ? 'px-4' : 'px-3'
+        }`}
       >
-        Logout
-      </Button>
-    </ResponsiveStack>
+        <div
+          aria-hidden={isCollapsed || undefined}
+          className={`overflow-hidden transition-[max-width,opacity,transform] duration-200 ease-out ${
+            isCollapsed
+              ? 'max-w-0 opacity-0 -translate-x-2 scale-95 pointer-events-none'
+              : 'max-w-[116px] opacity-100 translate-x-0 scale-100'
+          }`}
+        >
+          <Link
+            href={homeHref}
+            tabIndex={isCollapsed ? -1 : 0}
+            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded p-0.5 inline-flex items-center whitespace-nowrap"
+            aria-label={appSettings?.brandName || 'Infinibay Home'}
+          >
+            <Image
+              src={logoSrc}
+              alt={appSettings?.brandName || 'Infinibay'}
+              width={106}
+              height={44}
+              className={appSettings?.logoUrl ? '' : 'infinibay-logo'}
+              style={{ width: '106px', height: 'auto', minWidth: '106px' }}
+              unoptimized={isUnoptimizedLogo}
+              priority
+            />
+          </Link>
+        </div>
+
+        {!isMobileDrawer && (
+          <Tooltip content={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <button
+              type="button"
+              data-tour="sidebar-collapse"
+              onClick={toggleCollapsed}
+              className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors"
+              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          </Tooltip>
+        )}
+      </div>
+
+      {/* Navigation Groups */}
+      <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto px-2.5 py-2 space-y-5">
+        {groups.map((group, gi) => (
+          <div key={group.label || `group-${gi}`} className="space-y-1">
+            {group.label && !isCollapsed && (
+              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-fg-subtle">
+                {group.label}
+              </div>
+            )}
+            {group.label && isCollapsed && gi > 0 && (
+              <div className="mx-2 my-2 border-t border-border-subtle" />
+            )}
+            {group.items.map((item) => {
+              const active = selected === item.id;
+              const linkEl = (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  onClick={() => {
+                    if (isMobileDrawer) onMobileClose?.();
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full flex items-center ${
+                    isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-2.5 py-2'
+                  } rounded-md text-[13px] font-medium transition-colors no-underline ${
+                    active
+                      ? 'bg-accent/15 text-accent font-semibold'
+                      : 'text-fg-muted hover:text-fg hover:bg-surface-2/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className={active ? 'text-accent shrink-0' : 'text-fg-subtle shrink-0'}>
+                      {item.icon}
+                    </span>
+                    {!isCollapsed && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!isCollapsed && item.preview && (
+                    <span className="text-[9px] uppercase tracking-wider font-semibold text-fg-subtle bg-surface-3/70 rounded px-1.5 py-px">
+                      Beta
+                    </span>
+                  )}
+                </Link>
+              );
+
+              return isCollapsed ? (
+                <Tooltip key={item.id} content={item.label}>
+                  <div>{linkEl}</div>
+                </Tooltip>
+              ) : (
+                linkEl
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      {/* Footer: User Profile + Sign Out */}
+      <div className="p-2.5 border-t border-border-subtle space-y-1 shrink-0">
+        {user ? (
+          <button
+            type="button"
+            onClick={() => {
+              router.push('/profile');
+              if (isMobileDrawer) onMobileClose?.();
+            }}
+            className={`w-full flex items-center ${
+              isCollapsed ? 'justify-center p-1.5' : 'gap-2.5 px-2 py-2'
+            } rounded-md hover:bg-surface-2 transition-colors text-left`}
+            title={isCollapsed ? displayName : undefined}
+          >
+            <Avatar name={displayName} size="sm" />
+            {!isCollapsed && (
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-fg truncate">{displayName}</div>
+                {user.role ? (
+                  <div className="text-[11px] text-fg-muted truncate">
+                    {formatRoleLabel(user.role)}
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </button>
+        ) : null}
+
+        {isCollapsed ? (
+          <Tooltip content="Sign out">
+            <button
+              type="button"
+              onClick={() => onLogOut?.()}
+              className="w-full flex items-center justify-center p-2 rounded-md text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors"
+              aria-label="Sign out"
+            >
+              <LogOut size={15} />
+            </button>
+          </Tooltip>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onLogOut?.()}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors"
+          >
+            <LogOut size={14} />
+            <span>Sign out</span>
+          </button>
+        )}
+      </div>
+    </div>
   );
 
   return (
     <>
-      {/* lg+ : the static sidebar column. Hidden below lg, where it would eat
-          the viewport — the hamburger in GlobalHeader opens the Drawer below. */}
-      <div className="hidden lg:flex">
-        <Sidebar
-          sticky
-          sections={sections}
-          selected={selected || undefined}
-          onSelect={handleSelect}
-          header={header}
-          footer={footer}
-        />
-      </div>
+      {/* Collapsible Desktop Sidebar (236px <-> 64px) */}
+      <aside
+        className={`hidden lg:flex flex-col sticky top-0 h-screen shrink-0 transition-[width] duration-200 ease-out ${
+          collapsed ? 'w-[64px]' : 'w-[236px]'
+        }`}
+      >
+        {renderSidebarContent(collapsed, false)}
+      </aside>
 
-      {/* below lg : the same nav as an overlay drawer (state lifted to layout). */}
+      {/* Mobile Drawer Sidebar */}
       <Drawer
         open={!!mobileOpen}
         onClose={() => onMobileClose?.()}
         side="left"
-        size={288}
+        size={260}
       >
-        <Sidebar
-          sticky={false}
-          sections={sections}
-          selected={selected || undefined}
-          onSelect={handleSelect}
-          header={header}
-          footer={footer}
-        />
+        <div className="h-full bg-surface-panel text-fg">
+          {renderSidebarContent(false, true)}
+        </div>
       </Drawer>
     </>
   );

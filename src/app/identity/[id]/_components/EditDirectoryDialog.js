@@ -8,11 +8,11 @@ import {
   DialogTitle,
   FieldRow,
   FormField,
-  Select,
   Switch,
   Textarea,
-  TextField } from
-'@infinibay/harbor';
+  TextField,
+} from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 
 export function EditDirectoryDialog({
   form,
@@ -33,7 +33,7 @@ export function EditDirectoryDialog({
             if (!saving) onSave();
           }}
         >
-          <div className="flex items-center justify-between rounded-md border border-border-subtle bg-surface-raised px-3 py-2">
+          <div className="flex items-center justify-between rounded-md border border-border-subtle bg-surface-1 px-3 py-2">
             <div className="flex flex-col">
               <span className="text-sm font-medium">Enabled</span>
               <span className="text-xs text-fg-muted">
@@ -49,8 +49,9 @@ export function EditDirectoryDialog({
 
           <FieldRow>
             <FormField label="Type">
-              <Select
-                aria-label="Type"
+              <StudioSelect
+                size="md"
+                ariaLabel="Type"
                 value={form.providerType}
                 onChange={(value) => onChange('providerType', value)}
                 options={[

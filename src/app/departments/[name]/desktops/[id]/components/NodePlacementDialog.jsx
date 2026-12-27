@@ -11,8 +11,8 @@ import {
   DialogBody,
   DialogButtons,
   ResponsiveStack,
-  Select,
 } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { MoveRight, Power, Server } from 'lucide-react';
 
 // Cold migration requires the desktop to be powered off (mirrors the backend
@@ -47,17 +47,6 @@ const NodePlacementDialog = ({
   }, [open]);
 
   const stopped = isColdMigratable(vm?.status);
-
-  const options = [
-    {
-      value: '',
-      label: targets.length > 0 ? 'Select target node' : 'No eligible target nodes',
-    },
-    ...targets.map((n) => ({
-      value: n.id,
-      label: `${n.name} · ${n.availableCores ?? '?'}/${n.cores ?? '?'} cores free · ${n.availableRamGB ?? '?'} GB RAM free`,
-    })),
-  ];
 
   const handleConfirm = async () => {
     if (!targetNodeId || !stopped) return;
@@ -102,10 +91,16 @@ const NodePlacementDialog = ({
           ) : (
             <ResponsiveStack direction="col" gap={2}>
               <label className="text-sm text-fg-muted">Target node</label>
-              <Select
+              <StudioSelect
                 value={targetNodeId}
                 onChange={setTargetNodeId}
-                options={options}
+                placeholder={targets.length > 0 ? 'Select target node…' : 'No eligible target nodes'}
+                ariaLabel="Target node"
+                options={targets.map((n) => ({
+                  value: n.id,
+                  label: n.name,
+                  subtitle: `${n.availableCores ?? '?'}/${n.cores ?? '?'} cores free · ${n.availableRamGB ?? '?'} GB RAM free`,
+                }))}
                 disabled={targets.length === 0 || migrating}
               />
               <span className="text-xs text-fg-muted">

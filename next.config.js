@@ -1,4 +1,5 @@
 const path = require('path');
+const fs = require('fs');
 
 /**
  * Returns the http(s)/ws(s) origin of a URL string, or null if it can't be
@@ -173,14 +174,21 @@ const nextConfig = {
     },
   },
   async rewrites() {
+    const configuredOrigin = safeOrigin(process.env.NEXT_PUBLIC_BACKEND_HOST);
+    const inDocker = fs.existsSync('/.dockerenv');
     const backendOrigin =
       process.env.BACKEND_INTERNAL_URL ||
-      safeOrigin(process.env.NEXT_PUBLIC_BACKEND_HOST) ||
-      'http://localhost:4000';
+      (inDocker && (!configuredOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configuredOrigin))
+        ? 'http://backend:4000'
+        : configuredOrigin || 'http://localhost:4000');
     return [
       {
         source: '/api/:path*',
         destination: `${backendOrigin}/api/:path*`,
+      },
+      {
+        source: '/screenshots/:path*',
+        destination: `${backendOrigin}/screenshots/:path*`,
       },
     ];
   },

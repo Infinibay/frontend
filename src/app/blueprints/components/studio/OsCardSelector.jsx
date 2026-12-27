@@ -1,12 +1,11 @@
 'use client';
 
 import { Check } from 'lucide-react';
-import { OsIcon } from '@/components/common/OsBadge';
+import { OsIcon } from '@/components/common/OsIcon';
 import { OS_CARDS } from '../../lib/blueprint-model';
 
 /**
- * Visual OS selector cards — replaces the legacy plain dropdown.
- * Fully keyboard accessible and theme-safe via Harbor CSS tokens.
+ * Visual OS selector cards using shared OsIcon and semantic tokens.
  */
 export function OsCardSelector({ value, onChange, error }) {
   return (
@@ -25,28 +24,22 @@ export function OsCardSelector({ value, onChange, error }) {
               role="radio"
               aria-checked={selected}
               onClick={() => onChange(card.value)}
-              className={[
-                'group relative flex items-center gap-3 px-3.5 py-3 text-left transition-all duration-150',
-                'rounded-[var(--harbor-radius-md)] border outline-none',
-                'focus-visible:ring-2 focus-visible:ring-[rgb(var(--harbor-accent))]',
+              className={`group relative flex items-center gap-3 px-3.5 py-3 text-left transition-colors rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 selected
-                  ? 'border-[rgb(var(--harbor-accent))] bg-[rgb(var(--harbor-accent)/0.12)] shadow-[0_0_0_1px_rgb(var(--harbor-accent)/0.25)]'
-                  : 'border-[color:var(--harbor-border-subtle)] bg-[var(--harbor-surface-panel-muted)] hover:border-[color:var(--harbor-border-default)] hover:bg-[var(--harbor-state-hover)]',
-              ].join(' ')}
+                  ? 'border-accent bg-accent/15 text-fg'
+                  : 'border-border-subtle bg-surface-1 text-fg-muted hover:text-fg hover:border-border-strong'
+              }`}
             >
               <div
-                className={[
-                  'shrink-0 h-8 w-8 rounded-[var(--harbor-radius-sm)] flex items-center justify-center',
-                  selected
-                    ? 'bg-[rgb(var(--harbor-accent)/0.18)]'
-                    : 'bg-white/[0.04]',
-                ].join(' ')}
+                className={`shrink-0 h-8 w-8 rounded-md flex items-center justify-center ${
+                  selected ? 'bg-accent/15' : 'bg-surface-2'
+                }`}
               >
                 <OsIcon os={card.value} size={18} />
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-fg truncate leading-tight">
+                <div className="text-xs font-semibold text-fg truncate leading-tight">
                   {card.label}
                 </div>
                 <div className="text-[11px] text-fg-muted truncate mt-0.5">
@@ -57,9 +50,9 @@ export function OsCardSelector({ value, onChange, error }) {
               {selected ? (
                 <span
                   aria-hidden="true"
-                  className="shrink-0 h-5 w-5 rounded-full bg-[rgb(var(--harbor-accent))] text-white flex items-center justify-center"
+                  className="shrink-0 h-4 w-4 rounded-full bg-accent text-white flex items-center justify-center"
                 >
-                  <Check size={12} strokeWidth={2.75} />
+                  <Check size={10} strokeWidth={3} />
                 </span>
               ) : null}
             </button>

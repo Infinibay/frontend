@@ -1,4 +1,5 @@
-import { Badge, IconButton, Select } from '@infinibay/harbor';
+import { Badge, IconButton } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { Trash2 } from 'lucide-react';
 
 import { GrantEffect } from '@/gql/graphql';
@@ -37,7 +38,8 @@ export function createMemberColumns({
     header: 'Department role',
     width: 200,
     cell: ({ row }) =>
-    <Select
+    <StudioSelect
+      size="sm"
       value={pendingMemberRole[row.userId] ?? row.role}
       disabled={changingMemberRoleFor === row.userId}
       onChange={(v) => changeMemberRole(row, v)}

@@ -1,55 +1,58 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useSelector } from 'react-redux';
+import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Page,
   Alert,
   Button,
   ResponsiveStack,
-  Skeleton,
 } from '@infinibay/harbor';
 import { ArrowLeft, HardDrive } from 'lucide-react';
 
 import { PageHeader } from '@/components/common/PageHeader';
-import useFeatureFlag from '@/hooks/useFeatureFlag';
+import { usePageHeader } from '@/hooks/usePageHeader';
 
 export default function StorageDetailPage() {
   const router = useRouter();
-  const storageEnabled = useFeatureFlag('storage');
-  // Feature flags load lazily; wait until initialized before redirecting so a
-  // hard refresh / deep-link doesn't bounce enabled users on the fail-safe default.
-  const flagsInitialized = useSelector((state) => !!state.featureFlags?.initialized);
 
-  useEffect(() => {
-    if (flagsInitialized && !storageEnabled) {
-      router.replace('/desktops');
-    }
-  }, [flagsInitialized, storageEnabled, router]);
+  const helpConfig = useMemo(
+    () => ({
+      title: 'Storage Backend',
+      description: 'Inspect external storage mounts and cluster storage backends.',
+      icon: <HardDrive size={20} />,
+      sections: [
+        {
+          id: 'overview',
+          title: 'Storage pools',
+          content: 'Local host capacity and Smart Storage Reclaim are available on the main Storage page.',
+        },
+      ],
+    }),
+    [],
+  );
 
-  if (!flagsInitialized) {
-    return (
-      <Page>
-        <ResponsiveStack direction="col" gap={4}>
-          <Skeleton height={130} />
-          <Skeleton height={180} />
-        </ResponsiveStack>
-      </Page>
-    );
-  }
-
-  if (!storageEnabled) {
-    return null;
-  }
+  usePageHeader(
+    {
+      breadcrumbs: [
+        { label: 'Home', href: '/overview' },
+        { label: 'Storage', href: '/storage' },
+        { label: 'Backend', isCurrent: true },
+      ],
+      actions: [],
+      helpConfig,
+      helpTooltip: 'Storage help',
+    },
+    [helpConfig],
+  );
 
   return (
-    <Page>
-      <ResponsiveStack direction="col" gap={4}>
+    <Page size="lg" gap="lg">
+      <ResponsiveStack direction="col" gap={5}>
         <PageHeader
-          title="Storage backend"
+          title="Storage Backend"
           count="not connected"
-          description="External storage backends are not wired to the backend yet."
+          description="External storage backend configuration is planned for a future release."
           secondary={
             <Button
               size="sm"
@@ -57,18 +60,20 @@ export default function StorageDetailPage() {
               icon={<ArrowLeft size={14} />}
               onClick={() => router.push('/storage')}
             >
-              Back
+              Back to Storage
             </Button>
           }
         />
 
-        <Alert
-          tone="warning"
-          icon={<HardDrive size={14} />}
-          title="Storage backend required"
-        >
-          This route intentionally avoids the old preview-only connection test. Production storage needs backend models for mounts, credentials, quotas, health checks, and assignment workflows first.
-        </Alert>
+        <div className="studio-card p-5">
+          <Alert
+            tone="warning"
+            icon={<HardDrive size={14} />}
+            title="Storage backend required"
+          >
+            External mount credentials, cloud buckets, and per-department storage quota policies are planned for a future release. Use the main Storage page to inspect active host pools and run Smart Storage Reclaim.
+          </Alert>
+        </div>
       </ResponsiveStack>
     </Page>
   );

@@ -19,7 +19,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
   Dialog,
   DialogTitle,
   DialogBody,
@@ -143,6 +142,7 @@ export default function DepartmentScriptsPage({ embedded = false }) {
     !departmentId && departmentsResolved && !departmentsLoading;
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [assignedQuery, setAssignedQuery] = useState('');
   const [showAssignDialog, setShowAssignDialog] = useState(false);
   const [unassignConfirm, setUnassignConfirm] = useState(null);
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
@@ -346,26 +346,53 @@ export default function DepartmentScriptsPage({ embedded = false }) {
   }
 
   const assigned = deptScriptsData?.departmentScripts || [];
+  const filteredAssigned = assigned.filter(
+    (s) =>
+      !assignedQuery.trim() ||
+      s.name.toLowerCase().includes(assignedQuery.toLowerCase()) ||
+      s.description?.toLowerCase().includes(assignedQuery.toLowerCase()),
+  );
 
   return (
     <Wrapper>
       {headerRegistration}
-      <Card
-        variant="default"
-        leadingIcon={<FileCode size={18} />}
-        leadingIconTone="fuchsia"
-        title="Assigned scripts"
-        description={`${assigned.length} script${assigned.length === 1 ? '' : 's'} available to machines in this department.`}
-        actions={
-          <Button
-            variant="primary"
-            icon={<Plus size={14} />}
-            onClick={() => setShowAssignDialog(true)}
-          >
-            Assign script
-          </Button>
-        }
-      >
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+              <FileCode size={17} />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-fg">Department Scripts</h2>
+              <p className="text-xs text-fg-muted mt-0.5">
+                {assigned.length} script{assigned.length === 1 ? '' : 's'} assigned to desktops in this department.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {assigned.length > 0 ? (
+              <div className="relative w-52">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle pointer-events-none" />
+                <input
+                  value={assignedQuery}
+                  onChange={(e) => setAssignedQuery(e.target.value)}
+                  placeholder="Filter scripts…"
+                  className="w-full h-8 rounded-md border border-border-default bg-surface-1 pl-8 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+                />
+              </div>
+            ) : null}
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus size={14} />}
+              onClick={() => setShowAssignDialog(true)}
+            >
+              Assign script
+            </Button>
+          </div>
+        </div>
+
         <div className="relative">
           {deptScriptsLoading && assigned.length === 0 ? (
             <LoadingOverlay fill label="Loading scripts…" />
@@ -394,19 +421,25 @@ export default function DepartmentScriptsPage({ embedded = false }) {
             </Alert>
           ) : null}
           {!deptScriptsLoading && !deptScriptsError && assigned.length === 0 ? (
-            <ResponsiveStack direction="col" gap={2} align="center">
+            <div className="py-8 flex flex-col items-center gap-2 text-xs text-fg-muted">
               <IconTile
                 icon={<FileCode size={18} />}
                 tone="neutral"
                 size="lg"
               />
               <span>No scripts assigned to this department yet</span>
-            </ResponsiveStack>
+            </div>
           ) : null}
 
-          {assigned.length > 0 ? (
+          {!deptScriptsLoading && !deptScriptsError && assigned.length > 0 && filteredAssigned.length === 0 ? (
+            <p className="text-xs text-fg-muted py-6 text-center">
+              No assigned scripts match &ldquo;{assignedQuery}&rdquo;.
+            </p>
+          ) : null}
+
+          {filteredAssigned.length > 0 ? (
             <ResponsiveStack direction="col" gap={2}>
-              {assigned.map((script) => (
+              {filteredAssigned.map((script) => (
                 <ScriptListItem
                   key={script.id}
                   script={script}
@@ -458,7 +491,7 @@ export default function DepartmentScriptsPage({ embedded = false }) {
             </ResponsiveStack>
           ) : null}
         </div>
-      </Card>
+      </div>
 
       <Drawer
         open={showAssignDialog}

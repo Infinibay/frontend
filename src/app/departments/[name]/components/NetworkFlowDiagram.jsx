@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import {
   Badge,
-  Card,
   Dialog,
   DialogTitle,
   DialogDescription,
@@ -74,27 +73,21 @@ const FlowNode = ({ icon, label, status, isOk, details, info }) => {
         <DialogDescription>{info.description}</DialogDescription>
         <DialogBody>
         <ResponsiveStack direction="col" gap={3}>
-          <Card
-            variant="default"
-            spotlight={false}
-            glow={false}
-            leadingIcon={<HelpCircle size={18} />}
-            leadingIconTone="sky"
-            title="What it does"
-          >
-            {info.whatItDoes}
-          </Card>
+          <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-3.5 space-y-1 text-xs">
+            <div className="font-bold text-fg flex items-center gap-1.5">
+              <HelpCircle size={14} className="text-sky-400" />
+              <span>What it does</span>
+            </div>
+            <div className="text-fg-muted">{info.whatItDoes}</div>
+          </div>
           {!isOk ? (
-            <Card
-              variant="default"
-              spotlight={false}
-              glow={false}
-              leadingIcon={<XCircle size={18} />}
-              leadingIconTone="rose"
-              title="Impact"
-            >
-              {info.ifFails}
-            </Card>
+            <div className="rounded-lg border border-danger/30 bg-danger/10 p-3.5 space-y-1 text-xs">
+              <div className="font-bold text-danger flex items-center gap-1.5">
+                <XCircle size={14} />
+                <span>Impact</span>
+              </div>
+              <div className="text-fg-muted">{info.ifFails}</div>
+            </div>
           ) : null}
           {details && details.length > 0 ? (
             <PropertyList
@@ -151,40 +144,23 @@ const NetworkFlowDiagram = ({ diagnostics }) => {
   const allOk = flowStatus.bridge.ok && flowStatus.dnsmasq.ok && flowStatus.nat.ok;
 
   return (
-    <Card
-      variant="default"
-      spotlight={false}
-      glow={false}
-      leadingIcon={<Network size={18} />}
-      leadingIconTone="sky"
-      title={
-        <ResponsiveStack direction="row" gap={2} align="center">
-          <span>Network flow</span>
-          <Tooltip content="This diagram shows the path network traffic takes from your desktops to the internet. Click on each component to see details.">
-            <span>
-              <HelpCircle size={12} />
-            </span>
-          </Tooltip>
-        </ResponsiveStack>
-      }
-      footer={
-        <ResponsiveStack direction="row" gap={4} align="center" justify="center" wrap>
-          <ResponsiveStack direction="row" gap={1} align="center">
-            <CheckCircle size={10} />
-            <span>Working</span>
-          </ResponsiveStack>
-          <ResponsiveStack direction="row" gap={1} align="center">
-            <XCircle size={10} />
-            <span>Issue detected</span>
-          </ResponsiveStack>
-          <span>Click the help icon on any node for details</span>
-        </ResponsiveStack>
-      }
-    >
+    <div className="studio-card p-5 space-y-4">
+      <div className="flex items-center gap-2 text-sm font-bold text-fg">
+        <div className="h-8 w-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+          <Network size={15} />
+        </div>
+        <span>Network flow</span>
+        <Tooltip content="This diagram shows the path network traffic takes from your desktops to the internet. Click on each component to see details.">
+          <span className="text-fg-subtle">
+            <HelpCircle size={12} />
+          </span>
+        </Tooltip>
+      </div>
+
       <ResponsiveStack direction="row" gap={3} align="center" justify="center" wrap>
         <ResponsiveStack direction="col" gap={2} align="center">
           <IconTile icon={<Monitor size={18} />} tone="neutral" size="lg" />
-          <span>VMs</span>
+          <span className="text-xs text-fg-muted">VMs</span>
         </ResponsiveStack>
 
         <FlowConnector />
@@ -228,13 +204,23 @@ const NetworkFlowDiagram = ({ diagnostics }) => {
             tone={allOk ? 'sky' : 'neutral'}
             size="lg"
           />
-          <span>Internet</span>
+          <span className="text-xs text-fg-muted">Internet</span>
           <Badge tone={allOk ? 'info' : 'neutral'}>
             {allOk ? 'Reachable' : 'Blocked'}
           </Badge>
         </ResponsiveStack>
       </ResponsiveStack>
-    </Card>
+
+      <div className="pt-3 border-t border-border-subtle flex flex-wrap items-center justify-center gap-4 text-[11px] text-fg-muted">
+        <span className="inline-flex items-center gap-1">
+          <CheckCircle size={10} className="text-success" /> Working
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <XCircle size={10} className="text-danger" /> Issue detected
+        </span>
+        <span>Click the help icon on any node for details</span>
+      </div>
+    </div>
   );
 };
 

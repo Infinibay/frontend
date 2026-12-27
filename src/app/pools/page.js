@@ -9,103 +9,76 @@ import {
   Button,
   IconButton,
   ResponsiveStack,
-  Select } from
-'@infinibay/harbor';
-import { Plus, RefreshCcw } from 'lucide-react';
+} from '@infinibay/harbor';
+import { Building2, Layers, Plus, RefreshCcw } from 'lucide-react';
 
 import client from '@/apollo-client';
 import { PageHeader } from '@/components/common/PageHeader';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { fetchVms } from '@/state/slices/vms';
 import { fetchTemplates } from '@/state/slices/templates';
 import { createDebugger } from '@/utils/debug';
 
-import { POOLS_QUERY, DELETE_POOL } from './_components/pools-gql';
-import { IDLE_STATUSES } from './_components/pool-helpers';
+import { POOLS_QUERY, SCALE_POOL, DELETE_POOL } from './_components/pools-gql';
+import { computePoolSlots } from './_components/pool-helpers';
 import { HELP_CONFIG } from './_components/help-config';
-import { createPoolColumns, poolRowActions } from './_components/pool-columns';
 import { PoolsList } from './_components/pools-list';
-import { NewPoolDialog } from './_components/new-pool-dialog';
-import { ScalePoolDialog } from './_components/scale-pool-dialog';
+import { PoolEditorModal } from './_components/pool-editor-modal';
 import { DeletePoolDialog } from './_components/delete-pool-dialog';
 
 const debug = createDebugger('frontend:pages:pools');
-
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
 
 export default function PoolsListPage() {
   const router = useRouter();
   const [pools, setPools] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [scaleTarget, setScaleTarget] = useState(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingPool, setEditingPool] = useState(null);
   const [poolToDelete, setPoolToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [scalingPoolId, setScalingPoolId] = useState(null);
   const [deptFilter, setDeptFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
 
   const departments = useSelector((s) => s.departments?.items ?? []);
   const templates = useSelector((s) => s.templates?.items ?? []);
 
-  // Blueprints (templates) are not part of init.js's deferred preload, so a
-  // direct navigation to /pools would otherwise leave the New Pool dialog's
-  // Blueprint picker empty and the list's Blueprint column showing raw ids.
-  // Warm the slice the same way we keep the VM inventory warm.
   const { isLoading: templatesLoading } = useEnsureData('templates', fetchTemplates, {
     strategy: LOADING_STRATEGIES.BACKGROUND,
-    ttl: 5 * 60 * 1000
+    ttl: 5 * 60 * 1000,
   });
+
   const deptNameById = useMemo(
     () => Object.fromEntries(departments.map((d) => [d.id, d.name])),
-    [departments]
+    [departments],
   );
-  const templateNameById = useMemo(
-    () => Object.fromEntries(templates.map((t) => [t.id, t.name])),
-    [templates]
+  const templateById = useMemo(
+    () => Object.fromEntries(templates.map((t) => [t.id, t])),
+    [templates],
   );
 
-  // Pull the VM inventory so we can show how many desktops are actually
-  // running vs idle per pool (currentSize alone doesn't tell utilization).
-  const { data: vms } = useEnsureData('vms', fetchVms, {
+  // Pull VM inventory so we can compute assigned (in use) vs unused ready counts per pool.
+  const { data: vms, refresh: refreshVms } = useEnsureData('vms', fetchVms, {
     strategy: LOADING_STRATEGIES.BACKGROUND,
     ttl: 30 * 1000,
-    transform: (data) => data.items || data || []
+    transform: (data) => data.items || data || [],
   });
-
-  const runningByPool = useMemo(() => {
-    const acc = {};
-    (vms || []).forEach((m) => {
-      if (!m.poolId || m.status === 'archived') return;
-      if (!acc[m.poolId]) acc[m.poolId] = { running: 0, idle: 0 };
-      if (m.status === 'running') acc[m.poolId].running += 1;
-      else if (IDLE_STATUSES.includes(m.status)) acc[m.poolId].idle += 1;
-    });
-    return acc;
-  }, [vms]);
 
   const fetchPools = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const { data, error } = await client.query({
+      const { data, error: gqlErr } = await client.query({
         query: POOLS_QUERY,
-        fetchPolicy: 'network-only'
+        fetchPolicy: 'network-only',
       });
-      // errorPolicy:'all' (apollo-client.js) RESOLVES a GraphQL error instead of
-      // throwing, so the catch below never fires for one. On a silent poll that
-      // resolved with an error or no list, keep the last-good table instead of
-      // blanking it. Guard on `!data?.pools` (undefined), NOT empty array, so a
-      // genuine "all pools deleted" still shows the EmptyState.
-      if (silent && (error || !data?.pools)) return;
+      if (silent && (gqlErr || !data?.pools)) return;
       setPools(data?.pools ?? []);
       setError(null);
     } catch (err) {
       debug.error('fetch', err);
-      // Only surface a persistent error on a foreground load; a failed silent
-      // poll shouldn't blow away an already-rendered table.
       if (!silent) {
         setError(err);
         toast.error(`Failed to load pools: ${err.message}`);
@@ -119,215 +92,226 @@ export default function PoolsListPage() {
     fetchPools();
   }, [fetchPools]);
 
-  // Background refill spins desktops up/down, so keep currentSize fresh
-  // while the operator has the list open.
+  // Background refill spins desktops up/down, so refresh quietly on an interval.
   useEffect(() => {
     const interval = setInterval(() => fetchPools({ silent: true }), 20000);
     return () => clearInterval(interval);
   }, [fetchPools]);
 
-  // Live pool updates: realTimeReduxService refetches the Apollo cache on
-  // backend 'pools' websocket events and broadcasts this CustomEvent, letting
-  // us refresh instantly (create/scale/delete) instead of waiting for the
-  // 20s poll. Silent so it doesn't flash the loading state.
+  // Instant updates from realTimeReduxService pool events.
   useEffect(() => {
     const onPoolsChanged = () => fetchPools({ silent: true });
     window.addEventListener('infinibay:pools:changed', onPoolsChanged);
-    return () =>
-      window.removeEventListener('infinibay:pools:changed', onPoolsChanged);
+    return () => window.removeEventListener('infinibay:pools:changed', onPoolsChanged);
   }, [fetchPools]);
 
-  const runMutation = useCallback(
-    async (mutation, variables, successMsg) => {
+  const handleQuickScale = useCallback(
+    async (pool, delta) => {
+      const { ready, assigned } = computePoolSlots(pool, vms);
+      if (delta < 0 && (ready <= 0 || pool.currentSize <= assigned)) {
+        toast.warning('No unused ready desktops left — assigned sessions cannot be removed');
+        return;
+      }
+      const nextTarget = Math.max(assigned, Math.min(pool.sizeMax, pool.currentSize + delta));
+      if (nextTarget === pool.currentSize) return;
+
+      setScalingPoolId(pool.id);
       try {
-        const { data } = await client.mutate({ mutation, variables });
-        const first = data && Object.values(data)[0];
-        if (first && typeof first === 'object' && first.success === false) {
-          throw new Error(first.error || 'mutation failed');
+        const { data } = await client.mutate({
+          mutation: SCALE_POOL,
+          variables: { id: pool.id, targetSize: nextTarget },
+        });
+        const res = data?.scalePool;
+        if (res && res.success === false) {
+          throw new Error(res.error || 'Could not scale pool');
         }
-        toast.success(successMsg);
-        fetchPools();
+        toast.success(
+          delta > 0
+            ? `Adding 1 ready desktop to "${pool.name}" (${nextTarget}/${pool.sizeMax})`
+            : `Removing 1 unused ready desktop from "${pool.name}" (${nextTarget}/${pool.sizeMax})`,
+        );
+        await fetchPools({ silent: true });
+        refreshVms();
       } catch (err) {
-        toast.error(err.message);
+        toast.error(err?.message || 'Could not scale pool');
+      } finally {
+        setScalingPoolId(null);
       }
     },
-    [fetchPools]
+    [vms, fetchPools, refreshVms],
   );
 
   const filteredPools = useMemo(
     () =>
-    pools.filter((p) => {
-      if (deptFilter !== 'all' && p.departmentId !== deptFilter) return false;
-      if (typeFilter !== 'all' && String(p.type).toUpperCase() !== typeFilter) return false;
-      return true;
-    }),
-    [pools, deptFilter, typeFilter]
+      pools.filter((p) => {
+        if (deptFilter !== 'all' && p.departmentId !== deptFilter) return false;
+        if (typeFilter !== 'all' && String(p.type).toUpperCase() !== typeFilter) return false;
+        return true;
+      }),
+    [pools, deptFilter, typeFilter],
   );
 
   const totalDesktops = useMemo(() => pools.reduce((n, p) => n + p.currentSize, 0), [pools]);
-  const totalRunning = useMemo(
-    () => Object.values(runningByPool).reduce((n, x) => n + x.running, 0),
-    [runningByPool]
+  const totalReady = useMemo(
+    () => pools.reduce((n, p) => n + computePoolSlots(p, vms).ready, 0),
+    [pools, vms],
   );
 
-  const countText = pools.length === 0
-    ? null
-    : [
-      `${pools.length} pool${pools.length !== 1 ? 's' : ''}`,
-      `${totalDesktops} desktop${totalDesktops !== 1 ? 's' : ''}`,
-      totalRunning > 0 ? `${totalRunning} running` : null].
-      filter(Boolean).join(' · ');
+  const countText =
+    pools.length === 0
+      ? null
+      : [
+          `${pools.length} pool${pools.length !== 1 ? 's' : ''}`,
+          `${totalDesktops} desktop${totalDesktops !== 1 ? 's' : ''}`,
+          totalReady > 0 ? `${totalReady} ready` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
-  // title is intentionally omitted: the in-page <PageHeader> renders the page
-  // <h1> (with count + controls). Setting it here too would make GlobalHeader
-  // emit a duplicate <h1>. We still drive breadcrumbs + help from this hook.
+  // Omit `title` because <PageHeader> renders the page H1.
   usePageHeader(
     {
       breadcrumbs: [
         { label: 'Home', href: '/' },
-        { label: 'Pools', isCurrent: true }],
-
+        { label: 'Desktop Pools', isCurrent: true },
+      ],
       actions: [],
       helpConfig: HELP_CONFIG,
-      helpTooltip: 'Pools help'
+      helpTooltip: 'Desktop Pools help',
     },
-    []
-  );
-
-  const columns = useMemo(
-    () =>
-    createPoolColumns({
-      deptNameById,
-      templateNameById,
-      runningByPool,
-      runMutation,
-      onScale: setScaleTarget,
-      onDelete: setPoolToDelete
-    }),
-    [deptNameById, templateNameById, runningByPool, runMutation]
-  );
-
-  // Right-click menu shares the exact same action descriptors as each row's
-  // kebab (see poolRowActions), so the two surfaces cannot drift.
-  const buildRowMenu = useCallback(
-    (row) =>
-    poolRowActions({
-      row,
-      onScale: setScaleTarget,
-      onDelete: setPoolToDelete,
-      runMutation
-    }),
-    [runMutation]
+    [],
   );
 
   const hasFilters = deptFilter !== 'all' || typeFilter !== 'all';
+
+  const openCreate = () => {
+    setEditingPool(null);
+    setEditorOpen(true);
+  };
+
+  const openEdit = (pool) => {
+    setEditingPool(pool);
+    setEditorOpen(true);
+  };
+
+  const editingAssignedCount = useMemo(
+    () => (editingPool ? computePoolSlots(editingPool, vms).assigned : 0),
+    [editingPool, vms],
+  );
 
   return (
     <Page>
       <ResponsiveStack direction="col" gap={4}>
         <PageHeader
-          title="Pools"
+          title="Desktop Pools"
           count={countText}
+          description="Ready-to-claim workstations that scale automatically and sleep when idle."
           secondary={
-          <IconButton
-            size="sm"
-            variant="ghost"
-            label="Refresh"
-            icon={<RefreshCcw size={14} />}
-            onClick={() => fetchPools()}
-            disabled={loading} />
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label="Refresh"
+              icon={<RefreshCcw size={14} />}
+              onClick={() => {
+                fetchPools();
+                refreshVms();
+              }}
+              disabled={loading}
+            />
           }
           primary={
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus size={14} />}
-            onClick={() => setDialogOpen(true)}>
-
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={openCreate}
+            >
               New Pool
             </Button>
           }
           filters={
-          pools.length > 0 ?
-          <>
-                <div className="w-full sm:w-[180px]">
-                  <Select
-                aria-label="Filter by department"
-                value={deptFilter}
-                onChange={setDeptFilter}
-                options={[
-                { value: 'all', label: 'All departments' },
-                ...departments.map((d) => ({ value: d.id, label: d.name }))]
-                } />
-
+            pools.length > 0 ? (
+              <>
+                <div className="w-full sm:w-[200px]">
+                  <StudioSelect
+                    size="sm"
+                    ariaLabel="Filter by department"
+                    value={deptFilter}
+                    onChange={setDeptFilter}
+                    options={[
+                      { value: 'all', label: 'All departments', icon: <Building2 size={13} /> },
+                      ...departments.map((d) => ({
+                        value: d.id,
+                        label: d.name,
+                        icon: <Building2 size={13} />,
+                      })),
+                    ]}
+                  />
                 </div>
-                <div className="w-full sm:w-[170px]">
-                  <Select
-                aria-label="Filter by pool type"
-                value={typeFilter}
-                onChange={setTypeFilter}
-                options={[
-                { value: 'all', label: 'All types' },
-                { value: 'PERSISTENT', label: 'Persistent' },
-                { value: 'NON_PERSISTENT', label: 'Non-persistent' }]
-                } />
-
+                <div className="w-full sm:w-[190px]">
+                  <StudioSelect
+                    size="sm"
+                    ariaLabel="Filter by pool type"
+                    value={typeFilter}
+                    onChange={setTypeFilter}
+                    options={[
+                      { value: 'all', label: 'All types', icon: <Layers size={13} /> },
+                      { value: 'PERSISTENT', label: 'Persistent' },
+                      { value: 'NON_PERSISTENT', label: 'Non-persistent' },
+                    ]}
+                  />
                 </div>
-                {hasFilters ?
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setDeptFilter('all');
-                setTypeFilter('all');
-              }}>
+                {hasFilters ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setDeptFilter('all');
+                      setTypeFilter('all');
+                    }}
+                  >
                     Clear
-                  </Button> :
-            null}
-              </> :
-          null
-          } />
-
+                  </Button>
+                ) : null}
+              </>
+            ) : null
+          }
+        />
 
         <PoolsList
           error={error}
           pools={pools}
           loading={loading}
           filteredPools={filteredPools}
-          columns={columns}
+          vms={vms || []}
+          deptNameById={deptNameById}
+          templateById={templateById}
+          scalingPoolId={scalingPoolId}
           hasBlueprints={templatesLoading || templates.length > 0}
           onRetry={() => fetchPools()}
-          onNew={() => setDialogOpen(true)}
-          onCreateBlueprint={() => router.push('/blueprints/new')}
+          onNew={openCreate}
+          onCreateBlueprint={() => router.push('/blueprints')}
           onClearFilters={() => {
             setDeptFilter('all');
             setTypeFilter('all');
           }}
-          onRowClick={(r) => router.push(`/pools/${r.id}`)}
-          buildRowMenu={buildRowMenu} />
-
+          onEdit={openEdit}
+          onInspect={(pool) => router.push(`/pools/${pool.id}`)}
+          onQuickScale={handleQuickScale}
+        />
       </ResponsiveStack>
 
-      {dialogOpen &&
-      <NewPoolDialog
-        onClose={() => setDialogOpen(false)}
-        onCreated={() => {
-          setDialogOpen(false);
+      <PoolEditorModal
+        open={editorOpen}
+        pool={editingPool}
+        assignedCount={editingAssignedCount}
+        onClose={() => setEditorOpen(false)}
+        onSaved={() => {
           fetchPools();
-        }} />
-
-      }
-
-      {scaleTarget &&
-      <ScalePoolDialog
-        pool={scaleTarget}
-        onClose={() => setScaleTarget(null)}
-        onScaled={() => {
-          setScaleTarget(null);
-          fetchPools();
-        }} />
-
-      }
+          refreshVms();
+        }}
+        onRequestDelete={(pool) => setPoolToDelete(pool)}
+      />
 
       <DeletePoolDialog
         pool={poolToDelete}
@@ -336,19 +320,12 @@ export default function PoolsListPage() {
         onConfirm={async () => {
           const target = poolToDelete;
           if (!target) return;
-          // Backend archives every member desktop sequentially before it
-          // returns, so keep the dialog open with a busy Delete button until
-          // the mutation resolves — then close on success, stay open on error.
           setDeleting(true);
           try {
             const { data } = await client.mutate({
               mutation: DELETE_POOL,
-              variables: { id: target.id }
+              variables: { id: target.id },
             });
-            // deletePool resolves to a plain `Boolean!` — a `false` result means
-            // the delete did not happen (and no error was thrown), so treat it as
-            // a failure. A SuccessType-style envelope is also tolerated in case
-            // the schema grows one later.
             const first = data && Object.values(data)[0];
             if (
               first === false ||
@@ -356,16 +333,17 @@ export default function PoolsListPage() {
             ) {
               throw new Error((first && first.error) || 'Failed to delete pool');
             }
-            toast.success('Pool deleted');
+            toast.success(`Pool "${target.name}" deleted`);
             setPoolToDelete(null);
             fetchPools();
+            refreshVms();
           } catch (err) {
             toast.error(err.message);
           } finally {
             setDeleting(false);
           }
-        }} />
-
-    </Page>);
-
+        }}
+      />
+    </Page>
+  );
 }

@@ -18,7 +18,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
   CodeBlock,
   LoadingOverlay,
   Page,
@@ -277,38 +276,40 @@ export default function ScriptDetailPage() {
 
         <TabPanel value="overview">
           <ResponsiveStack direction="col" gap={4}>
-            <Card
-              variant="default"
-              leadingIcon={<FileCode size={18} />}
-              leadingIconTone="fuchsia"
-              title={script.name}
-              description={
-                script.description || 'No description provided'
-              }
-            >
-              <ResponsiveStack direction="col" gap={3}>
-                {script.tags?.length ? (
-                  <ResponsiveStack direction="row" gap={1} wrap>
-                    {script.tags.map((tag) => (
-                      <Badge
-                        key={tag}
-                        tone="neutral"
-                        icon={<TagIcon size={10} />}
-                      >
-                        {tag}
-                      </Badge>
-                    ))}
-                  </ResponsiveStack>
-                ) : null}
-                <PropertyList items={metadataItems} variant="cards" />
-              </ResponsiveStack>
-            </Card>
+            <div className="studio-card p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                  <FileCode size={17} />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-fg">{script.name}</h2>
+                  <p className="text-xs text-fg-muted mt-0.5">
+                    {script.description || 'No description provided'}
+                  </p>
+                </div>
+              </div>
+              {script.tags?.length ? (
+                <ResponsiveStack direction="row" gap={1} wrap>
+                  {script.tags.map((tag) => (
+                    <Badge
+                      key={tag}
+                      tone="neutral"
+                      icon={<TagIcon size={10} />}
+                    >
+                      {tag}
+                    </Badge>
+                  ))}
+                </ResponsiveStack>
+              ) : null}
+              <PropertyList items={metadataItems} variant="cards" />
+            </div>
 
-            <Card variant="default" title="Configuration">
+            <div className="studio-card p-5 space-y-3">
+              <h3 className="text-sm font-bold text-fg">Configuration</h3>
               <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={4}>
                 {osList.length > 0 ? (
                   <ResponsiveStack direction="col" gap={2}>
-                    <strong>Operating systems</strong>
+                    <strong className="text-xs text-fg-subtle">Operating systems</strong>
                     <ResponsiveStack direction="row" gap={1} wrap>
                       {osList.map((os) => (
                         <Badge
@@ -330,7 +331,7 @@ export default function ScriptDetailPage() {
                 ) : null}
 
                 <ResponsiveStack direction="col" gap={2}>
-                  <strong>Shell type</strong>
+                  <strong className="text-xs text-fg-subtle">Shell type</strong>
                   <ResponsiveStack direction="row" gap={1}>
                     <Badge tone="neutral" icon={<Terminal size={10} />}>
                       {script.shell}
@@ -340,7 +341,7 @@ export default function ScriptDetailPage() {
 
                 {script.hasInputs ? (
                   <ResponsiveStack direction="col" gap={2}>
-                    <strong>Script inputs</strong>
+                    <strong className="text-xs text-fg-subtle">Script inputs</strong>
                     <ResponsiveStack direction="row" gap={1}>
                       <Badge tone="neutral">
                         {inputCount} input
@@ -350,27 +351,27 @@ export default function ScriptDetailPage() {
                   </ResponsiveStack>
                 ) : null}
               </ResponsiveGrid>
-            </Card>
+            </div>
 
             {script.hasInputs && script.parsedInputs?.length ? (
-              <Card
-                variant="default"
-                title="Script inputs"
-                description="Parameters requested when running this script"
-              >
+              <div className="studio-card p-5 space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-fg">Script inputs</h3>
+                  <p className="text-xs text-fg-muted mt-0.5">
+                    Parameters requested when running this script
+                  </p>
+                </div>
                 <ResponsiveStack direction="col" gap={2}>
                   {script.parsedInputs.map((input, index) => (
-                    <Card
+                    <div
                       key={`${input.name}-${index}`}
-                      variant="default"
-                      spotlight={false}
-                      glow={false}
+                      className="rounded-lg border border-border-subtle bg-surface-1/60 p-3"
                     >
                       <ResponsiveGrid columns={{ base: 1, md: 4 }} gap={3}>
                         <ResponsiveStack direction="col" gap={1}>
-                          <strong>{input.label || input.name}</strong>
+                          <strong className="text-xs text-fg">{input.label || input.name}</strong>
                           {input.description ? (
-                            <span>{input.description}</span>
+                            <span className="text-xs text-fg-muted">{input.description}</span>
                           ) : null}
                         </ResponsiveStack>
                         <Badge tone="neutral">{input.type}</Badge>
@@ -378,23 +379,24 @@ export default function ScriptDetailPage() {
                           {input.required ? 'Required' : 'Optional'}
                         </Badge>
                         {input.default ? (
-                          <code>{input.default}</code>
+                          <code className="font-mono text-xs text-fg">{input.default}</code>
                         ) : (
-                          <span>—</span>
+                          <span className="text-xs text-fg-subtle">—</span>
                         )}
                       </ResponsiveGrid>
-                    </Card>
+                    </div>
                   ))}
                 </ResponsiveStack>
-              </Card>
+              </div>
             ) : null}
 
-            <Card variant="default" title="Script content">
+            <div className="studio-card p-5 space-y-3">
+              <h3 className="text-sm font-bold text-fg">Script content</h3>
               <CodeBlock
                 lang={script.shell || 'bash'}
                 code={scriptBody || '# No content available'}
               />
-            </Card>
+            </div>
           </ResponsiveStack>
         </TabPanel>
 

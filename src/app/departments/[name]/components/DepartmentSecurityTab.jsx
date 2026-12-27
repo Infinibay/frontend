@@ -25,7 +25,6 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
   DataTable,
   Dialog,
   DialogBody,
@@ -194,25 +193,34 @@ function PolicyEditor({ open, onClose, department, onSaved }) {
                 const Icon = c.icon;
                 const active = c.id === config;
                 return (
-                  <Card
+                  <button
                     key={c.id}
-                    variant="default"
-                    spotlight={false}
-                    glow={false}
-                    interactive
-                    selected={active}
-                    leadingIcon={<Icon size={16} />}
-                    leadingIconTone={c.risky ? 'amber' : 'sky'}
-                    title={
-                      <ResponsiveStack direction="row" gap={2} align="center">
-                        <span>{c.header}</span>
-                        {c.risky ? <Badge tone="warning">Caution</Badge> : null}
-                        {active ? <Check size={12} /> : null}
-                      </ResponsiveStack>
-                    }
-                    description={c.description}
+                    type="button"
                     onClick={() => setConfig(c.id)}
-                  />
+                    className={`w-full text-left rounded-lg border p-3.5 transition-colors flex items-start gap-3 ${
+                      active
+                        ? 'border-accent bg-accent/10'
+                        : 'border-border-subtle bg-surface-1 hover:border-border-strong'
+                    }`}
+                  >
+                    <div
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        c.risky
+                          ? 'bg-warning/15 text-warning'
+                          : 'bg-accent/15 text-accent'
+                      }`}
+                    >
+                      <Icon size={15} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-fg">{c.header}</span>
+                        {c.risky ? <Badge tone="warning">Caution</Badge> : null}
+                        {active ? <Check size={12} className="text-accent" /> : null}
+                      </div>
+                      <p className="text-xs text-fg-muted mt-0.5 leading-relaxed">{c.description}</p>
+                    </div>
+                  </button>
                 );
               })}
             </ResponsiveStack>
@@ -368,6 +376,7 @@ const DepartmentSecurityTab = ({ department, desktopCount = 0 }) => {
   const [packOpen, setPackOpen] = useState(false);
   const [applyingPack, setApplyingPack] = useState(false);
   const [applyingModeId, setApplyingModeId] = useState(null);
+  const [previewModeId, setPreviewModeId] = useState(null);
   const [pendingRiskyMode, setPendingRiskyMode] = useState(null);
   const [createState, setCreateState] = useState({ open: false, direction: 'IN' });
   const [policyOpen, setPolicyOpen] = useState(false);
@@ -440,12 +449,12 @@ const DepartmentSecurityTab = ({ department, desktopCount = 0 }) => {
     const mode = QUICK_MODES.find((m) => m.id === modeId);
     if (!mode || applyingModeId) return;
     const isActive = policyKey === mode.policy && policyCfgId === mode.config;
-    if (isActive) return;
-    if (mode.risky) {
-      setPendingRiskyMode(mode);
+    if (isActive) {
+      setPreviewModeId(null);
       return;
     }
-    applyQuickMode(mode);
+    // Never auto-apply on click: preview mode impact & rule conflicts first
+    setPreviewModeId((prev) => (prev === modeId ? null : modeId));
   };
 
   const handleApplyPack = async (template, previewRules) => {
@@ -825,80 +834,153 @@ const DepartmentSecurityTab = ({ department, desktopCount = 0 }) => {
   return (
     <>
       <ResponsiveStack direction="col" gap={4}>
-        {/* 1. Compact Posture Bar */}
-        <Card variant="default" spotlight={false} glow={false}>
-          <ResponsiveStack direction="col" gap={2.5}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={posture.badgeTone} icon={<PostureIcon size={12} />}>
-                  {posture.status}
-                </Badge>
-                <SegmentedControl
-                  size="sm"
-                  value={activeQuickMode}
-                  onChange={handleQuickModeSelect}
-                  items={QUICK_MODES.map((m) => ({
-                    value: m.id,
-                    label: applyingModeId === m.id ? 'Applying…' : m.label,
-                  }))}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<SlidersHorizontal size={13} />}
-                  disabled={busy}
-                  onClick={() => setPolicyOpen(true)}
-                >
-                  Fine-tune
-                </Button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Layers size={13} />}
-                  disabled={busy}
-                  onClick={() => setPackOpen(true)}
-                >
-                  Apply pack
-                </Button>
-                <SegmentedControl
-                  size="sm"
-                  value={viewMode}
-                  onChange={setViewMode}
-                  items={[
-                    { value: 'simple', label: 'Simple', icon: <Columns2 size={12} /> },
-                    { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
-                  ]}
-                />
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Plus size={14} />}
-                  disabled={busy}
-                  onClick={() => setCreateState({ open: true, direction: 'IN' })}
-                >
-                  Add rule
-                </Button>
-              </div>
+        {/* 1. Compact Posture Bar with Preview & Conflict Check */}
+        <div className="studio-card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={posture.badgeTone} icon={<PostureIcon size={12} />}>
+                {posture.status}
+              </Badge>
+              <SegmentedControl
+                size="sm"
+                value={previewModeId || activeQuickMode}
+                onChange={handleQuickModeSelect}
+                items={QUICK_MODES.map((m) => ({
+                  value: m.id,
+                  label: applyingModeId === m.id ? 'Applying…' : m.label,
+                }))}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<SlidersHorizontal size={13} />}
+                disabled={busy}
+                onClick={() => setPolicyOpen(true)}
+              >
+                Fine-tune
+              </Button>
             </div>
 
-            <div className="text-xs text-fg-muted">
-              Applies to{' '}
-              {resolvedDesktopCount > 0 ? (
-                <>
-                  all <strong className="text-fg">{resolvedDesktopCount}</strong>{' '}
-                  desktop{resolvedDesktopCount !== 1 ? 's' : ''}
-                </>
-              ) : (
-                'every desktop'
-              )}{' '}
-              in <strong className="text-fg">{departmentName || 'this department'}</strong> ·{' '}
-              {posture.shortSummary}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Layers size={13} />}
+                disabled={busy}
+                onClick={() => setPackOpen(true)}
+              >
+                Apply pack
+              </Button>
+              <SegmentedControl
+                size="sm"
+                value={viewMode}
+                onChange={setViewMode}
+                items={[
+                  { value: 'simple', label: 'Simple', icon: <Columns2 size={12} /> },
+                  { value: 'table', label: 'Table', icon: <Table2 size={12} /> },
+                ]}
+              />
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus size={14} />}
+                disabled={busy}
+                onClick={() => setCreateState({ open: true, direction: 'IN' })}
+              >
+                Add rule
+              </Button>
             </div>
-          </ResponsiveStack>
-        </Card>
+          </div>
+
+          <div className="text-xs text-fg-muted">
+            Applies to{' '}
+            {resolvedDesktopCount > 0 ? (
+              <>
+                all <strong className="text-fg">{resolvedDesktopCount}</strong>{' '}
+                desktop{resolvedDesktopCount !== 1 ? 's' : ''}
+              </>
+            ) : (
+              'every desktop'
+            )}{' '}
+            in <strong className="text-fg">{departmentName || 'this department'}</strong> ·{' '}
+            {posture.shortSummary}
+          </div>
+
+          {(() => {
+            const previewMode = previewModeId
+              ? QUICK_MODES.find((m) => m.id === previewModeId)
+              : null;
+            if (!previewMode) return null;
+            const customActiveRules = allRows.filter((r) => !r.isSystem);
+            const conflictingRules =
+              previewMode.policy === 'BLOCK_ALL'
+                ? customActiveRules.filter((r) => r.action === 'ACCEPT')
+                : customActiveRules.filter((r) => r.action !== 'ACCEPT');
+
+            return (
+              <div className="rounded-lg border border-accent/40 bg-surface-1 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-fg">
+                      Previewing &ldquo;{previewMode.title}&rdquo; baseline
+                    </div>
+                    <p className="text-[11px] text-fg-muted mt-0.5">
+                      {previewMode.description || 'Switching baseline updates default department traffic rules and restarts the bridge firewall.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setPreviewModeId(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      variant={previewMode.risky ? 'destructive' : 'primary'}
+                      size="sm"
+                      icon={<Check size={13} />}
+                      loading={applyingModeId === previewMode.id}
+                      onClick={() => {
+                        setPreviewModeId(null);
+                        if (previewMode.risky) {
+                          setPendingRiskyMode(previewMode);
+                        } else {
+                          applyQuickMode(previewMode);
+                        }
+                      }}
+                    >
+                      Apply Baseline
+                    </Button>
+                  </div>
+                </div>
+
+                {previewMode.risky || conflictingRules.length > 0 ? (
+                  <div className="rounded-md border border-warning/40 bg-warning/10 p-3 flex items-start gap-2.5 text-xs">
+                    <AlertTriangle size={15} className="text-warning shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div className="font-bold text-fg">
+                        {previewMode.risky
+                          ? 'Warning: Open mode allows incoming traffic by default on this department subnet'
+                          : `Review ${conflictingRules.length} existing custom ${conflictingRules.length === 1 ? 'rule' : 'rules'} alongside this baseline`}
+                      </div>
+                      {conflictingRules.length > 0 ? (
+                        <ul className="space-y-0.5 text-fg-muted">
+                          {conflictingRules.slice(0, 5).map((r) => (
+                            <li key={r.id}>
+                              • <strong className="text-fg">{r.displayName}</strong> ({r.action === 'ACCEPT' ? 'Allow' : 'Block'} {r.protocol.toUpperCase()} {formatFriendlyPort(r.port)}, #{r.priority})
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })()}
+        </div>
 
         {posture.isOpenRisky ? (
           <Alert tone="warning" size="sm" icon={<AlertTriangle size={14} />}>

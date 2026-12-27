@@ -1,169 +1,300 @@
-import * as React from "react"
+'use client';
+
+import * as React from 'react';
 import {
   getThemeFromCookie,
   applyTheme,
   setThemeCookie,
   createSystemThemeListener,
   resolveTheme,
-  isValidTheme
-} from "@/utils/theme"
+  isValidTheme,
+} from '@/utils/theme';
+import {
+  BUILTIN_THEMES,
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_LIGHT_THEME_ID,
+  getDefaultThemeForMode,
+  loadThemeStudioState,
+  saveThemeStudioState,
+} from '@/lib/themeSystem';
+
+const ThemeContext = React.createContext(null);
 
 /**
- * Theme context type definition
- * @typedef {Object} ThemeContextValue
- * @property {'light' | 'dark' | 'system'} theme - Current theme preference
- * @property {'light' | 'dark'} resolvedTheme - Actual theme applied (resolves 'system')
- * @property {function} setTheme - Function to change theme preference
- * @property {function} toggleTheme - Function to toggle between light and dark
- */
-
-const ThemeContext = React.createContext(null)
-
-/**
- * Hook to access theme context
- * @returns {ThemeContextValue} Theme context value
- * @throws {Error} When used outside ThemeProvider
+ * Hook to access theme & Deep IDE Theme Studio context.
  */
 export function useAppTheme() {
-  const context = React.useContext(ThemeContext)
+  const context = React.useContext(ThemeContext);
   if (!context) {
-    throw new Error("useAppTheme must be used within a ThemeProvider")
+    throw new Error('useAppTheme must be used within a ThemeProvider');
   }
-  return context
+  return context;
 }
 
 // Keep useTheme as an alias for backward compatibility
-export const useTheme = useAppTheme
+export const useTheme = useAppTheme;
 
 /**
- * Theme provider component that manages theme state and persistence
- * @param {Object} props
- * @param {'light' | 'dark' | 'system'} [props.defaultTheme='system'] - Default theme if no preference stored
- * @param {React.ReactNode} props.children - Child components
- * @param {boolean} [props.enableSystem=true] - Whether to enable system theme detection
- * @param {string} [props.cookieString] - Cookie string for SSR (Next.js)
- * @param {function} [props.onThemeChange] - Callback function called when theme changes
+ * Convenience hook for the Deep IDE-style Theme Studio.
  */
+export function useThemeStudio() {
+  return useAppTheme();
+}
+
+function syncHtmlThemeClasses(resolved) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (resolved === 'dark') {
+    root.classList.add('dark');
+    root.classList.remove('light');
+    root.removeAttribute('data-theme');
+  } else {
+    root.classList.remove('dark');
+    root.classList.add('light');
+    root.setAttribute('data-theme', 'light');
+  }
+}
+
 export function ThemeProvider({
-  defaultTheme = 'system',
+  defaultTheme = 'dark',
   children,
   enableSystem = true,
   cookieString,
   onThemeChange,
   ...props
 }) {
-  // Initialize deterministically for SSR so server and initial client renders
-  // always match; sync from cookie and system media query after mount.
-  const [theme, setThemeState] = React.useState(defaultTheme)
+  // Deterministic SSR state; synced from cookie + localStorage after mount.
+  const [theme, setThemeState] = React.useState(defaultTheme);
+  const [resolvedTheme, setResolvedTheme] = React.useState(
+    defaultTheme === 'light' ? 'light' : 'dark',
+  );
 
-  // Track resolved theme (what's actually applied)
-  const [resolvedTheme, setResolvedTheme] = React.useState('light')
+  // Deep IDE Theme Studio state (independent Dark & Light slots + custom cloned themes)
+  const [customThemes, setCustomThemes] = React.useState([]);
+  const [darkThemeId, setDarkThemeId] = React.useState(DEFAULT_DARK_THEME_ID);
+  const [lightThemeId, setLightThemeId] = React.useState(DEFAULT_LIGHT_THEME_ID);
+  const [studioHydrated, setStudioHydrated] = React.useState(false);
 
-  // Sync persisted theme preference from cookie after hydration
+  // Sync persisted color mode from cookie + Theme Studio state from localStorage after hydration
   React.useEffect(() => {
-    const cookieTheme = getThemeFromCookie(cookieString)
+    const cookieTheme = getThemeFromCookie(cookieString);
     if (cookieTheme) {
-      setThemeState(cookieTheme)
+      setThemeState(cookieTheme);
     }
-  }, [cookieString])
+    const studio = loadThemeStudioState();
+    setCustomThemes(studio.customThemes);
+    setDarkThemeId(studio.darkThemeId);
+    setLightThemeId(studio.lightThemeId);
+    setStudioHydrated(true);
+  }, [cookieString]);
 
-  // Apply theme to DOM and update resolved theme when theme changes
+  // Persist Theme Studio state whenever it changes after hydration
   React.useEffect(() => {
-    const resolved = resolveTheme(theme)
-    setResolvedTheme(resolved)
-    applyTheme(theme)
-  }, [theme])
+    if (!studioHydrated) return;
+    saveThemeStudioState({ customThemes, darkThemeId, lightThemeId });
+  }, [studioHydrated, customThemes, darkThemeId, lightThemeId]);
+
+  // Apply color mode to DOM and update resolvedTheme when theme changes
+  React.useEffect(() => {
+    const resolved = resolveTheme(theme);
+    setResolvedTheme(resolved);
+    applyTheme(theme);
+    syncHtmlThemeClasses(resolved);
+  }, [theme]);
 
   // Set up system theme listener
   React.useEffect(() => {
-    if (!enableSystem) return
+    if (!enableSystem) return undefined;
 
     const cleanup = createSystemThemeListener((systemTheme) => {
-      // Only update resolved theme if current preference is 'system'
       if (theme === 'system') {
-        setResolvedTheme(systemTheme)
-        applyTheme('system') // Re-apply to ensure DOM is updated
+        setResolvedTheme(systemTheme);
+        applyTheme('system');
+        syncHtmlThemeClasses(systemTheme);
       }
-    })
+    });
 
-    return cleanup
-  }, [theme, enableSystem])
+    return cleanup;
+  }, [theme, enableSystem]);
 
-  // Function to change theme preference
-  const setTheme = React.useCallback((newTheme) => {
-    if (!isValidTheme(newTheme)) {
-      console.warn(`Invalid theme value: ${newTheme}`)
-      return
-    }
-
-    setThemeState(newTheme)
-    setThemeCookie(newTheme)
-
-    // Call onThemeChange callback if provided
-    if (onThemeChange && typeof onThemeChange === 'function') {
-      try {
-        onThemeChange(newTheme)
-      } catch (error) {
-        console.error('Error in onThemeChange callback:', error)
+  const setTheme = React.useCallback(
+    (newTheme) => {
+      if (!isValidTheme(newTheme)) {
+        return;
       }
-    }
-  }, [onThemeChange])
 
-  // Function to toggle between light and dark (ignoring system)
+      setThemeState(newTheme);
+      setThemeCookie(newTheme);
+
+      if (onThemeChange && typeof onThemeChange === 'function') {
+        try {
+          onThemeChange(newTheme);
+        } catch {
+          // Ignore callback errors
+        }
+      }
+    },
+    [onThemeChange],
+  );
+
   const toggleTheme = React.useCallback(() => {
-    const currentResolved = resolveTheme(theme)
-    const newTheme = currentResolved === 'light' ? 'dark' : 'light'
-    setTheme(newTheme)
-  }, [theme, setTheme])
+    const currentResolved = resolveTheme(theme);
+    const newTheme = currentResolved === 'light' ? 'dark' : 'light';
+    setTheme(newTheme);
+  }, [theme, setTheme]);
 
-  // Memoize context value to prevent unnecessary re-renders
-  const value = React.useMemo(() => ({
-    theme,
-    resolvedTheme,
-    setTheme,
-    toggleTheme
-  }), [theme, resolvedTheme, setTheme, toggleTheme])
+  const themes = React.useMemo(
+    () => [...BUILTIN_THEMES, ...customThemes],
+    [customThemes],
+  );
+
+  const activeDarkTheme = React.useMemo(
+    () =>
+      themes.find((t) => t.id === darkThemeId && t.mode === 'dark') ||
+      getDefaultThemeForMode('dark'),
+    [themes, darkThemeId],
+  );
+
+  const activeLightTheme = React.useMemo(
+    () =>
+      themes.find((t) => t.id === lightThemeId && t.mode === 'light') ||
+      getDefaultThemeForMode('light'),
+    [themes, lightThemeId],
+  );
+
+  const activeTheme = resolvedTheme === 'light' ? activeLightTheme : activeDarkTheme;
+
+  const setThemeForMode = React.useCallback((mode, themeId) => {
+    if (mode === 'light') {
+      setLightThemeId(themeId);
+    } else {
+      setDarkThemeId(themeId);
+    }
+  }, []);
+
+  const cloneTheme = React.useCallback(
+    (sourceId) => {
+      const source = themes.find((t) => t.id === sourceId);
+      if (!source) return null;
+      const existingNames = new Set(themes.map((t) => t.name.toLowerCase()));
+      let candidateName = `${source.name} (Custom)`;
+      let n = 2;
+      while (existingNames.has(candidateName.toLowerCase())) {
+        candidateName = `${source.name} (Custom ${n})`;
+        n += 1;
+      }
+      const cloned = {
+        ...source,
+        id: `custom-${source.mode}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: candidateName,
+        description: `Custom theme cloned from ${source.name}.`,
+        builtIn: false,
+        colors: { ...source.colors },
+        style: { ...source.style },
+      };
+      setCustomThemes((prev) => [...prev, cloned]);
+      if (cloned.mode === 'light') {
+        setLightThemeId(cloned.id);
+      } else {
+        setDarkThemeId(cloned.id);
+      }
+      return cloned;
+    },
+    [themes],
+  );
+
+  const updateCustomTheme = React.useCallback((updated) => {
+    if (!updated || updated.builtIn || !updated.id) return;
+    setCustomThemes((prev) =>
+      prev.map((t) =>
+        t.id === updated.id
+          ? {
+              ...t,
+              ...updated,
+              builtIn: false,
+              colors: { ...t.colors, ...updated.colors },
+              style: { ...t.style, ...updated.style },
+            }
+          : t,
+      ),
+    );
+  }, []);
+
+  const deleteCustomTheme = React.useCallback((themeId) => {
+    setCustomThemes((prev) => {
+      const target = prev.find((t) => t.id === themeId);
+      if (!target) return prev;
+      if (target.mode === 'dark') {
+        setDarkThemeId((curr) => (curr === themeId ? DEFAULT_DARK_THEME_ID : curr));
+      } else {
+        setLightThemeId((curr) => (curr === themeId ? DEFAULT_LIGHT_THEME_ID : curr));
+      }
+      return prev.filter((t) => t.id !== themeId);
+    });
+  }, []);
+
+  const value = React.useMemo(
+    () => ({
+      theme,
+      resolvedTheme,
+      setTheme,
+      toggleTheme,
+      // Deep Theme Studio state & actions
+      themes,
+      customThemes,
+      darkThemeId,
+      lightThemeId,
+      activeDarkTheme,
+      activeLightTheme,
+      activeTheme,
+      setThemeForMode,
+      cloneTheme,
+      updateCustomTheme,
+      deleteCustomTheme,
+    }),
+    [
+      theme,
+      resolvedTheme,
+      setTheme,
+      toggleTheme,
+      themes,
+      customThemes,
+      darkThemeId,
+      lightThemeId,
+      activeDarkTheme,
+      activeLightTheme,
+      activeTheme,
+      setThemeForMode,
+      cloneTheme,
+      updateCustomTheme,
+      deleteCustomTheme,
+    ],
+  );
 
   return (
     <ThemeContext.Provider value={value} {...props}>
       {children}
     </ThemeContext.Provider>
-  )
+  );
 }
 
-/**
- * Higher-order component to provide theme context
- * @param {React.Component} Component - Component to wrap
- * @returns {React.Component} Wrapped component with theme context
- */
 export function withAppTheme(Component) {
   const WrappedComponent = React.forwardRef((props, ref) => {
-    const theme = useAppTheme()
-    return <Component {...props} ref={ref} theme={theme} />
-  })
-  WrappedComponent.displayName = `withAppTheme(${Component.displayName || Component.name || 'Component'})`
-  return WrappedComponent
+    const theme = useAppTheme();
+    return <Component {...props} ref={ref} theme={theme} />;
+  });
+  WrappedComponent.displayName = `withAppTheme(${Component.displayName || Component.name || 'Component'})`;
+  return WrappedComponent;
 }
 
-// Keep withTheme as an alias for backward compatibility
-export const withTheme = withAppTheme
+export const withTheme = withAppTheme;
 
-/**
- * Hook to get only the resolved theme (light/dark) without context re-renders
- * Useful for components that only need to know the current theme state
- * @returns {'light' | 'dark'} Current resolved theme
- */
 export function useResolvedTheme() {
-  const { resolvedTheme } = useAppTheme()
-  return resolvedTheme
+  const { resolvedTheme } = useAppTheme();
+  return resolvedTheme;
 }
 
-/**
- * Hook to get theme toggle function without subscribing to theme state
- * Useful for toggle buttons that don't need to re-render on theme changes
- * @returns {function} Toggle theme function
- */
 export function useThemeToggle() {
-  const { toggleTheme } = useAppTheme()
-  return toggleTheme
+  const { toggleTheme } = useAppTheme();
+  return toggleTheme;
 }

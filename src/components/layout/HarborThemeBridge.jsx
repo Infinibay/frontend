@@ -1,84 +1,79 @@
 'use client';
 
-import { useMemo } from 'react';
-import { useSelector } from 'react-redux';
+import { useEffect, useMemo } from 'react';
 import { HarborProvider, defineTheme } from '@infinibay/harbor/theme';
-import { useResolvedTheme } from '@/contexts/ThemeProvider';
-import {
-  selectAccentColor,
-  selectAccent2Color,
-  selectAccent3Color,
-  selectThemePreset,
-} from '@/state/slices/appSettings';
-import { getPreset, deriveAccentTrio, isValidHex } from '@/lib/themePresets';
+import { useAppTheme } from '@/contexts/ThemeProvider';
+import { applyThemeTokensToDom } from '@/lib/themeSystem';
 
 /**
- * Resolves the effective accent trio in priority order:
- *   1. explicit accent2/accent3 stored alongside the custom accent
- *   2. preset by id (no custom accent overrides)
- *   3. derived from a single custom accent via HSL rotation
- *   4. Harbor built-in defaults (no override at all)
+ * Bridges the Deep IDE-style Theme Studio (independent Dark & Light presets
+ * + cloned custom themes) into @infinibay/harbor's HarborProvider and the
+ * document root CSS variables.
  */
-function resolveTrio({ preset, accent, accent2, accent3 }) {
-  if (preset) {
-    const p = getPreset(preset);
-    if (p) return { accent: p.accent, accent2: p.accent2, accent3: p.accent3 };
-  }
-  if (isValidHex(accent)) {
-    const derived = deriveAccentTrio(accent);
-    return {
-      accent: derived.accent,
-      accent2: isValidHex(accent2) ? accent2 : derived.accent2,
-      accent3: isValidHex(accent3) ? accent3 : derived.accent3,
-    };
-  }
-  return null;
-}
-
 export function HarborThemeBridge({ children }) {
-  const resolved = useResolvedTheme();
-  const preset = useSelector(selectThemePreset);
-  const accent = useSelector(selectAccentColor);
-  const accent2 = useSelector(selectAccent2Color);
-  const accent3 = useSelector(selectAccent3Color);
+  const { resolvedTheme, activeDarkTheme, activeLightTheme, activeTheme } = useAppTheme();
 
-  const trio = useMemo(
-    () => resolveTrio({ preset, accent, accent2, accent3 }),
-    [preset, accent, accent2, accent3],
-  );
+  // Apply all Studio CSS custom properties + class/data-theme attributes to <html>
+  useEffect(() => {
+    if (typeof document === 'undefined' || !activeTheme) return;
+    const root = document.documentElement;
+    if (resolvedTheme === 'dark') {
+      root.classList.add('dark');
+      root.classList.remove('light');
+      root.removeAttribute('data-theme');
+    } else {
+      root.classList.add('light');
+      root.classList.remove('dark');
+      root.setAttribute('data-theme', 'light');
+    }
+    applyThemeTokensToDom(activeTheme);
+  }, [resolvedTheme, activeTheme]);
 
-  const themes = useMemo(() => {
-    if (!trio) return [];
-    const colors = {
-      accent: trio.accent,
-      accent2: trio.accent2,
-      accent3: trio.accent3,
-    };
-    return [
+  const harborThemes = useMemo(
+    () => [
       defineTheme({
         name: 'infinibay-dark',
-        label: 'Infinibay Dark',
+        label: activeDarkTheme.name,
         colorScheme: 'dark',
         extends: 'harbor-dark',
-        tokens: { color: colors },
+        tokens: {
+          color: {
+            accent: activeDarkTheme.colors.accent,
+            accent2: activeDarkTheme.colors.accent2,
+            accent3: activeDarkTheme.colors.accent3,
+            bg: activeDarkTheme.colors.canvasBg,
+            bgElev1: activeDarkTheme.colors.inputBg,
+            bgElev2: activeDarkTheme.colors.cardBg,
+            bgElev3: activeDarkTheme.colors.border,
+          },
+        },
       }),
       defineTheme({
         name: 'infinibay-light',
-        label: 'Infinibay Light',
+        label: activeLightTheme.name,
         colorScheme: 'light',
         extends: 'harbor-light',
-        tokens: { color: colors },
+        tokens: {
+          color: {
+            accent: activeLightTheme.colors.accent,
+            accent2: activeLightTheme.colors.accent2,
+            accent3: activeLightTheme.colors.accent3,
+            bg: activeLightTheme.colors.canvasBg,
+            bgElev1: activeLightTheme.colors.inputBg,
+            bgElev2: activeLightTheme.colors.cardBg,
+            bgElev3: activeLightTheme.colors.border,
+          },
+        },
       }),
-    ];
-  }, [trio]);
+    ],
+    [activeDarkTheme, activeLightTheme],
+  );
 
-  const themeName = trio
-    ? resolved === 'light' ? 'infinibay-light' : 'infinibay-dark'
-    : resolved === 'light' ? 'harbor-light' : 'harbor-dark';
+  const themeName = resolvedTheme === 'light' ? 'infinibay-light' : 'infinibay-dark';
 
   return (
     <HarborProvider
-      themes={themes}
+      themes={harborThemes}
       theme={themeName}
       motionPreset="enterprise"
       onThemeChange={() => {}}

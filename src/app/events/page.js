@@ -4,19 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useSubscription } from '@apollo/client/react';
 import {
   Alert,
-  AuditEntry,
-  AuditLog,
   Badge,
   Button,
-  DataTable,
   EmptyState,
   ExportMenu,
   Page,
   ResponsiveStack,
-  SegmentedControl,
-  Select,
   Skeleton,
-  TextField,
   Timestamp,
 } from '@infinibay/harbor';
 import {
@@ -26,15 +20,16 @@ import {
   Database,
   Download,
   Filter,
+  List,
   Radio,
   RefreshCw,
   Search,
-  Table2,
 } from 'lucide-react';
 
 import client, { getValidAccessToken, getWsStatus, subscribeWsStatus } from '@/apollo-client';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusChip } from '@/components/common/StatusChip';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { useDepartmentsQuery } from '@/gql/hooks';
 import { useToast } from '@/hooks/use-toast';
 import { usePageHeader } from '@/hooks/usePageHeader';
@@ -60,7 +55,6 @@ import {
   PAGE_SIZE,
   parseApolloError,
   parseContentDispositionFilename,
-  severityToAuditLogSeverity,
   sortEventsDesc,
   STATUS_OPTIONS,
   statusToTone,
@@ -71,6 +65,15 @@ const debug = createDebugger('frontend:events');
 const MAX_EXPORT_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 const ACCESS_RESTRICTED_MESSAGE =
   'You do not have permission to view these audit events. Ask an administrator to grant audit:view.';
+
+function timelineDotColor(ev) {
+  const status = String(ev?.status || '').toUpperCase();
+  const sev = String(ev?.severity || '').toUpperCase();
+  if (status === 'FAILURE' || sev === 'ERROR' || sev === 'CRITICAL') return 'bg-danger';
+  if (status === 'DENIED' || sev === 'WARNING' || sev === 'HIGH') return 'bg-warning';
+  if (status === 'SUCCESS') return 'bg-success';
+  return 'bg-accent';
+}
 
 export default function EventsPage() {
   const { toast } = useToast();
@@ -123,9 +126,9 @@ export default function EventsPage() {
   const canFilterAnyDepartment = useMemo(
     () =>
       grants.some(
-        (g) => g.permission === '*' || (g.permission === 'audit:view' && g.scope === 'ANY')
+        (g) => g.permission === '*' || (g.permission === 'audit:view' && g.scope === 'ANY'),
       ),
-    [grants]
+    [grants],
   );
 
   const { data: departmentsData } = useDepartmentsQuery({
@@ -188,12 +191,12 @@ export default function EventsPage() {
       filter: Object.keys(filter).length > 0 ? filter : undefined,
       limit: PAGE_SIZE,
     }),
-    [filter]
+    [filter],
   );
 
   const subscriptionVariables = useMemo(
     () => ({ filter: liveFilter }),
-    [liveFilter]
+    [liveFilter],
   );
 
   const resetPaginationAndLive = useCallback(() => {
@@ -230,7 +233,7 @@ export default function EventsPage() {
 
   const categoryOptions = useMemo(
     () => buildCategoryOptions(catalogData?.auditActionCatalog),
-    [catalogData]
+    [catalogData],
   );
 
   const isLiveEligible =
@@ -244,7 +247,7 @@ export default function EventsPage() {
 
   const items = useMemo(
     () => deduplicateEvents([liveEvents, pageOneItems, extraItems]),
-    [liveEvents, pageOneItems, extraItems]
+    [liveEvents, pageOneItems, extraItems],
   );
 
   const itemsIdSetRef = useRef(new Set());
@@ -288,8 +291,7 @@ export default function EventsPage() {
     const known = new Set(pageOneItems.map((ev) => ev.id));
     return liveEvents.filter((ev) => ev?.id && !known.has(ev.id)).length;
   }, [liveEvents, pageOneItems]);
-  const totalCount =
-    rawTotalCount != null ? rawTotalCount + liveOnlyCount : null;
+  const totalCount = rawTotalCount != null ? rawTotalCount + liveOnlyCount : null;
   const nextCursor =
     cursorOverride !== undefined ? cursorOverride : data?.auditEvents?.nextCursor;
   const hasMore =
@@ -400,7 +402,8 @@ export default function EventsPage() {
         if (Number.isFinite(spanMs) && spanMs > MAX_EXPORT_RANGE_MS) {
           toast({
             title: 'Date range too large',
-            description: 'Exports are limited to a maximum of 366 days. Narrow your date range and try again.',
+            description:
+              'Exports are limited to a maximum of 366 days. Narrow your date range and try again.',
             variant: 'error',
           });
           return;
@@ -442,7 +445,7 @@ export default function EventsPage() {
         const fallbackName = `infinibay-audit.${format}`;
         const filename = parseContentDispositionFilename(
           res.headers.get('Content-Disposition'),
-          fallbackName
+          fallbackName,
         );
         const objectUrl = window.URL.createObjectURL(blob);
         const anchor = document.createElement('a');
@@ -470,7 +473,7 @@ export default function EventsPage() {
         setExporting(false);
       }
     },
-    [customRangeError, filter, toast]
+    [customRangeError, filter, toast],
   );
 
   const helpConfig = useMemo(
@@ -486,8 +489,8 @@ export default function EventsPage() {
           content: (
             <p>
               Every audited action is stored permanently in PostgreSQL and streamed over GraphQL
-              WebSockets. New events appear at the top when you are viewing the top of the feed, or
-              buffer into a notification pill while you browse older pages.
+              WebSockets. New events appear at the top when viewing the top of the feed, or buffer
+              into a pill while browsing older pages.
             </p>
           ),
         },
@@ -498,8 +501,7 @@ export default function EventsPage() {
           content: (
             <p>
               Filters run on the server across the full history using date range, category,
-              department (for operators with global <strong>audit:view</strong> scope), status, and
-              free-text search. Use <strong>Load more</strong> to page beyond the initial 50 rows.
+              department, status, and free-text search.
             </p>
           ),
         },
@@ -510,128 +512,31 @@ export default function EventsPage() {
           content: (
             <p>
               Operators with <strong>audit:export</strong> can stream matching records to CSV or
-              NDJSON. Click any row to inspect the actor, origin IP, request ID, before/after diff,
-              and optional SHA-256 hash-chain digest.
+              NDJSON. Click any row to inspect diffs, origin IP, and SHA-256 hash-chain digests.
             </p>
           ),
         },
       ],
       quickTips: [
-        'Click any table row or timeline entry to open the full detail drawer with diffs and metadata',
+        'Click any table row or timeline entry to open the full detail drawer',
         'Use the Status filter to quickly isolate DENIED or FAILURE events',
-        'Exports respect your active filters and record an audit.exported event for compliance',
+        'Exports respect your active filters',
       ],
     }),
-    []
+    [],
   );
 
   usePageHeader(
     {
       breadcrumbs: [
-        { label: 'Home', href: '/' },
+        { label: 'Home', href: '/overview' },
         { label: 'Events', isCurrent: true },
       ],
       actions: [],
       helpConfig,
       helpTooltip: 'Events help',
     },
-    [helpConfig]
-  );
-
-  const columns = useMemo(
-    () => [
-      {
-        id: 'time',
-        header: 'Time',
-        width: 130,
-        cell: ({ row }) => (
-          <Timestamp value={row.timestamp} className="font-mono text-xs text-fg-muted" />
-        ),
-      },
-      {
-        id: 'actor',
-        header: 'Actor',
-        width: 210,
-        cell: ({ row }) => {
-          const actor = getActorDisplay(row);
-          return (
-            <div className="flex flex-col gap-0.5 min-w-0">
-              {actor.isNonUser ? (
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Badge tone="neutral">{actor.badge}</Badge>
-                  {actor.primary !== actor.badge ? (
-                    <span className="text-xs text-fg truncate">{actor.primary}</span>
-                  ) : null}
-                </div>
-              ) : (
-                <span className="text-sm text-fg truncate">{actor.primary}</span>
-              )}
-              {actor.secondary ? (
-                <span className="text-xs text-fg-subtle truncate">{actor.secondary}</span>
-              ) : null}
-            </div>
-          );
-        },
-      },
-      {
-        id: 'action',
-        header: 'Action',
-        cell: ({ row }) => (
-          <div className="flex flex-col gap-1 min-w-0">
-            <div className="flex items-center gap-1.5">
-              <Badge tone="neutral" className="font-mono text-xs">
-                {row.action}
-              </Badge>
-            </div>
-            {row.summary ? (
-              <span className="text-xs text-fg-muted truncate">{row.summary}</span>
-            ) : null}
-          </div>
-        ),
-      },
-      {
-        id: 'resource',
-        header: 'Resource',
-        width: 180,
-        cell: ({ row }) =>
-          row.resourceName || row.resourceType ? (
-            <div className="flex flex-col gap-0.5 min-w-0">
-              <span className="text-sm text-fg truncate">
-                {row.resourceName || row.resourceId || '—'}
-              </span>
-              {row.resourceType ? (
-                <span className="text-xs text-fg-subtle truncate">{row.resourceType}</span>
-              ) : null}
-            </div>
-          ) : (
-            <span className="text-xs text-fg-subtle">—</span>
-          ),
-      },
-      {
-        id: 'department',
-        header: 'Department',
-        width: 150,
-        cell: ({ row }) =>
-          row.departmentName ? (
-            <span className="text-sm text-fg truncate">{row.departmentName}</span>
-          ) : (
-            <span className="text-xs text-fg-subtle">Global</span>
-          ),
-      },
-      {
-        id: 'status',
-        header: 'Status',
-        width: 140,
-        minWidth: 130,
-        align: 'end',
-        cell: ({ row }) => (
-          <Badge tone={statusToTone(row.status)} className="shrink-0 whitespace-nowrap">
-            {row.status}
-          </Badge>
-        ),
-      },
-    ],
-    []
+    [helpConfig],
   );
 
   const chip = wsStatusToChip(subError ? 'degraded' : wsStatus, isLiveEligible);
@@ -641,9 +546,8 @@ export default function EventsPage() {
   let bodyContent;
   if (isInitialLoading) {
     bodyContent = (
-      <div className="rounded-md border border-border-subtle bg-surface-raised p-4">
+      <div className="studio-card p-5">
         <ResponsiveStack direction="col" gap={2}>
-          <Skeleton height={44} />
           <Skeleton height={44} />
           <Skeleton height={44} />
           <Skeleton height={44} />
@@ -654,7 +558,7 @@ export default function EventsPage() {
     );
   } else if (items.length === 0 && !displayError && !customRangeError) {
     bodyContent = (
-      <div className="rounded-md border border-border-subtle bg-surface-raised p-8">
+      <div className="studio-card p-10">
         {hasActiveFilters ? (
           <EmptyState
             icon={<Search size={22} />}
@@ -679,66 +583,173 @@ export default function EventsPage() {
     bodyContent = null;
   } else if (viewMode === 'timeline') {
     bodyContent = (
-      <div className="rounded-md border border-border-subtle bg-surface-raised p-3">
-        <AuditLog>
+      <div className="studio-card p-5">
+        <div className="space-y-4 border-l border-border-default pl-5">
           {items.map((ev) => {
             const actor = getActorDisplay(ev);
             return (
-              <AuditEntry
+              <div
                 key={ev.id}
-                actor={{ name: actor.primary }}
-                verb={ev.action}
-                target={
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <span className="truncate">{ev.summary || ev.resourceName || '—'}</span>
-                    <Badge tone={statusToTone(ev.status)} className="shrink-0">
-                      {ev.status}
-                    </Badge>
-                  </span>
-                }
-                at={ev.timestamp}
-                severity={severityToAuditLogSeverity(ev.severity)}
-                kind={ev.category}
-                expandable={false}
                 onClick={() => setSelectedEvent(ev)}
-              />
+                className="relative cursor-pointer rounded-md p-2 -ml-2 hover:bg-accent/5 transition-colors"
+              >
+                <span
+                  className={`absolute -left-[17px] top-3.5 h-2.5 w-2.5 rounded-full ${timelineDotColor(ev)}`}
+                />
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-fg">{actor.primary}</span>
+                  <span className="inline-flex rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-accent">
+                    {ev.action}
+                  </span>
+                  <Badge tone={statusToTone(ev.status)}>{ev.status}</Badge>
+                  <span className="text-fg-subtle font-mono text-[11px] ml-auto">
+                    <Timestamp value={ev.timestamp} />
+                  </span>
+                </div>
+                <p className="text-xs text-fg-muted mt-1 mb-0">
+                  {ev.summary || ev.resourceName || '—'}
+                </p>
+              </div>
             );
           })}
-        </AuditLog>
+        </div>
       </div>
     );
   } else {
     bodyContent = (
-      <DataTable
-        rows={items}
-        columns={columns}
-        rowId={(r) => r.id}
-        onRowClick={setSelectedEvent}
-        mode="server"
-        totalCount={totalCount ?? items.length}
-        hidePagination
-        defaultDensity="comfortable"
-      />
+      <div className="studio-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="clean-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Resource</th>
+                <th>Department</th>
+                <th className="text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => {
+                const actor = getActorDisplay(row);
+                return (
+                  <tr
+                    key={row.id}
+                    className="cursor-pointer"
+                    onClick={() => setSelectedEvent(row)}
+                  >
+                    <td className="font-mono text-xs text-fg-subtle whitespace-nowrap">
+                      <Timestamp value={row.timestamp} />
+                    </td>
+                    <td>
+                      <div className="flex flex-col gap-0.5 min-w-0 max-w-[200px]">
+                        {actor.isNonUser ? (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Badge tone="neutral">{actor.badge}</Badge>
+                            {actor.primary !== actor.badge ? (
+                              <span className="text-xs font-semibold text-fg truncate">
+                                {actor.primary}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="font-semibold text-fg truncate">{actor.primary}</span>
+                        )}
+                        {actor.secondary ? (
+                          <span className="text-[11px] text-fg-subtle truncate">
+                            {actor.secondary}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="flex flex-col gap-1 min-w-0 max-w-md">
+                        <div>
+                          <span className="inline-flex rounded border border-border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-fg">
+                            {row.action}
+                          </span>
+                        </div>
+                        {row.summary ? (
+                          <span className="text-xs text-fg-muted truncate">{row.summary}</span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      {row.resourceName || row.resourceType ? (
+                        <div className="flex flex-col gap-0.5 min-w-0 max-w-[180px]">
+                          <span className="font-medium text-fg truncate">
+                            {row.resourceName || row.resourceId || '—'}
+                          </span>
+                          {row.resourceType ? (
+                            <span className="text-[11px] text-fg-subtle truncate">
+                              {row.resourceType}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-fg-subtle">—</span>
+                      )}
+                    </td>
+                    <td className="text-fg-muted whitespace-nowrap">
+                      {row.departmentName || (
+                        <span className="text-fg-subtle text-xs">Global</span>
+                      )}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      <Badge tone={statusToTone(row.status)}>{row.status}</Badge>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
     );
   }
 
   return (
-    <Page>
+    <Page size="xl" gap="lg">
       <ResponsiveStack direction="col" gap={4}>
         <PageHeader
-          title="Events"
-          count={totalCount != null ? pluralize(totalCount, 'event') : undefined}
-          description="Unified, immutable audit log and live operational stream."
+          title="Events & Audit Log"
+          count={totalCount != null ? `${pluralize(totalCount, 'persisted event')}` : undefined}
+          description="Database-backed history of power actions, hardware edits, console commands, backups, and self-heal fixes."
           secondary={
-            <ResponsiveStack direction="row" gap={2} align="center">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusChip status={chip.status} label={chip.label} />
+              <div className="inline-flex rounded-md border border-border-default bg-surface-1 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`px-2.5 py-1 rounded flex items-center gap-1 transition-colors ${
+                    viewMode === 'table'
+                      ? 'bg-accent text-white font-medium'
+                      : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  <List size={12} /> Table
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('timeline')}
+                  className={`px-2.5 py-1 rounded flex items-center gap-1 transition-colors ${
+                    viewMode === 'timeline'
+                      ? 'bg-accent text-white font-medium'
+                      : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  <Activity size={12} /> Timeline
+                </button>
+              </div>
               <Button
                 variant="secondary"
                 size="sm"
+                icon={<RefreshCw size={13} />}
                 onClick={handleRefresh}
                 disabled={loading || isViewDenied || Boolean(customRangeError)}
               >
-                <RefreshCw size={14} />
                 Refresh
               </Button>
               {canExportAudit ? (
@@ -751,23 +762,21 @@ export default function EventsPage() {
                   disable={{ includeHeaders: true, allColumns: true }}
                 />
               ) : null}
-            </ResponsiveStack>
+            </div>
           }
           filters={
             <div className="flex flex-wrap items-center gap-2 w-full">
-              <div className="w-36">
-                <Select
-                  size="sm"
-                  aria-label="Date range"
-                  value={dateRange}
-                  onChange={(val) => {
-                    setDateRange(val);
-                    setRangeAnchorMs(Date.now());
-                  }}
-                  options={DATE_RANGE_OPTIONS}
-                  menuWidth="auto"
-                />
-              </div>
+              <StudioSelect
+                size="sm"
+                ariaLabel="Date range"
+                value={dateRange}
+                onChange={(val) => {
+                  setDateRange(val);
+                  setRangeAnchorMs(Date.now());
+                }}
+                options={DATE_RANGE_OPTIONS}
+                className="w-36"
+              />
 
               {dateRange === 'custom' ? (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -776,7 +785,7 @@ export default function EventsPage() {
                     aria-label="From date and time"
                     value={customFrom}
                     onChange={(e) => setCustomFrom(e.target.value)}
-                    className="h-8 rounded-md border border-border-default bg-surface-panel px-2 text-xs text-fg outline-none focus:border-accent"
+                    className="h-9 rounded-md border border-border-default bg-surface-1 px-2 text-xs text-fg outline-none focus:border-accent"
                   />
                   <span className="text-xs text-fg-subtle">to</span>
                   <input
@@ -784,53 +793,52 @@ export default function EventsPage() {
                     aria-label="To date and time"
                     value={customTo}
                     onChange={(e) => setCustomTo(e.target.value)}
-                    className="h-8 rounded-md border border-border-default bg-surface-panel px-2 text-xs text-fg outline-none focus:border-accent"
+                    className="h-9 rounded-md border border-border-default bg-surface-1 px-2 text-xs text-fg outline-none focus:border-accent"
                   />
                 </div>
               ) : null}
 
-              <div className="w-40">
-                <Select
-                  size="sm"
-                  aria-label="Category"
-                  value={category}
-                  onChange={setCategory}
-                  options={categoryOptions}
-                  menuWidth="auto"
-                />
-              </div>
+              <StudioSelect
+                size="sm"
+                ariaLabel="Category"
+                value={category}
+                onChange={setCategory}
+                options={categoryOptions}
+                className="w-40"
+              />
 
               {canFilterAnyDepartment ? (
-                <div className="w-44">
-                  <Select
-                    size="sm"
-                    aria-label="Department"
-                    value={departmentId}
-                    onChange={setDepartmentId}
-                    options={departmentOptions}
-                    menuWidth="auto"
-                  />
-                </div>
+                <StudioSelect
+                  size="sm"
+                  ariaLabel="Department"
+                  value={departmentId}
+                  onChange={setDepartmentId}
+                  options={departmentOptions}
+                  searchable={departmentOptions.length > 8}
+                  className="w-44"
+                />
               ) : null}
 
-              <div className="w-36">
-                <Select
-                  size="sm"
-                  aria-label="Status"
-                  value={status}
-                  onChange={setStatus}
-                  options={STATUS_OPTIONS}
-                  menuWidth="auto"
-                />
-              </div>
+              <StudioSelect
+                size="sm"
+                ariaLabel="Status"
+                value={status}
+                onChange={setStatus}
+                options={STATUS_OPTIONS}
+                className="w-36"
+              />
 
-              <div className="w-full sm:w-64 sm:ml-auto">
-                <TextField
+              <div className="relative flex-1 min-w-[200px] sm:max-w-xs sm:ml-auto">
+                <Search
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle pointer-events-none"
+                />
+                <input
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="Search actor, resource, action…"
                   aria-label="Search audit events"
-                  icon={<Search size={14} />}
+                  className="w-full h-9 rounded-md border border-border-default bg-surface-1 pl-9 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
                 />
               </div>
 
@@ -867,9 +875,9 @@ export default function EventsPage() {
           </Alert>
         ) : null}
 
-        <div className="sticky top-14 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-subtle bg-surface-raised px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2.5 text-sm">
-            <Database size={15} className="text-fg-muted shrink-0" />
+        <div className="studio-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <Database size={14} className="text-accent shrink-0" />
             <span className="text-fg-muted">
               Showing{' '}
               <span className="font-semibold text-fg font-mono">
@@ -888,31 +896,22 @@ export default function EventsPage() {
                 <>{items.length === 1 ? ' event' : ' events'}</>
               )}
             </span>
-            <Badge tone="info" className="whitespace-nowrap">
-              Live + Persisted
-            </Badge>
+            <Badge tone="info">Live + Persisted</Badge>
             {pendingLiveEvents.length > 0 ? (
               <Button
                 size="sm"
                 variant="secondary"
+                icon={<ArrowUp size={13} />}
                 onClick={handleRevealPendingLive}
               >
-                <ArrowUp size={13} />
                 {formatCount(pendingLiveEvents.length)} new{' '}
                 {pendingLiveEvents.length === 1 ? 'event' : 'events'}
               </Button>
             ) : null}
           </div>
-
-          <SegmentedControl
-            size="sm"
-            value={viewMode}
-            onChange={setViewMode}
-            items={[
-              { value: 'table', label: 'Table', icon: <Table2 size={13} /> },
-              { value: 'timeline', label: 'Timeline', icon: <Activity size={13} /> },
-            ]}
-          />
+          <span className="text-[11px] text-fg-subtle">
+            Click any record to inspect full diff &amp; hash integrity
+          </span>
         </div>
 
         {bodyContent}

@@ -15,7 +15,6 @@ import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
 import { RecommendationCard } from './RecommendationCard';
 import {
   Button,
-  Card,
   IconButton,
   Menu,
   MenuItem,
@@ -116,7 +115,7 @@ export function RecommendationDropdown({ onClose, onActionComplete }) {
 
   return (
     <div style={wrapperStyle} role="dialog" aria-label="Recommendations">
-      <Card variant="default">
+      <div className="studio-card overflow-hidden">
         <ResponsiveStack direction="col" gap={0}>
           <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--harbor-border-subtle)' }}>
             <ResponsiveStack direction="row" gap={2} align="center" justify="between">
@@ -219,7 +218,7 @@ export function RecommendationDropdown({ onClose, onActionComplete }) {
             )}
           </ScrollArea>
         </ResponsiveStack>
-      </Card>
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 import { Copy, Download, Upload, CheckCircle2, AlertCircle, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Card, Badge } from '@infinibay/harbor';
+import { Button, Badge } from '@infinibay/harbor';
 import { formToBlueprintYaml, yamlToBlueprintForm } from '../../lib/blueprint-yaml';
 
 // Self-host Monaco assets from public/monaco/vs (strict CSP / offline safe).
@@ -12,14 +12,14 @@ loader.config({ paths: { vs: '/monaco/vs' } });
 
 /**
  * Bidirectional YAML editor synced with Blueprint Studio form state.
+ * Always rendered on an explicit dark surface so Light Mode never degrades contrast.
  */
-export function YamlEditorView({ form, onChange, catalogs = {} }) {
+export function YamlEditorView({ form, onChange, catalogs = {}, height = '560px' }) {
   const [text, setText] = useState(() => formToBlueprintYaml(form, catalogs));
   const [parseError, setParseError] = useState(null);
   const [isDirtyFromText, setIsDirtyFromText] = useState(false);
   const fileInputRef = useRef(null);
 
-  // Sync from UI form whenever user enters YAML view or resets from UI
   useEffect(() => {
     if (!isDirtyFromText) {
       setText(formToBlueprintYaml(form, catalogs));
@@ -84,13 +84,11 @@ export function YamlEditorView({ form, onChange, catalogs = {} }) {
   };
 
   return (
-    <Card spotlight={false} className="overflow-hidden">
+    <div className="rounded-lg border border-border-default bg-[#0a0d13] overflow-hidden shadow-md">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[color:var(--harbor-border-subtle)] bg-white/[0.02]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[#1e2636] bg-[#121621] text-[#e2e8f0]">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-mono text-fg-muted">
-            blueprint.yaml
-          </span>
+          <span className="text-xs font-mono text-[#e2e8f0]">blueprint.yaml</span>
           {parseError ? (
             <Badge tone="danger" size="sm">
               <AlertCircle size={11} className="mr-1 inline" />
@@ -148,12 +146,12 @@ export function YamlEditorView({ form, onChange, catalogs = {} }) {
       </div>
 
       {parseError ? (
-        <div className="px-4 py-2 text-xs bg-rose-500/10 text-rose-300 border-b border-rose-500/20 font-mono">
+        <div className="px-4 py-2 text-xs bg-rose-500/15 text-rose-300 border-b border-rose-500/25 font-mono">
           {parseError}
         </div>
       ) : null}
 
-      <div className="h-[620px] w-full">
+      <div style={{ height }} className="w-full bg-[#0a0d13]">
         <Editor
           height="100%"
           defaultLanguage="yaml"
@@ -172,6 +170,6 @@ export function YamlEditorView({ form, onChange, catalogs = {} }) {
           }}
         />
       </div>
-    </Card>
+    </div>
   );
 }

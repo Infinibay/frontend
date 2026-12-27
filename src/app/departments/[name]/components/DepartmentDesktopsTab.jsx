@@ -22,15 +22,13 @@ import {
 import {
   Badge,
   Button,
-  Card,
   Checkbox,
   EmptyState,
-  ResponsiveStack,
-  TextField,
 } from '@infinibay/harbor';
 import { toast } from 'sonner';
 
 import { StatusChip } from '@/components/common/StatusChip';
+import { OsIcon } from '@/components/common/OsIcon';
 import { useOpenConsole } from '@/hooks/useOpenConsole';
 import { POOLS_QUERY, SCALE_POOL } from '@/app/pools/_components/pools-gql';
 import { BULK_DEPT_VM_ACTION_M, DEPARTMENT_DNS_Q } from './departmentGql';
@@ -198,32 +196,34 @@ const DepartmentDesktopsTab = ({
 
   if (machines.length === 0 && deptPools.length === 0) {
     return (
-      <EmptyState
-        variant="dashed"
-        icon={<Monitor size={18} />}
-        title="No desktops in this department yet"
-        description="Create your first desktop to start populating this department."
-        actions={
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus size={14} />}
-            onClick={onNewDesktop}
-          >
-            New Desktop
-          </Button>
-        }
-      />
+      <div className="studio-card p-10">
+        <EmptyState
+          variant="dashed"
+          icon={<Monitor size={18} />}
+          title="No desktops in this department yet"
+          description="Create your first desktop to start populating this department."
+          actions={
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={onNewDesktop}
+            >
+              New Desktop
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
   return (
-    <ResponsiveStack direction="col" gap={4}>
+    <div className="space-y-4">
       {/* Bulk Action Bar */}
       {selectedIds.length > 0 ? (
-        <div className="rounded-xl border border-[rgb(var(--harbor-accent)/0.45)] bg-[rgb(var(--harbor-accent)/0.10)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-medium text-fg">
-            <Badge tone="purple">{selectedIds.length} selected</Badge>
+        <div className="rounded-xl border border-accent/40 bg-accent/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-fg">
+            <Badge tone="info">{selectedIds.length} selected</Badge>
             <button
               type="button"
               onClick={() => setSelectedIds([])}
@@ -280,15 +280,16 @@ const DepartmentDesktopsTab = ({
       {/* Search + Filter Pills + View Toggle */}
       <div className="flex flex-wrap items-center gap-2 justify-between">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-          <div className="w-full sm:w-64">
-            <TextField
+          <div className="relative w-full sm:w-64">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle pointer-events-none" />
+            <input
               placeholder="Search name, OS, IP, owner…"
-              icon={<Search size={14} />}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 pl-9 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
             />
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap">
             {[
               { id: 'all', label: `All (${machines.length})` },
               {
@@ -321,12 +322,14 @@ const DepartmentDesktopsTab = ({
             size="sm"
             variant={viewMode === 'table' ? 'primary' : 'ghost'}
             icon={<List size={14} />}
+            aria-label="Table view"
             onClick={() => setViewMode('table')}
           />
           <Button
             size="sm"
             variant={viewMode === 'grid' ? 'primary' : 'ghost'}
             icon={<LayoutGrid size={14} />}
+            aria-label="Grid view"
             onClick={() => setViewMode('grid')}
           />
         </div>
@@ -334,25 +337,39 @@ const DepartmentDesktopsTab = ({
 
       {/* Fleet Table or Grid */}
       {filtered.length === 0 ? (
-        <EmptyState
-          variant="dashed"
-          icon={<Search size={18} />}
-          title="No matching desktops"
-          description="Try clearing your search or status filter."
-        />
+        <div className="studio-card p-8">
+          <EmptyState
+            variant="dashed"
+            icon={<Search size={18} />}
+            title="No matching desktops"
+            description="Try clearing your search or status filter."
+            actions={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                }}
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        </div>
       ) : viewMode === 'table' ? (
-        <div className="rounded-xl border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+        <div className="studio-card overflow-x-auto">
+          <table className="clean-table">
             <thead>
-              <tr className="border-b border-[color:var(--harbor-border-subtle)] text-xs text-fg-muted uppercase tracking-wider">
-                <th className="py-2.5 pl-3 pr-2 w-10">
+              <tr>
+                <th className="w-10">
                   <Checkbox checked={allSelected} onChange={toggleSelectAll} />
                 </th>
-                <th className="py-2.5 px-2">Desktop</th>
-                <th className="py-2.5 px-2">Owner</th>
-                <th className="py-2.5 px-2">Hardware & GPU</th>
-                <th className="py-2.5 px-2">IP</th>
-                <th className="py-2.5 pl-2 pr-3 text-right">Actions</th>
+                <th>Desktop</th>
+                <th>Owner</th>
+                <th>Hardware &amp; GPU</th>
+                <th>IP &amp; DNS</th>
+                <th className="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -377,42 +394,43 @@ const DepartmentDesktopsTab = ({
                   <tr
                     key={vm.id}
                     onClick={() => onOpenDesktop?.(vm)}
-                    className="cursor-pointer border-b border-[color:var(--harbor-border-subtle)] last:border-b-0 hover:bg-[rgb(var(--harbor-accent)/0.05)] transition-colors"
+                    className="cursor-pointer"
                   >
-                    <td
-                      className="py-2.5 pl-3 pr-2"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <td onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         checked={checked}
                         onChange={() => toggleSelect(vm.id)}
                       />
                     </td>
-                    <td className="py-2.5 px-2">
+                    <td>
                       <div className="flex items-center gap-2.5">
-                        <StatusChip
-                          status={
-                            isRunning
-                              ? 'online'
-                              : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
-                                ? 'degraded'
-                                : (vm.status || '').toLowerCase() === 'starting'
-                                  ? 'provisioning'
-                                  : (vm.status || '').toLowerCase() === 'error'
-                                    ? 'error'
-                                    : 'offline'
-                          }
-                        />
-                        <div>
-                          <div className="font-semibold text-fg">{vm.name}</div>
+                        <OsIcon os={vm.os || vm.configuration?.os || 'ubuntu'} size={20} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-fg truncate">{vm.name}</span>
+                            <StatusChip
+                              status={
+                                isRunning
+                                  ? 'online'
+                                  : ['paused', 'suspended'].includes((vm.status || '').toLowerCase())
+                                    ? 'degraded'
+                                    : (vm.status || '').toLowerCase() === 'starting'
+                                      ? 'provisioning'
+                                      : (vm.status || '').toLowerCase() === 'error'
+                                        ? 'error'
+                                        : 'offline'
+                              }
+                              size="xs"
+                            />
+                          </div>
                           <div className="text-xs text-fg-muted">
                             <span className="capitalize">{vm.os || 'Desktop'}</span> · {nodeNameById[vm.nodeId] || 'master'}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="py-2.5 px-2 text-xs text-fg-muted">{ownerName}</td>
-                    <td className="py-2.5 px-2">
+                    <td className="text-xs text-fg-muted">{ownerName}</td>
+                    <td>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <Badge tone="neutral">{vm.cpuCores || 0} vCPU</Badge>
                         <Badge tone="neutral">{vm.ramGB || 0} GB</Badge>
@@ -424,7 +442,7 @@ const DepartmentDesktopsTab = ({
                       </div>
                     </td>
                     <td
-                      className="py-2.5 px-2 font-mono text-xs"
+                      className="font-mono text-xs"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {vm.localIP ? (() => {
@@ -439,7 +457,7 @@ const DepartmentDesktopsTab = ({
                             >
                               <span>{vm.localIP}</span>
                               {copiedIp === vm.localIP ? (
-                                <Check size={12} className="text-emerald-400" />
+                                <Check size={12} className="text-success" />
                               ) : (
                                 <Copy size={11} />
                               )}
@@ -453,7 +471,7 @@ const DepartmentDesktopsTab = ({
                               >
                                 <span>{dnsName}</span>
                                 {copiedIp === dnsName ? (
-                                  <Check size={10} className="text-emerald-400" />
+                                  <Check size={10} className="text-success" />
                                 ) : (
                                   <Copy size={10} className="opacity-70" />
                                 )}
@@ -466,7 +484,7 @@ const DepartmentDesktopsTab = ({
                       )}
                     </td>
                     <td
-                      className="py-2.5 pl-2 pr-3 text-right"
+                      className="text-right"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center gap-1">
@@ -484,12 +502,14 @@ const DepartmentDesktopsTab = ({
                               size="sm"
                               variant="ghost"
                               icon={<Pause size={13} />}
+                              aria-label={`Pause ${vm.name}`}
                               onClick={() => onPause?.(vm)}
                             />
                             <Button
                               size="sm"
                               variant="ghost"
                               icon={<Square size={13} />}
+                              aria-label={`Stop ${vm.name}`}
                               onClick={() => onStop?.(vm)}
                             />
                           </>
@@ -507,6 +527,7 @@ const DepartmentDesktopsTab = ({
                           size="sm"
                           variant="ghost"
                           icon={<Trash2 size={13} />}
+                          aria-label={`Delete ${vm.name}`}
                           onClick={() => onDelete?.(vm)}
                         />
                       </div>
@@ -518,7 +539,7 @@ const DepartmentDesktopsTab = ({
           </table>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((vm) => {
             const isRunning = (vm.status || '').toLowerCase() === 'running';
             const checked = selectedIds.includes(vm.id);
@@ -526,14 +547,15 @@ const DepartmentDesktopsTab = ({
               vm.configuration?.gpuMode === 'shared' ||
               vm.configuration?.gpuMode === 'passthrough' ||
               Boolean(vm.configuration?.gpuVramMinMb);
+            const dnsName = getVmDnsName(vm);
 
             return (
-              <Card
+              <div
                 key={vm.id}
-                variant="default"
-                spotlight={false}
-                glow={false}
-                title={
+                onClick={() => onOpenDesktop?.(vm)}
+                className="studio-card studio-card-hover p-4 flex flex-col justify-between gap-3 cursor-pointer"
+              >
+                <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div
                       className="flex items-center gap-2 min-w-0"
@@ -543,10 +565,11 @@ const DepartmentDesktopsTab = ({
                         checked={checked}
                         onChange={() => toggleSelect(vm.id)}
                       />
+                      <OsIcon os={vm.os || vm.configuration?.os || 'ubuntu'} size={18} />
                       <button
                         type="button"
                         onClick={() => onOpenDesktop?.(vm)}
-                        className="font-semibold text-sm text-fg hover:underline truncate"
+                        className="font-bold text-sm text-fg hover:text-accent truncate"
                       >
                         {vm.name}
                       </button>
@@ -563,54 +586,56 @@ const DepartmentDesktopsTab = ({
                                 ? 'error'
                                 : 'offline'
                       }
+                      size="xs"
                     />
                   </div>
-                }
-                description={(() => {
-                  const dnsName = getVmDnsName(vm);
-                  return [
-                    vm.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : 'Desktop',
-                    `${vm.cpuCores || 0} vCPU`,
-                    `${vm.ramGB || 0} GB RAM`,
-                    vm.localIP,
-                    dnsName,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
-                })()}
-                footer={
-                  <div className="flex items-center justify-between gap-2">
-                    {hasGpu ? (
-                      <Badge tone="success" icon={<Zap size={11} />}>
-                        InfiniGPU
-                      </Badge>
-                    ) : (
-                      <span />
-                    )}
-                    <div className="flex items-center gap-1">
-                      {isRunning ? (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          icon={<ExternalLink size={12} />}
-                          onClick={() => openConsole(vm, vm.configuration?.graphic)}
-                        >
-                          Connect
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          icon={<Play size={12} />}
-                          onClick={() => onPlay?.(vm)}
-                        >
-                          Start
-                        </Button>
-                      )}
-                    </div>
+                  <div className="text-xs text-fg-muted truncate">
+                    {[
+                      vm.os ? `${vm.os.charAt(0).toUpperCase()}${vm.os.slice(1)}` : 'Desktop',
+                      `${vm.cpuCores || 0} vCPU`,
+                      `${vm.ramGB || 0} GB RAM`,
+                      vm.localIP,
+                      dnsName,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </div>
-                }
-              />
+                </div>
+
+                <div
+                  className="flex items-center justify-between gap-2 pt-2.5 border-t border-border-subtle"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {hasGpu ? (
+                    <Badge tone="success" icon={<Zap size={11} />}>
+                      InfiniGPU
+                    </Badge>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-1">
+                    {isRunning ? (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={<ExternalLink size={12} />}
+                        onClick={() => openConsole(vm, vm.configuration?.graphic)}
+                      >
+                        Connect
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Play size={12} />}
+                        onClick={() => onPlay?.(vm)}
+                      >
+                        Start
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
             );
           })}
         </div>
@@ -618,45 +643,49 @@ const DepartmentDesktopsTab = ({
 
       {/* Instant Pool Scaling Strip */}
       {deptPools.length > 0 ? (
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Cpu size={16} />}
-          leadingIconTone="purple"
-          title="Instant Pool Scaling"
-          description="Spawn ready-to-use desktops from this department's pools in 1 click."
-        >
+        <div className="studio-card p-5 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+              <Cpu size={15} />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-fg">Instant Pool Scaling</h3>
+              <p className="text-xs text-fg-muted">
+                Spawn ready-to-use desktops from this department&apos;s pools in 1 click.
+              </p>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {deptPools.map((pool) => (
               <div
                 key={pool.id}
-                className="rounded-xl border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                className="rounded-lg border border-border-subtle bg-surface-1/60 px-3.5 py-2.5 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-sm text-fg truncate">
                     {pool.name}
                   </div>
-                  <div className="text-xs text-fg-muted">
+                  <div className="text-xs text-fg-muted font-mono">
                     {pool.currentSize} / {pool.sizeMax} desktops · {pool.type}
                   </div>
                 </div>
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant="secondary"
                   icon={<Plus size={13} />}
                   loading={spawningPoolId === pool.id}
                   disabled={pool.draining || pool.currentSize >= pool.sizeMax}
                   onClick={() => handleSpawnPoolOne(pool)}
                 >
-                  Spawn +1
+                  +1
                 </Button>
               </div>
             ))}
           </div>
-        </Card>
+        </div>
       ) : null}
-    </ResponsiveStack>
+    </div>
   );
 };
 

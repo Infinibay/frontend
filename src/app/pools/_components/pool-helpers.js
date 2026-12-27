@@ -1,29 +1,19 @@
 // ---------------------------------------------------------------------------
-// Pure presentation helpers shared by the pools list page and its columns.
-// Extracted verbatim from the page — no behaviour change.
+// Pure presentation helpers shared by the pools list, detail, and department pages.
 // ---------------------------------------------------------------------------
 
 export const IDLE_STATUSES = ['off', 'stopped', 'paused', 'suspended'];
 
-// The GraphQL PoolType enum serialises as its UPPERCASE key on the wire
-// (PERSISTENT | NON_PERSISTENT) even though the backend TS enum VALUES are
-// lowercase ('persistent' | 'non-persistent'). Every pool.type that arrives over
-// GraphQL — and every value we send back as CreatePoolInput.type — is the uppercase
-// key, so compare against that. These are the canonical wire values.
 export const POOL_TYPE = { PERSISTENT: 'PERSISTENT', NON_PERSISTENT: 'NON_PERSISTENT' };
 
-// True when the pool keeps a per-user desktop across logoffs (vs. non-persistent,
-// which hands out any idle desktop and resets it to the golden image on logoff).
 export function isPersistentPool(type) {
   return String(type ?? '').toUpperCase() === POOL_TYPE.PERSISTENT;
 }
 
-// Human-facing label for the pool persistence model.
 export function typeLabel(type) {
   return isPersistentPool(type) ? 'Persistent' : 'Non-persistent';
 }
 
-// One-line health summary used for the status dot tooltip + a11y label.
 export function healthLabel(pool) {
   if (pool.draining) return 'Paused — existing sessions keep running, no new users will be assigned';
   if (pool.currentSize < pool.sizeMin) return `Scaling up (${pool.currentSize}/${pool.sizeMin} ready)`;
@@ -34,4 +24,23 @@ export function healthDot(pool) {
   if (pool.draining) return 'warning';
   if (pool.currentSize < pool.sizeMin) return 'degraded';
   return 'online';
+}
+
+/**
+ * Compute in-use (assigned) vs unused ready desktop counts for a pool.
+ * Assigned sessions cannot be removed via quick −1 scaling.
+ */
+export function computePoolSlots(pool, vms = []) {
+  const poolVms = (vms || []).filter(
+    (m) => m.poolId === pool.id && String(m.status || '').toLowerCase() !== 'archived',
+  );
+  const assigned = poolVms.filter((m) =>
+    Boolean(m.userId || m.user?.id || m.user?.email),
+  ).length;
+  const totalActive = Math.max(Number(pool.currentSize) || 0, assigned);
+  const ready = Math.max(0, totalActive - assigned);
+  const running = poolVms.filter(
+    (m) => String(m.status || '').toLowerCase() === 'running',
+  ).length;
+  return { assigned, ready, totalActive, running, poolVms };
 }

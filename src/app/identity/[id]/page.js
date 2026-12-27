@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -31,6 +31,7 @@ import {
   useUpsertIdentityGroupRoleMappingMutation
 } from '@/gql/hooks';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
+import { usePageHeader } from '@/hooks/usePageHeader';
 
 import { ProviderDetailHeader } from './_components/ProviderDetailHeader';
 import { ProviderOverviewCards } from './_components/ProviderOverviewCards';
@@ -132,6 +133,41 @@ export default function IdentityDetailPage() {
   const [deleteGroupRoleMapping, { loading: mappingDeleting }] = useDeleteIdentityGroupRoleMappingMutation();
   const [deleteIdentityProvider, { loading: providerDeleting }] = useDeleteIdentityProviderMutation();
   const provider = providerData?.identityProvider;
+
+  const helpConfig = useMemo(
+    () => ({
+      title: provider?.name || 'Directory Connector',
+      description: 'Inspect connection parameters, manage group-to-role mappings, and review directory sync runs.',
+      icon: <Fingerprint size={20} />,
+      sections: [
+        {
+          id: 'mappings',
+          title: 'Group role mappings',
+          content: 'Map LDAP or Active Directory group DNs to Infinibay roles so synced members receive operator or end-user access automatically.',
+        },
+        {
+          id: 'sync',
+          title: 'Sync runs',
+          content: 'Use Test connection to verify bind credentials, then Sync now to import and update accounts.',
+        },
+      ],
+    }),
+    [provider?.name],
+  );
+
+  usePageHeader(
+    {
+      breadcrumbs: [
+        { label: 'Home', href: '/overview' },
+        { label: 'Identity', href: '/identity' },
+        { label: provider?.name || 'Connector', isCurrent: true },
+      ],
+      actions: [],
+      helpConfig,
+      helpTooltip: 'Directory connector help',
+    },
+    [provider?.name, helpConfig],
+  );
 
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 

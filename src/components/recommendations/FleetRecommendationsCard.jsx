@@ -6,7 +6,6 @@ import { useQuery } from '@apollo/client/react';
 import {
   Badge,
   Button,
-  Card,
   ResponsiveStack,
   Skeleton,
   StatusDot,
@@ -105,7 +104,7 @@ export function FleetRecommendationsCard({ compact = false }) {
       className={
         compact
           ? 'flex flex-col gap-2'
-          : 'rounded-md border border-border-subtle bg-surface-raised p-4 flex flex-col gap-3'
+          : 'studio-card p-5 flex flex-col gap-3'
       }
       data-testid="fleet-recommendations-card"
     >
@@ -139,14 +138,14 @@ export function FleetRecommendationsCard({ compact = false }) {
           <Skeleton height={24} />
         </ResponsiveStack>
       ) : isOptimized ? (
-        <Card variant="default" spotlight={false} glow={false}>
+        <div className="rounded-lg border border-border-subtle bg-surface-1 p-3.5">
           <div className="flex items-center gap-2.5 text-xs text-fg-muted">
             <StatusDot status="online" size={8} />
             <span>Fleet fully optimized · No pending recommendations</span>
           </div>
-        </Card>
+        </div>
       ) : (
-        <Card variant="default" spotlight={false} glow={false}>
+        <div className="rounded-lg border border-border-subtle bg-surface-1 p-3.5">
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {criticalCount > 0 ? (
@@ -172,7 +171,7 @@ export function FleetRecommendationsCard({ compact = false }) {
                   return (
                     <div
                       key={item.label}
-                      className="rounded-md border border-white/10 bg-white/[0.02] px-2.5 py-2 flex flex-col gap-0.5"
+                      className="rounded-md border border-border-subtle bg-surface-raised px-2.5 py-2 flex flex-col gap-0.5"
                     >
                       <span className="text-[11px] text-fg-muted flex items-center gap-1 truncate">
                         <IconComp size={11} className="shrink-0" />
@@ -187,7 +186,7 @@ export function FleetRecommendationsCard({ compact = false }) {
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle">
               <span className="text-xs text-fg-muted flex items-center gap-2">
                 <StatusDot
                   status={criticalCount > 0 || highCount > 0 ? 'degraded' : 'online'}
@@ -207,7 +206,7 @@ export function FleetRecommendationsCard({ compact = false }) {
               </Button>
             </div>
           </div>
-        </Card>
+        </div>
       )}
     </section>
   );

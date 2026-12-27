@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
+import { useSearchParams } from 'next/navigation';
 import { LoadingOverlay, Page } from '@infinibay/harbor';
 import { fetchDepartmentByName } from '@/state/slices/departments';
 import { usePageHeader } from '@/hooks/usePageHeader';
@@ -12,19 +13,21 @@ import CreateMachineWizard from './CreateMachineWizard';
 
 const debug = createDebugger('frontend:components:create-computer-content');
 
-export default function CreateComputerContent({ departmentSlug = null }) {
+function CreateComputerInner({ departmentSlug = null }) {
   const dispatch = useDispatch();
-  const [departmentId, setDepartmentId] = useState(null);
-  const [loading, setLoading] = useState(!!departmentSlug);
+  const searchParams = useSearchParams();
+  const initialBlueprintId =
+    searchParams?.get('blueprint') || searchParams?.get('templateId') || null;
 
-  // title omitted here — the in-page <PageHeader> below renders the <h1>;
-  // setting title here too would emit a duplicate heading in GlobalHeader.
+  const [departmentId, setDepartmentId] = useState(null);
+  const [loading, setLoading] = useState(Boolean(departmentSlug));
+
   usePageHeader(
     {
       breadcrumbs: [
         { label: 'Home', href: '/' },
         { label: 'Desktops', href: '/desktops' },
-        { label: 'New', isCurrent: true },
+        { label: 'New Desktop', isCurrent: true },
       ],
       actions: [],
     },
@@ -32,30 +35,30 @@ export default function CreateComputerContent({ departmentSlug = null }) {
   );
 
   useEffect(() => {
-    if (departmentSlug) {
-      const getDepartment = async () => {
-        try {
-          const result = await dispatch(fetchDepartmentByName(departmentSlug)).unwrap();
-          setDepartmentId(result?.id ?? null);
-        } catch (error) {
-          debug.warn('lookup', 'Failed to fetch department by slug:', {
-            departmentSlug,
-            error: typeof error === 'string' ? error : error?.message,
-          });
-          // Make the silent fallback explicit: the department Select stays
-          // enabled/unset so the user can pick one instead of quietly getting
-          // the first department in the list.
-          toast({
-            variant: 'warning',
-            title: 'Department not found',
-            description: `Couldn't load the department "${departmentSlug}". Please pick one below.`,
-          });
-        } finally {
-          setLoading(false);
-        }
-      };
-      getDepartment();
-    }
+    if (!departmentSlug) return;
+    let active = true;
+    const getDepartment = async () => {
+      try {
+        const result = await dispatch(fetchDepartmentByName(departmentSlug)).unwrap();
+        if (active) setDepartmentId(result?.id ?? null);
+      } catch (error) {
+        debug.warn('lookup', 'Failed to fetch department by slug:', {
+          departmentSlug,
+          error: typeof error === 'string' ? error : error?.message,
+        });
+        toast({
+          variant: 'warning',
+          title: 'Department not found',
+          description: `Couldn't load the department "${departmentSlug}". Please pick one below.`,
+        });
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    getDepartment();
+    return () => {
+      active = false;
+    };
   }, [dispatch, departmentSlug]);
 
   if (loading) {
@@ -70,9 +73,26 @@ export default function CreateComputerContent({ departmentSlug = null }) {
     <Page>
       <PageHeader
         title="New Desktop"
-        description="Follow the steps below to provision and configure the desktop."
+        description="Configure operating system, guest login credentials, exact compute resources, and pre-installed apps."
       />
-      <CreateMachineWizard departmentId={departmentId} />
+      <CreateMachineWizard
+        departmentId={departmentId}
+        initialBlueprintId={initialBlueprintId}
+      />
     </Page>
+  );
+}
+
+export default function CreateComputerContent({ departmentSlug = null }) {
+  return (
+    <Suspense
+      fallback={
+        <Page>
+          <LoadingOverlay label="Loading wizard…" size={32} />
+        </Page>
+      }
+    >
+      <CreateComputerInner departmentSlug={departmentSlug} />
+    </Suspense>
   );
 }

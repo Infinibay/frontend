@@ -1,29 +1,26 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
-  DataTable,
   Dialog,
   DialogBody,
   DialogTitle,
   EmptyState,
   FormField,
   ResponsiveStack,
-  Select,
   Skeleton,
-  TextField } from
-'@infinibay/harbor';
+  TextField,
+} from '@infinibay/harbor';
 import { Fingerprint } from 'lucide-react';
+import { StudioSelect } from '@/components/common/StudioSelect';
 
-// Friendly labels for the role enum, mirroring roleLabel() on the identity list
-// page so the mapping form and table read consistently across the route.
 const ROLE_OPTIONS = [
-  { value: 'USER', label: 'User' },
-  { value: 'ADMIN', label: 'Admin' },
-  { value: 'SUPER_ADMIN', label: 'Super admin' }
+  { value: 'USER', label: 'End User' },
+  { value: 'ADMIN', label: 'Operator' },
+  { value: 'SUPER_ADMIN', label: 'Super Admin' },
 ];
 
 const roleLabel = (role) =>
@@ -43,7 +40,7 @@ export function GroupRoleMappingsSection({
   saving,
   onSave,
   onDeleteMapping,
-  mappingDeleting
+  mappingDeleting,
 }) {
   const [confirmTarget, setConfirmTarget] = useState(null);
 
@@ -57,45 +54,23 @@ export function GroupRoleMappingsSection({
       await onDeleteMapping(confirmTarget);
       setConfirmTarget(null);
     } catch {
-      // The handler surfaces the error toast; keep the dialog open so the
-      // user can retry or cancel the destructive action.
+      // Handler surfaces error toast
     }
   };
-
-  const providerMappingColumns = useMemo(() => [
-  { id: 'groupName', header: 'Group', cell: ({ row: r }) => <span className="text-sm font-medium">{r.groupName || '—'}</span> },
-  { id: 'groupDn', header: 'DN', cell: ({ row: r }) => <span className="font-mono text-xs text-fg-muted break-all">{r.groupDn}</span> },
-  { id: 'role', header: 'Role', width: 140, cell: ({ row: r }) => <Badge tone={r.role === 'USER' ? 'neutral' : 'info'}>{roleLabel(r.role)}</Badge> },
-  {
-    id: 'actions',
-    header: '',
-    width: 100,
-    align: 'right',
-    cell: ({ row: r }) =>
-    <Button
-          size="sm"
-          variant="secondary"
-          disabled={mappingDeleting}
-          onClick={() => setConfirmTarget(r)}>
-          Delete
-        </Button>
-
-  }],
-  [mappingDeleting]);
 
   const renderMappings = () => {
     if (loading && mappings.length === 0) {
       return (
-        <ResponsiveStack direction="col" gap={2}>
-          <Skeleton height={40} />
-          <Skeleton height={40} />
-          <Skeleton height={40} />
-        </ResponsiveStack>
+        <div className="studio-card p-5">
+          <ResponsiveStack direction="col" gap={2}>
+            <Skeleton height={40} />
+            <Skeleton height={40} />
+            <Skeleton height={40} />
+          </ResponsiveStack>
+        </div>
       );
     }
-    // Block with the error Alert only when there is nothing to show. A transient
-    // poll error over already-loaded mappings surfaces inline (below) instead of
-    // unmounting the table.
+
     if (error && mappings.length === 0) {
       return (
         <Alert
@@ -113,6 +88,7 @@ export function GroupRoleMappingsSection({
         </Alert>
       );
     }
+
     if (mappings.length > 0) {
       return (
         <ResponsiveStack direction="col" gap={2}>
@@ -131,33 +107,68 @@ export function GroupRoleMappingsSection({
               Showing the last-known mappings.
             </Alert>
           ) : null}
-          <DataTable
-            rows={mappings}
-            columns={providerMappingColumns}
-            rowId={(r) => r.id}
-            defaultDensity="compact"
-          />
+          <div className="studio-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="clean-table">
+                <thead>
+                  <tr>
+                    <th>Group</th>
+                    <th>DN</th>
+                    <th>Role</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mappings.map((r) => (
+                    <tr key={r.id}>
+                      <td className="font-semibold text-fg">{r.groupName || '—'}</td>
+                      <td className="font-mono text-xs text-fg-muted break-all">{r.groupDn}</td>
+                      <td>
+                        <Badge tone={r.role === 'USER' ? 'neutral' : 'info'}>
+                          {roleLabel(r.role)}
+                        </Badge>
+                      </td>
+                      <td className="text-right">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={mappingDeleting}
+                          onClick={() => setConfirmTarget(r)}
+                        >
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </ResponsiveStack>
       );
     }
+
     return (
-      <EmptyState
-        icon={<Fingerprint size={18} />}
-        title="No group mappings"
-        description="Users sync as USER until a directory group is mapped to an Infinibay role."
-      />
+      <div className="studio-card p-8">
+        <EmptyState
+          icon={<Fingerprint size={20} />}
+          title="No group mappings"
+          description="Users sync as End User until a directory group is mapped to an Infinibay role."
+        />
+      </div>
     );
   };
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="pb-2 border-b border-border-subtle">
-        <h2 className="text-base font-semibold m-0">
-          Group role mappings <span className="text-fg-muted text-xs font-normal">· {mappings.length}</span>
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold text-fg m-0">
+          Group Role Mappings{' '}
+          <span className="text-fg-muted text-xs font-normal">· {mappings.length}</span>
         </h2>
       </div>
-      <div className="rounded-md border border-border-subtle bg-surface-raised p-3">
-        <ResponsiveStack direction={{ base: 'col', lg: 'row' }} gap={2} align="end">
+      <div className="studio-card p-4">
+        <ResponsiveStack direction={{ base: 'col', lg: 'row' }} gap={3} align="end">
           <div className="flex-[2] min-w-0 w-full">
             <FormField label="Group DN">
               <TextField
@@ -176,10 +187,11 @@ export function GroupRoleMappingsSection({
               />
             </FormField>
           </div>
-          <div className="w-full lg:w-40">
+          <div className="w-full lg:w-44">
             <FormField label="Role">
-              <Select
-                aria-label="Role"
+              <StudioSelect
+                size="md"
+                ariaLabel="Role"
                 value={groupRole}
                 onChange={(value) => setGroupRole(value)}
                 options={ROLE_OPTIONS}
@@ -209,13 +221,23 @@ export function GroupRoleMappingsSection({
                 <span className="font-medium text-fg">
                   {confirmTarget.groupName || confirmTarget.groupDn}
                 </span>
-                ? Members of this group will sync as USER until it is mapped again.
+                ? Members of this group will sync as End User until it is mapped again.
               </p>
               <div className="flex justify-end gap-2">
-                <Button variant="secondary" onClick={closeConfirm} disabled={mappingDeleting}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={closeConfirm}
+                  disabled={mappingDeleting}
+                >
                   Cancel
                 </Button>
-                <Button variant="destructive" onClick={confirmDelete} loading={mappingDeleting}>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={confirmDelete}
+                  loading={mappingDeleting}
+                >
                   Remove mapping
                 </Button>
               </div>

@@ -78,6 +78,7 @@ export function middleware(request: NextRequest) {
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
+    pathname.startsWith('/screenshots/') ||
     pathname.startsWith('/images/') ||
     pathname.startsWith('/monaco/') ||
     pathname === '/favicon.ico' ||
@@ -121,5 +122,5 @@ export const config = {
   // Run on everything EXCEPT Next internals, the API proxy, and static assets
   // (images live under /_next/static or the remotePatterns config). Keeping the
   // matcher tight avoids paying middleware cost on asset requests.
-  matcher: ['/((?!_next/static|_next/image|images/|monaco/|favicon.ico|api).*)'],
+  matcher: ['/((?!_next/static|_next/image|images/|monaco/|favicon.ico|api|screenshots).*)'],
 };

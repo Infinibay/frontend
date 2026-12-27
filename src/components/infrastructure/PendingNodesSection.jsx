@@ -215,7 +215,7 @@ export function PendingNodesSection() {
   // from "no pending nodes". Surface a compact, dismissable/retryable warning.
   if (error && pending.length === 0) {
     return (
-      <section className="rounded-md border border-warning/30 bg-warning/5 p-4">
+      <section className="studio-card border-warning/40 p-5">
         <ResponsiveStack direction="row" gap={2} align="center" justify="between">
           <ResponsiveStack direction="row" gap={2} align="center">
             <ShieldQuestion size={16} className="text-warning" />
@@ -235,7 +235,7 @@ export function PendingNodesSection() {
   if (pending.length === 0 && !approveTarget && !rejectTarget) return null;
 
   return (
-    <section className="rounded-md border border-warning/30 bg-warning/5 p-4">
+    <section className="studio-card border-warning/40 p-5">
       <ResponsiveStack direction="col" gap={3}>
         <ResponsiveStack direction="row" gap={2} align="center" justify="between">
           <ResponsiveStack direction="row" gap={2} align="center">

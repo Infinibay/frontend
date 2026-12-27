@@ -9,7 +9,8 @@ import {
   HardDrive,
   AlertTriangle,
 } from 'lucide-react';
-import { Card, Badge, Progress, Select, Spinner } from '@infinibay/harbor';
+import { Badge, Progress, Spinner } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { useEstimateBlueprintDensityQuery } from '@/gql/hooks';
 import { osLabel, formatVramRange } from '../../lib/blueprint-model';
 
@@ -23,7 +24,7 @@ function formatBootTime(sec) {
 function formatImageSize(form) {
   const bytes = form.goldenImage?.sizeBytes;
   if (bytes && bytes > 0) {
-    const gb = bytes / (1024 ** 3);
+    const gb = bytes / 1024 ** 3;
     return `${gb.toFixed(1)} GB`;
   }
   const base = String(form.osType || '').startsWith('windows') ? 16 : 6;
@@ -43,11 +44,11 @@ function computeBaselineScore(form) {
 function barTone(pct) {
   if (pct >= 90) return 'rose';
   if (pct >= 75) return 'amber';
-  return 'purple';
+  return 'sky';
 }
 
 /**
- * Sticky right-hand Live Blueprint Inspector rail.
+ * Sticky right-hand Live Blueprint Inspector rail using `.studio-card`.
  * Queries backend `estimateBlueprintDensity` (debounced) for real host CPU/RAM/VRAM density.
  */
 export function LiveSummaryRail({ form }) {
@@ -57,9 +58,10 @@ export function LiveSummaryRail({ form }) {
     storage: Number(form.storage) || 60,
     gpuEnabled: Boolean(form.gpuEnabled),
     gpuMode: form.gpuEnabled ? form.gpuMode || 'shared' : 'none',
-    gpuVramMinMb: form.gpuEnabled && form.gpuMode !== 'vfio'
-      ? Number(form.gpuVramMinMb || 4096)
-      : null,
+    gpuVramMinMb:
+      form.gpuEnabled && form.gpuMode !== 'vfio'
+        ? Number(form.gpuVramMinMb || 4096)
+        : null,
     goldenImageId: form.goldenImageId || null,
   });
 
@@ -145,7 +147,17 @@ export function LiveSummaryRail({ form }) {
       detail: isBaked ? 'Golden' : 'ISO',
     });
     return layers;
-  }, [scriptsCount, form.encryptDisk, appsCount, form.gpuEnabled, form.gpuMode, form.gpuVramMinMb, form.gpuVramMaxMb, form.osType, isBaked]);
+  }, [
+    scriptsCount,
+    form.encryptDisk,
+    appsCount,
+    form.gpuEnabled,
+    form.gpuMode,
+    form.gpuVramMinMb,
+    form.gpuVramMaxMb,
+    form.osType,
+    isBaked,
+  ]);
 
   return (
     <aside className="flex flex-col gap-4 xl:sticky xl:top-4">
@@ -156,11 +168,11 @@ export function LiveSummaryRail({ form }) {
         {loading ? <Spinner size="xs" /> : null}
       </div>
 
-      {/* ----------------- Cluster Density Estimator ----------------- */}
-      <Card spotlight={false} className="p-4">
+      {/* Cluster Density Estimator */}
+      <div className="studio-card p-4">
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5 text-sm font-semibold text-fg">
-            <Server size={14} className="text-[rgb(var(--harbor-accent))]" />
+            <Server size={14} className="text-accent" />
             <span>Cluster Density Estimator</span>
           </div>
           {activeNode && activeNode.maxVmsFit === 0 ? (
@@ -172,10 +184,11 @@ export function LiveSummaryRail({ form }) {
 
         {nodes.length > 1 ? (
           <div className="mb-3">
-            <Select
+            <StudioSelect
               size="sm"
               value={activeNode?.nodeId ?? ''}
               onChange={setSelectedNodeId}
+              ariaLabel="Select host for density estimate"
               options={nodes.map((n) => ({
                 value: n.nodeId,
                 label: `${n.nodeName} (${n.totalCores}c · ${n.totalRamGb} GB)`,
@@ -189,9 +202,7 @@ export function LiveSummaryRail({ form }) {
             {activeNode.gpuCount > 0 ? ` · ${activeNode.gpuSummary}` : ''})
           </div>
         ) : (
-          <div className="text-[11px] text-fg-muted mb-3">
-            Calculating host density…
-          </div>
+          <div className="text-[11px] text-fg-muted mb-3">Calculating host density…</div>
         )}
 
         {activeNode ? (
@@ -208,10 +219,11 @@ export function LiveSummaryRail({ form }) {
             </div>
 
             {form.gpuEnabled && activeNode.gpuCount === 0 ? (
-              <div className="flex items-start gap-2 mb-3 p-2.5 rounded-[var(--harbor-radius-sm)] bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300">
+              <div className="flex items-start gap-2 mb-3 p-2.5 rounded-md bg-warning/10 border border-warning/30 text-[11px] text-warning">
                 <AlertTriangle size={13} className="shrink-0 mt-0.5" />
                 <span>
-                  No shared GPU detected on {activeNode.nodeName}. VMs will fall back to SPICE unless scheduled on a GPU node.
+                  No shared GPU detected on {activeNode.nodeName}. VMs will fall back to SPICE
+                  unless scheduled on a GPU node.
                 </span>
               </div>
             ) : null}
@@ -240,13 +252,11 @@ export function LiveSummaryRail({ form }) {
             </div>
           </>
         ) : null}
-      </Card>
+      </div>
 
-      {/* ----------------- Estimated Performance ----------------- */}
-      <Card spotlight={false} className="p-4">
-        <div className="text-sm font-semibold text-fg mb-3">
-          Estimated Performance
-        </div>
+      {/* Estimated Performance */}
+      <div className="studio-card p-4">
+        <div className="text-sm font-semibold text-fg mb-3">Estimated Performance</div>
 
         <div className="flex flex-col gap-2.5 text-xs">
           <div className="flex items-center justify-between gap-2">
@@ -267,9 +277,7 @@ export function LiveSummaryRail({ form }) {
               <HardDrive size={13} />
               Image footprint
             </span>
-            <span className="font-medium text-fg tabular-nums">
-              {formatImageSize(form)}
-            </span>
+            <span className="font-medium text-fg tabular-nums">{formatImageSize(form)}</span>
           </div>
 
           <div className="flex items-center justify-between gap-2">
@@ -278,25 +286,24 @@ export function LiveSummaryRail({ form }) {
               Security baseline
             </span>
             <span
-              className={[
-                'font-semibold tabular-nums',
+              className={`font-semibold tabular-nums ${
                 securityScore >= 80
-                  ? 'text-emerald-400'
+                  ? 'text-success'
                   : securityScore >= 65
-                    ? 'text-amber-400'
-                    : 'text-fg',
-              ].join(' ')}
+                    ? 'text-warning'
+                    : 'text-fg'
+              }`}
             >
               {securityScore}/100
             </span>
           </div>
         </div>
-      </Card>
+      </div>
 
-      {/* ----------------- Image Layer Stack ----------------- */}
-      <Card spotlight={false} className="p-4">
+      {/* Image Layer Stack */}
+      <div className="studio-card p-4">
         <div className="flex items-center gap-1.5 text-sm font-semibold text-fg mb-3">
-          <Layers size={14} className="text-[rgb(var(--harbor-accent))]" />
+          <Layers size={14} className="text-accent" />
           <span>Image Layer Stack</span>
         </div>
 
@@ -304,7 +311,7 @@ export function LiveSummaryRail({ form }) {
           {layerStack.map((layer, idx) => (
             <div
               key={`${layer.num}-${layer.label}`}
-              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--harbor-radius-sm)] bg-white/[0.03] border border-[color:var(--harbor-border-subtle)] text-xs"
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-surface-1 border border-border-subtle text-xs"
             >
               <span className="truncate text-fg">
                 <span className="text-fg-muted mr-1.5 tabular-nums">
@@ -318,7 +325,7 @@ export function LiveSummaryRail({ form }) {
             </div>
           ))}
         </div>
-      </Card>
+      </div>
     </aside>
   );
 }

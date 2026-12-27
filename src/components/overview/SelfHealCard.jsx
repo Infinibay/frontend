@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { gql } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { Badge, Button, Card, Skeleton } from '@infinibay/harbor';
+import { Badge, Button, Skeleton } from '@infinibay/harbor';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { extractActionError } from '@/app/desktops/hooks/desktopNormalizer';
 
 const SYSTEM_DIAGNOSTICS_Q = gql`
   query SystemDiagnostics {
@@ -54,7 +55,7 @@ const SEVERITY_LABEL = {
   low: 'Low',
 };
 
-export function SelfHealCard() {
+export function SelfHealCard({ hideWhenHealthy = false }) {
   const router = useRouter();
   const [fixingId, setFixingId] = useState(null);
   const [rechecking, setRechecking] = useState(false);
@@ -72,8 +73,8 @@ export function SelfHealCard() {
     setRechecking(true);
     try {
       await refetch();
-    } catch {
-      toast.error('Failed to refresh system diagnostics');
+    } catch (err) {
+      toast.error(extractActionError(err, 'Failed to refresh system diagnostics'));
     } finally {
       setRechecking(false);
     }
@@ -82,12 +83,13 @@ export function SelfHealCard() {
   const handleFix = async (item) => {
     setFixingId(item.id);
     try {
-      const { data: resData } = await runSelfHealFix({
+      const { data: resData, error: mutError } = await runSelfHealFix({
         variables: {
           fixAction: item.fixAction,
           targetId: item.targetId ?? null,
         },
       });
+      if (mutError) throw mutError;
       const result = resData?.runSelfHealFix;
       if (result?.success) {
         toast.success(result.message || 'Issue fixed automatically');
@@ -96,14 +98,14 @@ export function SelfHealCard() {
       }
       await refetch();
     } catch (err) {
-      toast.error(err?.message || 'Failed to run self-heal fix');
+      toast.error(extractActionError(err, 'Failed to run self-heal fix'));
     } finally {
       setFixingId(null);
     }
   };
 
   if (loading && !data && !error) {
-    return <Skeleton height={52} />;
+    return hideWhenHealthy ? null : <Skeleton height={52} />;
   }
 
   if (error && items.length === 0) {
@@ -111,9 +113,10 @@ export function SelfHealCard() {
   }
 
   if (items.length === 0) {
+    if (hideWhenHealthy) return null;
     return (
       <div
-        className="flex items-center justify-between gap-3 rounded-md border border-success/25 bg-success/5 px-3.5 py-2.5"
+        className="flex items-center justify-between gap-3 rounded-lg border border-success/25 bg-success/5 px-3.5 py-2.5"
         data-testid="self-heal-card-healthy"
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -146,14 +149,9 @@ export function SelfHealCard() {
   const headerTone = hasHigh ? 'danger' : hasMedium ? 'warning' : 'info';
 
   return (
-    <Card
-      variant="default"
-      spotlight={false}
-      glow={false}
-      data-testid="self-heal-card"
-    >
+    <div className="studio-card p-4" data-testid="self-heal-card">
       <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/5">
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border-subtle">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldCheck size={16} className="text-fg-muted shrink-0" />
             <h2 className="text-sm font-semibold m-0 text-fg">
@@ -180,7 +178,7 @@ export function SelfHealCard() {
           </Button>
         </div>
 
-        <div className="flex flex-col divide-y divide-[color:var(--harbor-border-subtle)]">
+        <div className="flex flex-col divide-y divide-border-subtle">
           {items.map((item) => {
             const isFixing = fixingId === item.id;
             const tone = SEVERITY_TONE[item.severity] || 'info';
@@ -239,7 +237,7 @@ export function SelfHealCard() {
           })}
         </div>
       </div>
-    </Card>
+    </div>
   );
 }
 

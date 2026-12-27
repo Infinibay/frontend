@@ -2,75 +2,59 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import Editor, { loader } from '@monaco-editor/react';
-
-// Self-host Monaco assets from public/monaco/vs so the editor works offline
-// under the strict CSP (no external CDN script/style origins).
-loader.config({ paths: { vs: '/monaco/vs' } });
 import { toast } from 'sonner';
 import {
-  FileCode,
-  Terminal,
-  Plus,
-  Trash2,
-  Edit,
-  Save,
-  X as XIcon,
+  ArrowLeft,
+  Check,
+  Code2,
   Copy,
+  Edit,
+  Info,
   Lock,
-  Settings as SettingsIcon,
-  Eye,
-  Code2 } from
-'lucide-react';
+  Play,
+  Plus,
+  Save,
+  Terminal,
+  Trash2,
+  X as XIcon,
+} from 'lucide-react';
 import {
   Page,
-  Card,
   Button,
   IconButton,
   Badge,
-  TextField,
-  Select,
-  SegmentedControl,
   Alert,
-  Tabs,
-  TabList,
-  Tab,
-  TabPanel,
   Spinner,
-  FormField,
+  Switch,
   TagInput,
-  ResponsiveStack,
-  ResponsiveGrid,
-  EmptyState,
-  DataTable,
-  PropertyList,
-  CodeBlock,
-  Dialog,
-  DialogTitle,
-  DialogDescription,
-  DialogButtons } from
-'@infinibay/harbor';
+} from '@infinibay/harbor';
 
+import { StudioSelect } from '@/components/common/StudioSelect';
+import { StudioModal } from '@/components/common/StudioModal';
+import { OsIcon } from '@/components/common/OsIcon';
 import {
   useScriptQuery,
   useCreateScriptMutation,
-  useUpdateScriptMutation } from
-'@/gql/hooks';
+  useUpdateScriptMutation,
+  useDeleteScriptMutation,
+  useExecuteScriptMutation,
+  useScheduleScriptMutation,
+} from '@/gql/hooks';
+import { fetchVms } from '@/state/slices/vms';
+import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { usePageHeader } from '@/hooks/usePageHeader';
-import { useResolvedTheme } from '@/contexts/ThemeProvider';
 import ScriptInputModal from '@/app/scripts/components/ScriptInputModal';
 import { parseScriptError } from '@/utils/parseScriptError';
 import {
-  OS_OPTIONS,
-  SHELL_BY_OS,
+  ALL_SCRIPT_OSES,
+  SCRIPT_CATEGORIES,
+  SCRIPT_TYPE_OPTIONS,
   INPUT_TYPE_TONES,
-  monacoLanguage,
-  fileExtensionForShell,
   snapshotForm,
   parseScriptYaml,
   serializeScriptYaml,
   validateScriptForm,
-  filterResolvedMetadataErrors
+  filterResolvedMetadataErrors,
 } from './scriptEditorHelpers';
 
 export default function ScriptEditorPage() {
@@ -79,203 +63,226 @@ export default function ScriptEditorPage() {
   const searchParams = useSearchParams();
   const scriptId = params.id;
   const isNew = scriptId === 'new';
-  // When duplicating, /scripts/new?from=<id> seeds the form from <id>.
   const sourceId = isNew ? searchParams.get('from') : null;
   const queryId = sourceId || scriptId;
 
-  const resolvedTheme = useResolvedTheme();
-  const editorTheme = resolvedTheme === 'light' ? 'vs' : 'vs-dark';
-
-  const editorRef = useRef(null);
-  // Prevents a background refetch (cache-and-network) from clobbering in-progress
-  // edits, and gates Save until the source script has actually hydrated.
   const seededRef = useRef(false);
   const pristineRef = useRef(null);
   const dirtyRef = useRef(false);
 
-  const [scriptName, setScriptName] = useState(isNew ? 'New Script' : '');
-  const [scriptDescription, setScriptDescription] = useState('');
+  const [scriptName, setScriptName] = useState(isNew ? 'Untitled Maintenance Script' : '');
+  const [scriptDescription, setScriptDescription] = useState(
+    isNew ? 'Describe what this script automates inside the desktop.' : ''
+  );
+  const [category, setCategory] = useState('Maintenance');
+  const [kind, setKind] = useState('maintenance');
+  const [safeRisk, setSafeRisk] = useState(true);
   const [scriptTags, setScriptTags] = useState([]);
   const [scriptInputs, setScriptInputs] = useState([]);
-  const [scriptContent, setScriptContent] = useState('# Write your script here\n');
-  const [selectedOS, setSelectedOS] = useState('windows');
-  const [selectedShell, setSelectedShell] = useState('powershell');
-  const [editorLanguage, setEditorLanguage] = useState('powershell');
+  const [compatibleOses, setCompatibleOses] = useState(['windows11', 'ubuntu']);
+  const [scriptsByOs, setScriptsByOs] = useState({
+    windows11: ALL_SCRIPT_OSES[0].starter,
+    ubuntu: ALL_SCRIPT_OSES[2].starter,
+  });
+  const [activeOsTab, setActiveOsTab] = useState('windows11');
   const [originalYamlData, setOriginalYamlData] = useState(null);
+
   const [errors, setErrors] = useState([]);
-  const [activeTab, setActiveTab] = useState('edit');
   const [inputModalOpen, setInputModalOpen] = useState(false);
   const [editingInputIndex, setEditingInputIndex] = useState(null);
   const [hydrated, setHydrated] = useState(isNew && !sourceId);
   const [draftToRestore, setDraftToRestore] = useState(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [targetDesktopId, setTargetDesktopId] = useState('');
+  const [runningScript, setRunningScript] = useState(false);
 
   const { data, loading, error, refetch } = useScriptQuery({
     variables: { id: queryId },
-    skip: isNew && !sourceId
+    skip: isNew && !sourceId,
   });
 
-  // System scripts are read-only — but only when editing them in place.
-  // When duplicating (isNew + sourceId), the new script is editable.
+  const { data: machines = [] } = useEnsureData('vms', fetchVms, {
+    strategy: LOADING_STRATEGIES.BACKGROUND,
+    ttl: 2 * 60 * 1000,
+    transform: (d) => d?.items || d || [],
+  });
+
   const isSystem = !isNew && !!data?.script?.isSystem;
   const readOnly = isSystem;
 
   const [createScript, { loading: creating }] = useCreateScriptMutation();
   const [updateScript, { loading: updating }] = useUpdateScriptMutation();
+  const [deleteScript, { loading: deleting }] = useDeleteScriptMutation();
+  const [executeScript] = useExecuteScriptMutation();
+  const [scheduleScript] = useScheduleScriptMutation();
 
+  // Default target desktop for right-side Run panel
   useEffect(() => {
-    // Seed exactly once. A cache-and-network refetch fires this effect again with
-    // fresh `data`; without this guard it would overwrite the user's live edits.
+    if (targetDesktopId || !machines.length) return;
+    const running = machines.find(
+      (m) => String(m.status || '').toLowerCase() === 'running'
+    );
+    setTargetDesktopId((running || machines[0]).id);
+  }, [machines, targetDesktopId]);
+
+  // Seed once from fetched script
+  useEffect(() => {
     if (seededRef.current) return;
     if (data?.script?.content) {
       try {
         const loaded = parseScriptYaml(data.script.content, {
           isDuplicate: Boolean(sourceId),
-          tags: data.script.tags || []
+          tags: data.script.tags || [],
+          fileName: data.script.fileName || '',
+          category: data.script.category || null,
         });
 
         setOriginalYamlData(loaded.parsed);
         setScriptName(loaded.scriptName);
         setScriptDescription(loaded.scriptDescription);
+        setCategory(loaded.category);
+        setKind(loaded.kind);
+        setSafeRisk(loaded.safeRisk);
         setScriptTags(loaded.scriptTags);
-        setScriptContent(loaded.scriptContent);
         setScriptInputs(loaded.scriptInputs);
-        setSelectedOS(loaded.selectedOS);
-        setSelectedShell(loaded.selectedShell);
-        setEditorLanguage(monacoLanguage(loaded.selectedShell));
+        setCompatibleOses(loaded.compatibleOses);
+        setScriptsByOs(loaded.scriptsByOs);
+        setActiveOsTab(loaded.compatibleOses[0] || 'windows11');
 
         seededRef.current = true;
         pristineRef.current = snapshotForm(loaded);
         setHydrated(true);
       } catch (err) {
-        toast.error(`Failed to load script: ${err.message || err}`);
+        toast.error(`Failed to parse script YAML: ${err.message || err}`);
         setScriptName(data.script.name || 'Untitled script');
-        setScriptContent(data.script.content || '');
+        setScriptsByOs({ windows11: data.script.content || '' });
+        setCompatibleOses(['windows11']);
+        setActiveOsTab('windows11');
         seededRef.current = true;
         setHydrated(true);
       }
     } else if (data?.script) {
-      // Script exists but carries no YAML content — hydrate with what we have so
-      // the editor is usable and Save doesn't stay permanently disabled.
       const tags = data.script.tags || [];
+      setScriptName(data.script.name || 'Untitled script');
+      setScriptDescription(data.script.description || '');
       setScriptTags(tags);
       seededRef.current = true;
       pristineRef.current = snapshotForm({
-        scriptName,
-        scriptDescription,
+        scriptName: data.script.name || 'Untitled script',
+        scriptDescription: data.script.description || '',
+        category,
+        kind,
+        safeRisk,
         scriptTags: tags,
         scriptInputs,
-        scriptContent,
-        selectedOS,
-        selectedShell
+        compatibleOses,
+        scriptsByOs,
       });
       setHydrated(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, sourceId]);
 
-  // Establish the pristine snapshot for a brand-new (non-duplicate) script so
-  // dirty-tracking works from the first keystroke.
   useEffect(() => {
     if (isNew && !sourceId && pristineRef.current === null) {
       pristineRef.current = snapshotForm({
         scriptName,
         scriptDescription,
+        category,
+        kind,
+        safeRisk,
         scriptTags,
         scriptInputs,
-        scriptContent,
-        selectedOS,
-        selectedShell
+        compatibleOses,
+        scriptsByOs,
       });
     }
-    // Run once on mount; initial state is the intended pristine baseline.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Offer to restore a locally auto-saved draft (captured once on mount, before
-  // the 30s interval writes a fresh one).
+  // Offer to restore auto-saved draft
   useEffect(() => {
     if (readOnly) return;
     try {
-      const raw = localStorage.getItem(`script-draft-${scriptId}`);
+      const raw = localStorage.getItem(`script-draft-v2-${scriptId}`);
       if (raw) setDraftToRestore(JSON.parse(raw));
     } catch {
-      /* malformed draft — ignore */
+      /* ignore */
     }
   }, [scriptId, readOnly]);
 
   useEffect(() => {
+    if (readOnly) return;
     const t = setInterval(() => {
-      if (!scriptContent) return;
       try {
         localStorage.setItem(
-          `script-draft-${scriptId}`,
+          `script-draft-v2-${scriptId}`,
           JSON.stringify({
-            scriptContent,
             scriptName,
             scriptDescription,
+            category,
+            kind,
+            safeRisk,
             scriptTags,
             scriptInputs,
-            selectedOS,
-            selectedShell
+            compatibleOses,
+            scriptsByOs,
           })
         );
       } catch {
-
-        /* localStorage quota — silent */}
+        /* ignore */
+      }
     }, 30_000);
     return () => clearInterval(t);
   }, [
-  scriptContent,
-  scriptName,
-  scriptDescription,
-  scriptTags,
-  scriptInputs,
-  selectedOS,
-  selectedShell,
-  scriptId]
-  );
+    readOnly,
+    scriptId,
+    scriptName,
+    scriptDescription,
+    category,
+    kind,
+    safeRisk,
+    scriptTags,
+    scriptInputs,
+    compatibleOses,
+    scriptsByOs,
+  ]);
 
   useEffect(() => {
     if (errors.length === 0) return;
-    // Only auto-clear the *metadata* errors this effect can actually verify.
-    // Input-level errors (missing input name/label, duplicate names) must stay
-    // visible until they are genuinely fixed — clearing them here would let the
-    // user save an invalid script with no feedback.
     setErrors((prev) =>
-      filterResolvedMetadataErrors(prev, {
-        scriptName,
-        selectedOS,
-        selectedShell,
-        scriptContent
-      })
+      filterResolvedMetadataErrors(prev, { scriptName, compatibleOses, scriptsByOs })
     );
-  }, [scriptName, selectedOS, selectedShell, scriptContent, errors.length]);
+  }, [scriptName, compatibleOses, scriptsByOs, errors.length]);
 
   const isDirty = useCallback(
     () =>
-    pristineRef.current !== null &&
-    snapshotForm({
+      pristineRef.current !== null &&
+      snapshotForm({
+        scriptName,
+        scriptDescription,
+        category,
+        kind,
+        safeRisk,
+        scriptTags,
+        scriptInputs,
+        compatibleOses,
+        scriptsByOs,
+      }) !== pristineRef.current,
+    [
       scriptName,
       scriptDescription,
+      category,
+      kind,
+      safeRisk,
       scriptTags,
       scriptInputs,
-      scriptContent,
-      selectedOS,
-      selectedShell
-    }) !== pristineRef.current,
-    [
-    scriptName,
-    scriptDescription,
-    scriptTags,
-    scriptInputs,
-    scriptContent,
-    selectedOS,
-    selectedShell]
-
+      compatibleOses,
+      scriptsByOs,
+    ]
   );
 
-  // Keep a ref in sync so the native beforeunload handler never reads stale state.
   useEffect(() => {
     dirtyRef.current = !readOnly && isDirty();
   });
@@ -290,62 +297,81 @@ export default function ScriptEditorPage() {
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, []);
 
-  const validate = useCallback(() => {
-    const errs = validateScriptForm({
-      scriptName,
-      selectedOS,
-      selectedShell,
-      scriptContent,
-      scriptInputs
-    });
-    setErrors(errs);
-    return errs.length === 0;
-  }, [scriptName, selectedOS, selectedShell, scriptContent, scriptInputs]);
+  usePageHeader(
+    {
+      breadcrumbs: [
+        { label: 'Home', href: '/overview' },
+        { label: 'Scripts & Tweaks', href: '/scripts' },
+        { label: isNew ? 'New Script' : scriptName || 'Script', isCurrent: true },
+      ],
+      backButton: { href: '/scripts', label: 'Back to Scripts' },
+      actions: [],
+    },
+    [isNew, scriptName]
+  );
 
-  const handleOSChange = (next) => {
-    setSelectedOS(next);
-    const shells = SHELL_BY_OS[next] || [];
-    if (!shells.find((s) => s.value === selectedShell)) {
-      const newShell = shells[0]?.value || 'bash';
-      setSelectedShell(newShell);
-      setEditorLanguage(monacoLanguage(newShell));
+  const toggleOs = (osId) => {
+    if (readOnly) return;
+    if (compatibleOses.includes(osId)) {
+      if (compatibleOses.length === 1) return;
+      const next = compatibleOses.filter((x) => x !== osId);
+      setCompatibleOses(next);
+      if (activeOsTab === osId) setActiveOsTab(next[0]);
+    } else {
+      const next = [...compatibleOses, osId];
+      setCompatibleOses(next);
+      if (!scriptsByOs[osId]) {
+        const meta = ALL_SCRIPT_OSES.find((o) => o.id === osId);
+        setScriptsByOs((prev) => ({ ...prev, [osId]: meta?.starter ?? '' }));
+      }
+      setActiveOsTab(osId);
     }
   };
-  const handleShellChange = (next) => {
-    setSelectedShell(next);
-    setEditorLanguage(monacoLanguage(next));
-  };
+
+  const activeOsMeta = useMemo(
+    () => ALL_SCRIPT_OSES.find((o) => o.id === activeOsTab) ?? ALL_SCRIPT_OSES[0],
+    [activeOsTab]
+  );
+  const currentCode = scriptsByOs[activeOsTab] ?? activeOsMeta.starter;
+  const codeLines = currentCode.split('\n');
 
   const handleSave = async () => {
-    if (!validate()) {
-      toast.error('Please fix validation errors before saving');
-      setActiveTab('edit');
+    const errs = validateScriptForm({
+      scriptName,
+      compatibleOses,
+      scriptsByOs,
+      scriptInputs,
+    });
+    setErrors(errs);
+    if (errs.length > 0) {
+      toast.error(errs[0].message);
       return;
     }
+
     try {
-      const currentContent = editorRef.current ?
-      editorRef.current.getValue() :
-      scriptContent;
       const yamlContent = serializeScriptYaml({
         originalYamlData,
         scriptName,
         scriptDescription,
-        selectedOS,
-        selectedShell,
+        category,
+        kind,
+        safeRisk,
         scriptInputs,
-        scriptContent: currentContent
+        compatibleOses,
+        scriptsByOs,
+        activeOsTab,
       });
 
-      // Reflect the just-saved content in the pristine baseline so the page is no
-      // longer considered dirty (prevents a false unsaved-changes prompt).
       const savedSnapshot = snapshotForm({
         scriptName,
         scriptDescription,
+        category,
+        kind,
+        safeRisk,
         scriptTags,
         scriptInputs,
-        scriptContent: currentContent,
-        selectedOS,
-        selectedShell
+        compatibleOses,
+        scriptsByOs,
       });
 
       if (isNew) {
@@ -354,52 +380,127 @@ export default function ScriptEditorPage() {
             input: {
               content: yamlContent,
               format: 'YAML',
-              name: scriptName,
-              tags: scriptTags
-            }
-          }
+              name: scriptName.trim(),
+              description: scriptDescription.trim(),
+              category,
+              tags: scriptTags,
+            },
+          },
         });
-        // These mutations resolve HTTP 200 with a { success, message, error }
-        // envelope and do NOT throw on a business-rule failure. Treat
-        // success:false as an error and keep the editor open so edits survive.
         const payload = res?.data?.createScript;
         if (!payload?.success) {
           toast.error(payload?.error || payload?.message || 'Failed to create script');
           return;
         }
-        localStorage.removeItem(`script-draft-${scriptId}`);
+        localStorage.removeItem(`script-draft-v2-${scriptId}`);
         pristineRef.current = savedSnapshot;
         dirtyRef.current = false;
-        toast.success('Script created');
-        router.push('/scripts');
+        toast.success(`Script "${scriptName.trim()}" created`);
+        router.push(payload.script?.id ? `/scripts/${payload.script.id}` : '/scripts');
       } else {
         const res = await updateScript({
           variables: {
             input: {
               id: scriptId,
-              name: scriptName,
+              name: scriptName.trim(),
+              description: scriptDescription.trim(),
+              category,
               content: yamlContent,
-              tags: scriptTags
-            }
-          }
+              tags: scriptTags,
+            },
+          },
         });
         const payload = res?.data?.updateScript;
         if (!payload?.success) {
           toast.error(payload?.error || payload?.message || 'Failed to update script');
           return;
         }
-        localStorage.removeItem(`script-draft-${scriptId}`);
+        localStorage.removeItem(`script-draft-v2-${scriptId}`);
         pristineRef.current = savedSnapshot;
         dirtyRef.current = false;
-        toast.success('Script updated');
+        toast.success('Script changes saved');
       }
     } catch (err) {
-      const msg = parseScriptError(err, isNew ? 'create' : 'update');
-      toast.error(msg);
+      toast.error(parseScriptError(err, isNew ? 'create' : 'update'));
     }
   };
 
-  const handleCancel = () => {
+  const handleDelete = async () => {
+    try {
+      const res = await deleteScript({
+        variables: { id: scriptId, force: true },
+      });
+      const payload = res?.data?.deleteScript;
+      if (payload && payload.success === false) {
+        toast.error(payload.error || 'Could not delete script');
+        return;
+      }
+      toast.success(`Deleted "${scriptName}"`);
+      dirtyRef.current = false;
+      router.push('/scripts');
+    } catch (err) {
+      toast.error(err?.message || 'Could not delete script');
+    }
+  };
+
+  const handleRunNow = async () => {
+    if (isNew) {
+      toast.info('Save this script first before running it on a desktop');
+      return;
+    }
+    if (!targetDesktopId) {
+      toast.warning('Select a target desktop first');
+      return;
+    }
+    const vm = machines.find((m) => m.id === targetDesktopId);
+    const isRunningReady =
+      String(vm?.status || '').toLowerCase() === 'running' &&
+      !!vm?.configuration?.setupComplete;
+
+    setRunningScript(true);
+    try {
+      if (isRunningReady) {
+        const res = await executeScript({
+          variables: {
+            input: {
+              scriptId,
+              machineId: targetDesktopId,
+              inputValues: {},
+            },
+          },
+        });
+        const r = res?.data?.executeScript;
+        if (r?.success === false) {
+          toast.error(r.error || r.message || 'Execution failed');
+        } else {
+          toast.success(`Executed "${scriptName}" on ${vm?.name || 'desktop'}`);
+        }
+      } else {
+        const res = await scheduleScript({
+          variables: {
+            input: {
+              scriptId,
+              machineIds: [targetDesktopId],
+              inputValues: {},
+              scheduleType: 'IMMEDIATE',
+            },
+          },
+        });
+        const r = res?.data?.scheduleScript;
+        if (r?.success === false) {
+          toast.error(r.error || 'Could not queue script');
+        } else {
+          toast.success(`Queued "${scriptName}" for ${vm?.name || 'desktop'} (runs on next boot)`);
+        }
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to run script');
+    } finally {
+      setRunningScript(false);
+    }
+  };
+
+  const handleBack = () => {
     if (!readOnly && isDirty()) {
       setConfirmLeave(true);
       return;
@@ -410,180 +511,51 @@ export default function ScriptEditorPage() {
   const restoreDraft = () => {
     const d = draftToRestore;
     if (!d) return;
-    const shell = d.selectedShell ?? 'powershell';
-    setScriptContent(d.scriptContent ?? '# Write your script here\n');
-    setScriptName(d.scriptName ?? 'New Script');
+    setScriptName(d.scriptName ?? 'Untitled Script');
     setScriptDescription(d.scriptDescription ?? '');
+    setCategory(d.category ?? 'Maintenance');
+    setKind(d.kind ?? 'maintenance');
+    setSafeRisk(d.safeRisk ?? true);
     setScriptTags(d.scriptTags ?? []);
     setScriptInputs(d.scriptInputs ?? []);
-    setSelectedOS(d.selectedOS ?? 'windows');
-    setSelectedShell(shell);
-    setEditorLanguage(monacoLanguage(shell));
+    const osList = d.compatibleOses?.length ? d.compatibleOses : ['windows11'];
+    setCompatibleOses(osList);
+    setScriptsByOs(d.scriptsByOs ?? {});
+    setActiveOsTab(osList[0]);
     setDraftToRestore(null);
     toast.success('Draft restored');
   };
 
   const discardDraft = () => {
     try {
-      localStorage.removeItem(`script-draft-${scriptId}`);
+      localStorage.removeItem(`script-draft-v2-${scriptId}`);
     } catch {
       /* ignore */
     }
     setDraftToRestore(null);
   };
 
-  const openAddInput = () => {
-    setEditingInputIndex(null);
-    setInputModalOpen(true);
-  };
-  const openEditInput = (i) => {
-    setEditingInputIndex(i);
-    setInputModalOpen(true);
-  };
   const handleInputSave = (inputData) => {
     if (editingInputIndex !== null) {
-      setScriptInputs((prev) => {
-        const next = [...prev];
-        next[editingInputIndex] = inputData;
-        return next;
-      });
+      setScriptInputs((prev) => prev.map((row, idx) => (idx === editingInputIndex ? inputData : row)));
       toast.success('Input updated');
     } else {
       setScriptInputs((prev) => [...prev, inputData]);
       toast.success('Input added');
     }
   };
-  const removeInput = (i) => {
-    setScriptInputs((prev) => prev.filter((_, idx) => idx !== i));
-    toast.success('Input removed');
-  };
-  const duplicateInput = useCallback((i) => {
-    const orig = scriptInputs[i];
-    setScriptInputs((prev) => [
-    ...prev,
-    { ...orig, name: `${orig.name}_copy`, label: `${orig.label} (Copy)` }]
-    );
-    toast.success('Input duplicated');
-  }, [scriptInputs]);
 
-  usePageHeader(
-    {
-      breadcrumbs: [
-      { label: 'Home', href: '/' },
-      { label: 'Scripts', href: '/scripts' },
-      {
-        label: isNew ? 'New script' : scriptName || 'Edit script',
-        isCurrent: true
-      }],
-
-      title: isNew ? 'New script' : 'Edit script',
-      backButton: { href: '/scripts', label: 'Scripts' },
-      actions: []
-    },
-    [isNew, scriptName]
-  );
-
-  const availableShells = useMemo(
-    () => SHELL_BY_OS[selectedOS] || [],
-    [selectedOS]
-  );
-
-  const inputColumns = useMemo(
-    () => [
-    {
-      id: 'label',
-      header: 'Input',
-      cell: ({ row }) =>
-      <ResponsiveStack direction="col" gap={0}>
-            <ResponsiveStack direction="row" gap={2} align="center">
-              <Terminal size={14} />
-              <span>{row.label || row.name}</span>
-            </ResponsiveStack>
-            {row.description ? <span>{row.description}</span> : null}
-          </ResponsiveStack>
-
-    },
-    {
-      id: 'name',
-      header: 'Variable',
-      width: 200,
-      cell: ({ row }) => <Badge tone="neutral">{row.name}</Badge>
-    },
-    {
-      id: 'type',
-      header: 'Type',
-      width: 130,
-      align: 'center',
-      cell: ({ row }) =>
-      <Badge tone={INPUT_TYPE_TONES[row.type] || 'neutral'}>{row.type}</Badge>
-
-    },
-    {
-      id: 'required',
-      header: 'Required',
-      width: 110,
-      align: 'center',
-      cell: ({ row }) =>
-      row.required ? <Badge tone="danger">Yes</Badge> : <Badge tone="neutral">No</Badge>
-    },
-    ...(readOnly ? [] : [{
-      id: 'actions',
-      header: '',
-      width: 140,
-      align: 'right',
-      cell: ({ row }) => {
-        const i = scriptInputs.indexOf(row);
-        return (
-          <ResponsiveStack direction="row" gap={1} justify="end">
-              <IconButton
-              size="sm"
-              variant="ghost"
-              label="Edit"
-              icon={<Edit size={14} />}
-              onClick={() => openEditInput(i)} />
-
-              <IconButton
-              size="sm"
-              variant="ghost"
-              label="Duplicate"
-              icon={<Copy size={14} />}
-              onClick={() => duplicateInput(i)} />
-
-              <IconButton
-              size="sm"
-              variant="ghost"
-              label="Remove"
-              icon={<Trash2 size={14} />}
-              onClick={() => removeInput(i)} />
-
-            </ResponsiveStack>);
-
-      }
-    }])],
-
-    [scriptInputs, readOnly, duplicateInput]
-  );
-
-  // Show the loading state whenever we're fetching a source script — both when
-  // editing (!isNew) and when duplicating (isNew + sourceId) — so the form never
-  // renders with defaults that the incoming source would overwrite.
   if ((!isNew || sourceId) && !seededRef.current && !error && (loading || !data)) {
     return (
       <Page size="xl" gap="lg">
-        <Card variant="default">
-          <ResponsiveStack direction="row" gap={2} align="center" justify="center">
-            <Spinner />
-            <span>Loading script…</span>
-          </ResponsiveStack>
-        </Card>
-      </Page>);
-
+        <div className="studio-card p-10 flex items-center justify-center gap-3 text-sm text-fg-muted">
+          <Spinner />
+          <span>Loading script…</span>
+        </div>
+      </Page>
+    );
   }
 
-  // The fetch resolved but failed (network/auth/deleted id) — never fall back to a
-  // blank "New Script" editor whose Save could overwrite the real script. Once the
-  // script has hydrated we keep the editor mounted (a later background-refetch
-  // error must not discard in-progress edits).
   if ((!isNew || sourceId) && !loading && !seededRef.current && (error || !data?.script)) {
     return (
       <Page size="xl" gap="lg">
@@ -592,387 +564,536 @@ export default function ScriptEditorPage() {
           title="Couldn't load this script"
           icon={<XIcon size={14} />}
           actions={
-          <ResponsiveStack direction="row" gap={2}>
+            <div className="flex items-center gap-2">
               <Button size="sm" variant="secondary" onClick={() => router.push('/scripts')}>
-                Back to scripts
+                Back to Scripts
               </Button>
               <Button size="sm" onClick={() => refetch()}>
                 Retry
               </Button>
-            </ResponsiveStack>
-          }>
-
-          {error ?
-          String(error.message || error) :
-          'This script no longer exists or you do not have access to it.'}
+            </div>
+          }
+        >
+          {error
+            ? String(error.message || error)
+            : 'This script no longer exists or you do not have access to it.'}
         </Alert>
-      </Page>);
-
+      </Page>
+    );
   }
 
-  const fileExtension = fileExtensionForShell(selectedShell);
+  const desktopOptions = machines.map((m) => {
+    const os = m.configuration?.os || m.os || 'windows11';
+    const ip = m.networkInfo?.ip || m.ipAddress || '';
+    return {
+      value: m.id,
+      label: m.name,
+      subtitle: [os, ip].filter(Boolean).join(' · ') || 'Desktop',
+      badge: String(m.status || 'off').toLowerCase(),
+      icon: <OsIcon os={os} size={15} />,
+    };
+  });
 
   return (
     <Page size="xl" gap="lg">
-      <Card
-        variant="default"
-        leadingIcon={<FileCode size={20} />}
-        leadingIconTone="sky"
-        title={scriptName || (isNew ? 'New script' : 'Edit script')}
-        description="Reusable automation with parametrised inputs, versioned in YAML. Drafts auto-save every 30 s."
-        header={
-        <ResponsiveStack direction="row" gap={2} justify="end">
-            <Button
-            variant="secondary"
-            size="sm"
-            icon={<XIcon size={14} />}
-            onClick={handleCancel}>
+      <div className="space-y-6">
+        {/* Top Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleBack}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-muted hover:text-fg transition-colors"
+          >
+            <ArrowLeft size={14} /> Back to Scripts
+          </button>
 
-              {readOnly ? 'Back' : 'Cancel'}
-            </Button>
+          <div className="flex items-center gap-2">
             {readOnly ? (
               <Button
-              size="sm"
-              icon={<Copy size={14} />}
-              onClick={() => router.push(`/scripts/new?from=${scriptId}`)}>
-                Duplicate to edit
+                variant="primary"
+                size="sm"
+                icon={<Copy size={13} />}
+                onClick={() => router.push(`/scripts/new?from=${encodeURIComponent(scriptId)}`)}
+              >
+                Duplicate to Edit
               </Button>
             ) : (
-              <Button
-              size="sm"
-              icon={<Save size={14} />}
-              onClick={handleSave}
-              loading={creating || updating}
-              disabled={creating || updating || !hydrated}>
-
-                Save
-              </Button>
+              <>
+                {!isNew && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Trash2 size={13} />}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    Delete
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Save size={14} />}
+                  onClick={handleSave}
+                  loading={creating || updating}
+                  disabled={creating || updating || !hydrated}
+                >
+                  Save Changes
+                </Button>
+              </>
             )}
-          </ResponsiveStack>
-        } />
+          </div>
+        </div>
 
-      {readOnly ? (
-        <Alert
-          tone="warning"
-          title="System script — read-only"
-          icon={<Lock size={14} />}
-        >
-          This script ships with Infinibay and stays in sync with system updates.
-          Use <strong>Duplicate to edit</strong> to create your own copy.
-        </Alert>
-      ) : null}
+        {readOnly && (
+          <Alert tone="warning" title="Built-in system script (read-only)" icon={<Lock size={14} />}>
+            This script ships with Infinibay and stays in sync with updates. Click{' '}
+            <strong>Duplicate to Edit</strong> to customize your own copy.
+          </Alert>
+        )}
 
-      {draftToRestore && !readOnly ? (
-        <Alert
-          tone="info"
-          title="Unsaved draft found"
-          actions={
-          <ResponsiveStack direction="row" gap={2}>
-              <Button size="sm" variant="secondary" onClick={discardDraft}>
-                Discard
-              </Button>
-              <Button size="sm" onClick={restoreDraft}>
-                Restore draft
-              </Button>
-            </ResponsiveStack>
-          }>
+        {draftToRestore && !readOnly && (
+          <Alert
+            tone="info"
+            title="Unsaved draft found"
+            actions={
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={discardDraft}>
+                  Discard
+                </Button>
+                <Button size="sm" onClick={restoreDraft}>
+                  Restore draft
+                </Button>
+              </div>
+            }
+          >
+            A locally auto-saved draft from a previous session is available.
+          </Alert>
+        )}
 
-          A locally auto-saved draft of this script exists from a previous session.
-          Restore it to continue where you left off, or discard it.
-        </Alert>
-      ) : null}
+        {errors.length > 0 && (
+          <Alert
+            tone="danger"
+            title={`${errors.length} validation error${errors.length === 1 ? '' : 's'}`}
+          >
+            <div className="flex flex-col gap-1 text-xs">
+              {errors.map((e, i) => (
+                <span key={i}>{e.message}</span>
+              ))}
+            </div>
+          </Alert>
+        )}
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} variant="underline">
-        <TabList>
-          <Tab value="edit" icon={<Code2 size={14} />}>
-            Edit
-          </Tab>
-          <Tab value="preview" icon={<Eye size={14} />}>
-            Preview
-          </Tab>
-        </TabList>
+        {/* Main 2-Column Studio: Left Code & Metadata, Right Run Panel */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8 space-y-5">
+            {/* Metadata Card */}
+            <div className="studio-card p-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                  <Code2 size={18} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <input
+                    value={scriptName}
+                    onChange={(e) => setScriptName(e.target.value)}
+                    disabled={readOnly}
+                    aria-label="Script name"
+                    placeholder="Script name"
+                    className="w-full bg-transparent text-xl font-bold text-fg focus:outline-none border-b border-transparent focus:border-accent pb-0.5 disabled:opacity-75"
+                  />
+                </div>
+              </div>
 
-        <TabPanel value="edit">
-          <ResponsiveStack direction="col" gap={4}>
-            <Card
-              variant="default"
-              leadingIcon={<SettingsIcon size={16} />}
-              leadingIconTone="sky"
-              title="Metadata"
-              description="Name, description, target OS and shell.">
-              
-              <ResponsiveStack direction="col" gap={4}>
-                <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={3}>
-                  <FormField label="Name" required>
-                    <TextField
-                      value={scriptName}
-                      onChange={(e) => setScriptName(e.target.value)}
-                      placeholder="e.g. Rotate logs nightly"
-                      disabled={readOnly} />
+              <textarea
+                rows={2}
+                value={scriptDescription}
+                onChange={(e) => setScriptDescription(e.target.value)}
+                disabled={readOnly}
+                aria-label="Script description"
+                placeholder="Describe what this script automates inside the desktop."
+                className="w-full rounded-md border border-border-default bg-surface-1 px-3 py-2 text-xs text-fg focus:outline-none focus:border-accent resize-none disabled:opacity-75"
+              />
 
-                  </FormField>
-                  <FormField label="Description">
-                    <TextField
-                      value={scriptDescription}
-                      onChange={(e) => setScriptDescription(e.target.value)}
-                      placeholder="What does this script do?"
-                      disabled={readOnly} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                    Category
+                  </label>
+                  <StudioSelect
+                    size="sm"
+                    value={category}
+                    onChange={setCategory}
+                    disabled={readOnly}
+                    ariaLabel="Script category"
+                    options={SCRIPT_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  />
+                </div>
 
-                  </FormField>
-                </ResponsiveGrid>
+                <div>
+                  <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                    Type
+                  </label>
+                  <StudioSelect
+                    size="sm"
+                    value={kind}
+                    onChange={setKind}
+                    disabled={readOnly}
+                    ariaLabel="Script type"
+                    options={SCRIPT_TYPE_OPTIONS}
+                  />
+                </div>
 
-                <FormField
-                  label="Tags"
-                  helper={readOnly ? undefined : 'Up to 10 tags. Enter to add.'}>
+                <div className="flex items-center justify-between rounded-md border border-border-subtle bg-surface-1 px-3 py-2">
+                  <div>
+                    <div className="font-semibold text-fg">Safe 1-click</div>
+                    <div className="text-[10px] text-fg-subtle">Reversible</div>
+                  </div>
+                  <Switch
+                    checked={safeRisk}
+                    disabled={readOnly}
+                    onChange={(v) =>
+                      setSafeRisk(typeof v === 'boolean' ? v : !!v?.target?.checked)
+                    }
+                  />
+                </div>
+              </div>
 
-                  {readOnly ?
-                  scriptTags.length > 0 ?
-                  <ResponsiveStack direction="row" gap={1} wrap>
-                        {scriptTags.map((t) =>
-                    <Badge key={t} tone="neutral">
-                            {t}
-                          </Badge>
+              {/* Tags */}
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-fg-subtle">
+                  Tags
+                </label>
+                {readOnly ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {scriptTags.length > 0 ? (
+                      scriptTags.map((t) => (
+                        <Badge key={t} tone="neutral">
+                          {t}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-xs text-fg-subtle">No tags</span>
                     )}
-                      </ResponsiveStack> :
-
-                  <span className="text-fg-muted text-sm">No tags</span> :
-
-
+                  </div>
+                ) : (
                   <TagInput
                     value={scriptTags}
                     onChange={(next) => setScriptTags(next.slice(0, 10))}
-                    placeholder="Type a tag, press Enter…" />
-                  }
-                </FormField>
+                    placeholder="Type a tag, press Enter…"
+                  />
+                )}
+              </div>
 
-                <ResponsiveGrid columns={{ base: 1, md: 2 }} gap={3}>
-                  <FormField label="Target OS">
-                    {readOnly ?
-                    <Badge tone="neutral">{selectedOS}</Badge> :
+              {/* Compatible Operating Systems */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-fg-subtle">
+                  Compatible Operating Systems (each OS has its own independent script below)
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ALL_SCRIPT_OSES.map((o) => {
+                    const active = compatibleOses.includes(o.id);
+                    return (
+                      <button
+                        key={o.id}
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => toggleOs(o.id)}
+                        className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
+                          active
+                            ? 'border-accent bg-accent/15 text-fg'
+                            : 'border-border-subtle bg-surface-1 text-fg-muted hover:text-fg'
+                        }`}
+                      >
+                        <OsIcon os={o.id} size={15} />
+                        <span>{o.label}</span>
+                        {active && <Check size={12} className="text-accent" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
 
-                    <SegmentedControl
-                      items={OS_OPTIONS}
-                      value={selectedOS}
-                      onChange={handleOSChange} />
+            {/* Per-OS Script Tabs + Always-Dark Code Editor */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex flex-wrap rounded-md border border-border-default bg-surface-1 p-0.5 gap-0.5 text-xs">
+                  {compatibleOses.map((osId) => {
+                    const meta = ALL_SCRIPT_OSES.find((o) => o.id === osId) || ALL_SCRIPT_OSES[0];
+                    const active = activeOsTab === osId;
+                    return (
+                      <button
+                        key={osId}
+                        type="button"
+                        onClick={() => setActiveOsTab(osId)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-medium transition-colors ${
+                          active ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
+                        }`}
+                      >
+                        <OsIcon os={osId} size={14} />
+                        <span>{meta.label}</span>
+                        <span
+                          className={`font-mono text-[10px] ${
+                            active ? 'text-white/80' : 'text-fg-subtle'
+                          }`}
+                        >
+                          ({meta.shell})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                data-dark-editor="true"
+                className="rounded-lg border border-[#1e2636] bg-[#0a0d13] overflow-hidden shadow-lg"
+              >
+                <div className="h-10 px-4 border-b border-[#1e2636] bg-[#121621] flex items-center justify-between text-xs font-mono text-[#e2e8f0]">
+                  <span className="inline-flex items-center gap-2 text-[#e2e8f0]">
+                    <Terminal size={13} className="text-[#60a5fa]" />
+                    {activeOsMeta.ext} ({activeOsMeta.shell})
+                  </span>
+                  <span className="text-[11px] text-[#94a3b8]">{codeLines.length} lines</span>
+                </div>
+
+                <div className="flex font-mono text-[13px] leading-6 bg-[#0a0d13]">
+                  <div className="select-none py-4 px-3 text-right text-[#64748b] bg-[#070a0f] border-r border-[#1e2636] min-w-[44px]">
+                    {codeLines.map((_, i) => (
+                      <div key={i}>{i + 1}</div>
+                    ))}
+                  </div>
+                  <textarea
+                    value={currentCode}
+                    readOnly={readOnly}
+                    onChange={(e) =>
+                      setScriptsByOs((prev) => ({
+                        ...prev,
+                        [activeOsTab]: e.target.value,
+                      }))
                     }
-                  </FormField>
-                  <FormField
-                    label={
-                    <ResponsiveStack direction="row" gap={1} align="center">
-                        <Terminal size={14} />
-                        <span>Shell</span>
-                      </ResponsiveStack>
-                    }>
-                    
-                    <Select
-                      value={selectedShell}
-                      onChange={handleShellChange}
-                      options={availableShells}
-                      disabled={readOnly} />
+                    spellCheck={false}
+                    rows={Math.max(12, codeLines.length + 2)}
+                    aria-label={`${activeOsMeta.label} script source code`}
+                    className="flex-1 bg-[#0a0d13] text-[#e2e8f0] caret-[#60a5fa] p-4 focus:outline-none resize-y leading-6"
+                  />
+                </div>
+              </div>
 
-                  </FormField>
-                </ResponsiveGrid>
-              </ResponsiveStack>
-            </Card>
+              <div className="rounded-md border border-border-subtle bg-surface-1/70 px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-fg-muted">
+                <Info size={13} className="text-accent shrink-0 mt-0.5" />
+                <span>
+                  Infinibay automatically runs the matching OS implementation when deploying to a
+                  desktop. Long scripts are staged to a temporary{' '}
+                  <code className="font-mono text-fg">.ps1</code> or{' '}
+                  <code className="font-mono text-fg">.sh</code> file so there is no command-line
+                  length cap.
+                </span>
+              </div>
+            </div>
 
-            <Card
-              variant="default"
-              title="Script inputs"
-              description={
-              <ResponsiveStack direction="row" gap={1} align="center" wrap>
-                  <span>Parameters collected at runtime. Reference with</span>
-                  <Badge tone="neutral">{'${{ inputs.name }}'}</Badge>
-                </ResponsiveStack>
-              }
-              header={
-              readOnly ? null : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Plus size={14} />}
-                  onClick={openAddInput}>
-
-                  Add input
-                </Button>
-              )
-              }>
-              
-              {scriptInputs.length === 0 ?
-              <EmptyState
-                variant="dashed"
-                icon={<Terminal size={24} />}
-                title="No inputs defined"
-                description="Scripts without inputs run with no extra prompts."
-                actions={
-                readOnly ? null : (
+            {/* Runtime Inputs Card */}
+            <div className="studio-card p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-fg m-0">Runtime Inputs</h2>
+                  <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                    Parameters prompted when running this script. Reference with{' '}
+                    <code className="font-mono text-fg">{'${{ inputs.name }}'}</code>.
+                  </p>
+                </div>
+                {!readOnly && (
                   <Button
                     size="sm"
                     variant="secondary"
-                    icon={<Plus size={14} />}
-                    onClick={openAddInput}>
-
-                      Add input
-                    </Button>
-                )
-                } /> :
-
-
-              <DataTable
-                rows={scriptInputs}
-                columns={inputColumns}
-                rowId={(r) => r.name}
-                defaultDensity="compact" />
-
-              }
-            </Card>
-
-            <Card
-              variant="default"
-              leadingIcon={<Code2 size={16} />}
-              leadingIconTone="purple"
-              title={`${scriptName || 'script'}.${fileExtension}`}
-              description={`Monaco editor — ${editorLanguage}`}
-              header={<Badge tone="neutral">{editorLanguage}</Badge>}>
-              
-              <Editor
-                height="600px"
-                defaultLanguage="powershell"
-                language={editorLanguage}
-                value={scriptContent}
-                onChange={(v) => setScriptContent(v ?? '')}
-                theme={editorTheme}
-                onMount={(editor) => editorRef.current = editor}
-                options={{
-                  minimap: { enabled: true },
-                  fontSize: 14,
-                  lineNumbers: 'on',
-                  folding: true,
-                  wordWrap: 'on',
-                  automaticLayout: true,
-                  readOnly: readOnly
-                }} />
-              
-            </Card>
-
-            {errors.length > 0 ?
-            <Alert
-              tone="danger"
-              title={`${errors.length} validation error${errors.length === 1 ? '' : 's'}`}>
-              
-                <ResponsiveStack direction="col" gap={1}>
-                  {errors.map((e, i) =>
-                <span key={i}>
-                      {e.line && e.column ?
-                  `Line ${e.line}, column ${e.column}: ${e.message}` :
-                  e.message}
-                    </span>
+                    icon={<Plus size={13} />}
+                    onClick={() => {
+                      setEditingInputIndex(null);
+                      setInputModalOpen(true);
+                    }}
+                  >
+                    Add Input
+                  </Button>
                 )}
-                </ResponsiveStack>
-              </Alert> :
-            null}
-          </ResponsiveStack>
-        </TabPanel>
+              </div>
 
-        <TabPanel value="preview">
-          <ResponsiveStack direction="col" gap={4}>
-            <Card
-              variant="default"
-              title={scriptName || 'Untitled script'}
-              description={scriptDescription || undefined}>
-              
-              <ResponsiveStack direction="col" gap={4}>
-                {scriptTags.length > 0 ?
-                <ResponsiveStack direction="row" gap={1} wrap>
-                    {scriptTags.map((t) =>
-                  <Badge key={t} tone="purple">
-                        {t}
-                      </Badge>
-                  )}
-                  </ResponsiveStack> :
-                null}
+              {scriptInputs.length === 0 ? (
+                <div className="rounded-md border border-dashed border-border-subtle bg-surface-1/40 px-4 py-4 text-center text-fg-muted">
+                  No runtime inputs defined — this script runs unattended with zero prompts.
+                </div>
+              ) : (
+                <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface-1/40">
+                  {scriptInputs.map((inp, idx) => (
+                    <div
+                      key={`${inp.name}-${idx}`}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-fg">{inp.label || inp.name}</span>
+                          <Badge tone="neutral">{inp.name}</Badge>
+                          <Badge tone={INPUT_TYPE_TONES[inp.type] || 'neutral'}>{inp.type}</Badge>
+                          {inp.required && <Badge tone="danger">Required</Badge>}
+                        </div>
+                        {inp.description && (
+                          <div className="text-[11px] text-fg-muted mt-0.5">{inp.description}</div>
+                        )}
+                      </div>
+                      {!readOnly && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <IconButton
+                            size="sm"
+                            variant="ghost"
+                            label="Edit input"
+                            icon={<Edit size={13} />}
+                            onClick={() => {
+                              setEditingInputIndex(idx);
+                              setInputModalOpen(true);
+                            }}
+                          />
+                          <IconButton
+                            size="sm"
+                            variant="ghost"
+                            label="Remove input"
+                            icon={<Trash2 size={13} />}
+                            onClick={() =>
+                              setScriptInputs((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
 
-                <PropertyList
-                  items={[
-                  { label: 'Target OS', value: selectedOS },
-                  { label: 'Shell', value: selectedShell }]
-                  } />
-                
-              </ResponsiveStack>
-            </Card>
+          {/* Right Side: Run on Desktop Panel */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="studio-card p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-bold text-fg m-0">Run on Desktop</h2>
+                <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                  Execute the matching OS script live via Infinibay Agent on any desktop.
+                </p>
+              </div>
 
-            {scriptInputs.length > 0 ?
-            <Card variant="default" title="Inputs">
-                <ResponsiveStack direction="col" gap={2}>
-                  {scriptInputs.map((input, i) =>
-                <Card key={i} variant="default">
-                      <ResponsiveStack
-                    direction={{ base: 'col', md: 'row' }}
-                    gap={2}
-                    align="center"
-                    justify="between">
-                    
-                        <ResponsiveStack direction="col" gap={1}>
-                          <ResponsiveStack direction="row" gap={2} align="center" wrap>
-                            <span>{input.label || input.name}</span>
-                            {input.required ? <Badge tone="danger">Required</Badge> : null}
-                            <Badge tone={INPUT_TYPE_TONES[input.type] || 'neutral'}>
-                              {input.type}
-                            </Badge>
-                          </ResponsiveStack>
-                          {input.description ? <span>{input.description}</span> : null}
-                          <Badge tone="neutral">
-                            {`\${{ inputs.${input.name} }}`}
-                          </Badge>
-                        </ResponsiveStack>
-                        {input.default ?
-                    <span>default: {String(input.default)}</span> :
-                    null}
-                      </ResponsiveStack>
-                    </Card>
-                )}
-                </ResponsiveStack>
-              </Card> :
-            null}
+              <StudioSelect
+                size="sm"
+                value={targetDesktopId}
+                onChange={setTargetDesktopId}
+                searchable
+                ariaLabel="Target desktop"
+                placeholder={machines.length ? 'Choose a desktop' : 'No desktops available'}
+                options={desktopOptions}
+              />
 
-            <Card variant="default" title="Script content">
-              <CodeBlock
-                code={scriptContent || '# No content'}
-                lang={editorLanguage}
-                showLineNumbers />
-              
-            </Card>
-          </ResponsiveStack>
-        </TabPanel>
-      </Tabs>
+              <Button
+                variant="primary"
+                size="sm"
+                fullWidth
+                icon={<Play size={13} />}
+                loading={runningScript}
+                disabled={runningScript || !targetDesktopId || isNew}
+                onClick={handleRunNow}
+              >
+                {isNew ? 'Save Script First to Run' : 'Run Script Now'}
+              </Button>
+
+              <div className="pt-3 border-t border-border-subtle space-y-2 text-xs">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-fg-muted">Active OS Tab</span>
+                  <Badge tone="neutral">
+                    {activeOsMeta.label} · {activeOsMeta.shell}
+                  </Badge>
+                </div>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-fg-muted">Configured OS Scripts</span>
+                  <span className="font-mono text-fg font-semibold">{compatibleOses.length}</span>
+                </div>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-fg-muted">Runtime Inputs</span>
+                  <span className="font-mono text-fg font-semibold">{scriptInputs.length}</span>
+                </div>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-fg-muted">Audit Logging</span>
+                  <span className="text-success font-medium">Enabled</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <ScriptInputModal
         open={inputModalOpen}
         onOpenChange={setInputModalOpen}
         input={editingInputIndex !== null ? scriptInputs[editingInputIndex] : null}
         onSave={handleInputSave}
-        mode={editingInputIndex !== null ? 'edit' : 'create'} />
+        mode={editingInputIndex !== null ? 'edit' : 'create'}
+      />
 
-      <Dialog open={confirmLeave} onClose={() => setConfirmLeave(false)} size="sm">
-        <DialogTitle>Discard unsaved changes?</DialogTitle>
-        <DialogDescription>
-          You have unsaved changes to this script. Leaving now will discard them.
-        </DialogDescription>
-        <DialogButtons align="end">
-          <Button variant="secondary" onClick={() => setConfirmLeave(false)}>
-            Keep editing
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              setConfirmLeave(false);
-              dirtyRef.current = false;
-              router.push('/scripts');
-            }}>
+      <StudioModal
+        open={confirmLeave}
+        onClose={() => setConfirmLeave(false)}
+        title="Discard unsaved changes?"
+        description="You have unsaved edits to this script. Leaving now will discard them."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setConfirmLeave(false)}>
+              Keep Editing
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setConfirmLeave(false);
+                dirtyRef.current = false;
+                router.push('/scripts');
+              }}
+            >
+              Discard Changes
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-fg-muted m-0">
+          Your per-OS script edits have not been saved yet.
+        </p>
+      </StudioModal>
 
-            Discard changes
-          </Button>
-        </DialogButtons>
-      </Dialog>
-    </Page>);
-
+      <StudioModal
+        open={confirmDelete}
+        onClose={() => !deleting && setConfirmDelete(false)}
+        title={`Delete "${scriptName}"?`}
+        description="This permanently removes this script and cancels any active schedules referencing it."
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmDelete(false)}
+              disabled={deleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              loading={deleting}
+              disabled={deleting}
+              onClick={handleDelete}
+            >
+              Delete Script
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-fg-muted m-0">This action cannot be undone.</p>
+      </StudioModal>
+    </Page>
+  );
 }

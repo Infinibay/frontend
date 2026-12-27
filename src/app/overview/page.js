@@ -1,482 +1,672 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useSelector } from 'react-redux';
+import { gql } from '@apollo/client';
+import { useMutation, useQuery } from '@apollo/client/react';
+import { Alert, Avatar, Button, EmptyState, Page, Skeleton } from '@infinibay/harbor';
 import {
-  Page,
-  EmptyState,
-  ResourceMeter,
-  DataTable,
-  ResponsiveStack,
-  Button,
-  Skeleton } from
-'@infinibay/harbor';
-import {
-  Building2,
-  Plus,
-  AlertCircle,
-  CheckCircle2,
-  Server,
   Activity,
-  ArrowUpRight,
-  RefreshCw } from
-'lucide-react';
+  ArrowRight,
+  CheckCircle2,
+  Monitor,
+  MonitorPlay,
+  Play,
+  Plus,
+  RefreshCw,
+  Wrench,
+} from 'lucide-react';
+import { toast } from 'sonner';
 
 import { fetchVms } from '@/state/slices/vms';
 import { fetchDepartments } from '@/state/slices/departments';
+import { selectUser } from '@/state/slices/auth';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
 import { useRealtimeRefetch } from '@/hooks/useRealtimeRefetch';
-import { useGetSystemResourcesQuery, useGetNodeInventoryQuery } from '@/gql/hooks';
-import { PageHeader } from '@/components/common/PageHeader';
-import { StatusChip } from '@/components/common/StatusChip';
-import { OnboardingBanner } from '@/components/overview/OnboardingBanner';
-import { SelfHealCard } from '@/components/overview/SelfHealCard';
-import { GpuPoolCard } from '@/components/infrastructure/GpuPoolCard';
-import { FleetRecommendationsCard } from '@/components/recommendations/FleetRecommendationsCard';
 import { usePageHeader } from '@/hooks/usePageHeader';
-import { formatMemoryPairGB, formatStoragePairGB } from '@/utils/formatMetrics';
+import { useOpenConsole } from '@/hooks/useOpenConsole';
+import { useGetNodeInventoryQuery } from '@/gql/hooks';
+import { StatusChip } from '@/components/common/StatusChip';
+import { OsIcon } from '@/components/common/OsIcon';
+import { DesktopMonitorPreview } from '@/components/common/DesktopMonitorPreview';
+import { CreateDesktopModal } from '@/components/CreateMachine/CreateDesktopModal';
+import { SelfHealExpandableCard } from '@/components/overview/SelfHealExpandableCard';
+import { useComputerActions } from '@/app/desktops/hooks/useComputerActions';
+import {
+  extractActionError,
+  normalizeMachine,
+} from '@/app/desktops/hooks/desktopNormalizer';
 
-function vmStatusGroup(status, setupComplete) {
-  const s = String(status || '').toLowerCase();
-  if (s === 'running' || s === 'active') {
-    // VM is up but the OS hasn't finished setup → counts as transitional, not running.
-    return setupComplete ? 'running' : 'other';
+const SOCKET_CONNECTION_STATS_QUERY = gql`
+  query OverviewSocketConnectionStats {
+    socketConnectionStats {
+      totalConnections
+      activeConnections
+      connections {
+        vmId
+        isConnected
+        lastMessageTime
+        keepAlive {
+          averageRtt
+        }
+      }
+    }
   }
-  if (s === 'off' || s === 'shutoff' || s === 'stopped' || s === 'shut off') return 'stopped';
-  if (s === 'paused' || s === 'suspended') return 'paused';
-  return 'other';
-}
+`;
 
-function buildDepartmentRows(departments, machines) {
-  const byDept = new Map();
-  for (const m of machines || []) {
-    const did = m.department?.id || m.departmentId;
-    if (!did) continue;
-    if (!byDept.has(did)) byDept.set(did, { total: 0, running: 0, stopped: 0 });
-    const agg = byDept.get(did);
-    agg.total += 1;
-    const g = vmStatusGroup(m.status, m.setupComplete);
-    if (g === 'running') agg.running += 1;else
-    if (g === 'stopped') agg.stopped += 1;
+const SYSTEM_DIAGNOSTICS_Q = gql`
+  query OverviewSystemDiagnostics {
+    systemDiagnostics {
+      id
+      category
+      severity
+      title
+      description
+      fixAction
+      fixLabel
+      targetId
+      autoFixable
+      href
+    }
   }
-  return (departments || []).map((d) => {
-    const agg = byDept.get(d.id) || { total: 0, running: 0, stopped: 0 };
-    const health =
-    agg.total === 0 ? 'offline' :
-    agg.running === agg.total ? 'online' :
-    agg.running === 0 ? 'offline' :
-    'degraded';
-    return {
-      id: d.id,
-      name: d.name,
-      total: agg.total,
-      running: agg.running,
-      stopped: agg.stopped,
-      health
-    };
-  });
-}
+`;
 
-function buildCurrentState(machines) {
-  return (machines || []).slice(0, 8).map((m) => {
-    const g = vmStatusGroup(m.status, m.setupComplete);
-    return {
-      id: m.id,
-      name: m.name,
-      dept: m.department?.name,
-      tone: g
-    };
-  });
+const RUN_SELF_HEAL_FIX_M = gql`
+  mutation OverviewRunSelfHealFix($fixAction: String!, $targetId: String) {
+    runSelfHealFix(fixAction: $fixAction, targetId: $targetId) {
+      success
+      message
+      fixedCount
+    }
+  }
+`;
+
+/**
+ * Format a millisecond latency / interval into crisp human-readable units:
+ * <1000ms -> "42ms", <60s -> "2.4s", <60m -> "1m 9s", >=60m -> "1h 12m".
+ */
+function formatSmartDurationMs(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n < 1000) return `${Math.round(n)}ms`;
+  if (n < 60_000) return `${(n / 1000).toFixed(1)}s`;
+  const totalSec = Math.floor(n / 1000);
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }
 
 export default function OverviewPage() {
   const router = useRouter();
+  const currentUser = useSelector(selectUser);
+  const pendingActions = useSelector((state) => state.vms?.pendingActions || {});
+  const [createOpen, setCreateOpen] = useState(false);
+  const [selfHealExpanded, setSelfHealExpanded] = useState(false);
+  const [fixingId, setFixingId] = useState(null);
+  const [applyingBatch, setApplyingBatch] = useState(false);
+  const [recheckingDiag, setRecheckingDiag] = useState(false);
+  const selfHealRef = useRef(null);
 
-  // Register the global header so breadcrumbs/title/actions don't leak in from
-  // the previously visited page (usePageHeader intentionally skips resetHeader).
+  const openConsole = useOpenConsole();
+  const { handlePcSelect, handlePlay, handlePowerAction } = useComputerActions();
+
+  const helpConfig = useMemo(
+    () => ({
+      title: 'Overview',
+      description: 'Live workspace snapshot of running desktops, active sessions, and system health.',
+      icon: <Activity size={20} />,
+      sections: [
+        {
+          id: 'what',
+          title: 'What it is',
+          content:
+            'Overview highlights live running desktops with real screen previews, standby machines ready for 1-click start, and any self-heal items that need attention.',
+        },
+        {
+          id: 'when',
+          title: 'When to use it',
+          content:
+            'Start here to see who is connected, launch a desktop session in one click, or spin up a new Windows or Linux workstation.',
+        },
+        {
+          id: 'action',
+          title: 'Recommended action',
+          content:
+            'Click Connect on any running workstation to launch InfiniGPU, or expand the health panel to inspect and apply individual fixes.',
+        },
+      ],
+    }),
+    [],
+  );
+
   usePageHeader(
     {
       breadcrumbs: [
-      { label: 'Home', href: '/' },
-      { label: 'Overview', isCurrent: true }],
+        { label: 'Home', href: '/' },
+        { label: 'Overview', isCurrent: true },
+      ],
       actions: [],
-      helpConfig: {
-        title: 'Overview',
-        description: 'At-a-glance status of your desktops, departments, hosts, and GPU pool.',
-        icon: <Activity size={20} />,
-        sections: [
-          {
-            id: 'what',
-            title: 'What it is',
-            content: 'Overview brings together fleet health alerts, your quick-start checklist, active departments, and live host CPU, memory, storage, and InfiniGPU usage.',
-          },
-          {
-            id: 'when',
-            title: 'When to use it',
-            content: 'Start here to spot nodes needing attention, apply self-heal recommendations, or jump into a running desktop.',
-          },
-          {
-            id: 'action',
-            title: 'Recommended action',
-            content: 'Resolve any highlighted health findings first, then complete the onboarding checklist to enable backups and starter tweaks.',
-          },
-        ],
-      },
+      helpConfig,
     },
-    []
+    [helpConfig],
   );
 
   const {
     data: machines,
     isLoading: vmsLoading,
     error: vmsError,
-    refresh: refreshVms
+    refresh: refreshVms,
   } = useEnsureData('vms', fetchVms, {
     strategy: LOADING_STRATEGIES.BACKGROUND,
     ttl: 30 * 1000,
-    transform: (data) => data.items || data || []
+    transform: (data) => data.items || data || [],
   });
 
   const {
-    data: departments,
     isLoading: deptLoading,
     error: deptError,
-    lastUpdated: deptLastUpdated,
-    refresh: refreshDepartments
+    refresh: refreshDepartments,
   } = useEnsureData('departments', fetchDepartments, {
     strategy: LOADING_STRATEGIES.BACKGROUND,
     ttl: 5 * 60 * 1000,
-    transform: (data) => data.items || data || []
+    transform: (data) => data.items || data || [],
   });
 
-  const {
-    data: sysData,
-    loading: sysLoading,
-    refetch: refetchSys
-  } = useGetSystemResourcesQuery({
-    fetchPolicy: 'cache-and-network'
+  const { data: nodeData, refetch: refetchNodes } = useGetNodeInventoryQuery({
+    fetchPolicy: 'cache-and-network',
+    errorPolicy: 'ignore',
   });
 
-  const { data: nodeSummaryData } = useGetNodeInventoryQuery({
-    fetchPolicy: 'cache-and-network'
+  const { data: sessionData, refetch: refetchSessions } = useQuery(
+    SOCKET_CONNECTION_STATS_QUERY,
+    {
+      fetchPolicy: 'cache-and-network',
+      errorPolicy: 'ignore',
+    },
+  );
+
+  const { data: diagData, refetch: refetchDiag } = useQuery(SYSTEM_DIAGNOSTICS_Q, {
+    fetchPolicy: 'cache-and-network',
+    errorPolicy: 'ignore',
   });
-  const staleNodes = nodeSummaryData?.nodeInventorySummary?.staleNodes ?? 0;
 
-  // No polling: host CPU/RAM/disk changes as VMs are created/removed/powered,
-  // so refetch on 'vms' events over the websocket instead of every 15s.
-  useRealtimeRefetch('vms', refetchSys, { minIntervalMs: 2000 });
+  const [runSelfHealFix] = useMutation(RUN_SELF_HEAL_FIX_M);
 
-  const loading = vmsLoading || deptLoading;
-  const anyError = vmsError || deptError;
+  useRealtimeRefetch('agent_connections', refetchSessions, {
+    actions: ['update'],
+    minIntervalMs: 2000,
+  });
+  useRealtimeRefetch('nodes', refetchNodes, {
+    actions: ['update', 'delete'],
+    minIntervalMs: 4000,
+  });
 
-  // Recover from a failed load without a full page reload: re-run whichever
-  // slice(s) failed (useEnsureData.refresh ignores cache + terminal-failure
-  // cooldown). Silently ignore rejections here — the banner stays visible and
-  // reflects the still-present slice error.
+  const normalized = useMemo(
+    () => (machines || []).map(normalizeMachine).filter(Boolean),
+    [machines],
+  );
+
+  const runningDesktops = useMemo(
+    () => normalized.filter((d) => d.isRunning),
+    [normalized],
+  );
+  const standbyDesktops = useMemo(
+    () => normalized.filter((d) => !d.isRunning),
+    [normalized],
+  );
+
+  const connectionsByVmId = useMemo(() => {
+    const map = new Map();
+    for (const c of sessionData?.socketConnectionStats?.connections || []) {
+      if (c?.vmId && c.isConnected) {
+        map.set(c.vmId, c);
+      }
+    }
+    return map;
+  }, [sessionData]);
+
+  const activeSessionCount =
+    sessionData?.socketConnectionStats?.activeConnections ?? connectionsByVmId.size;
+
+  const onlineHosts = useMemo(() => {
+    const nodesList = nodeData?.nodes || [];
+    if (nodesList.length === 0) return 1;
+    return nodesList.filter((n) => String(n.status || '').toLowerCase() === 'online').length;
+  }, [nodeData?.nodes]);
+  const staleNodes = nodeData?.nodeInventorySummary?.staleNodes ?? 0;
+
+  // Single canonical list of items needing attention so the top pulse pill
+  // and expandable Self-Heal card always show the exact same count.
+  const attentionItems = useMemo(() => {
+    const list = [...(diagData?.systemDiagnostics || [])];
+    const hasStaleDiag = list.some((item) => item.id === 'stale-nodes');
+    if (staleNodes > 0 && !hasStaleDiag) {
+      list.unshift({
+        id: 'stale-nodes-inventory',
+        category: 'infrastructure',
+        severity: 'medium',
+        title: `${staleNodes} infrastructure ${staleNodes === 1 ? 'node is' : 'nodes are'} offline or stale`,
+        description:
+          'One or more cluster hosts have stopped sending heartbeats. Inspect their status in Infrastructure.',
+        fixAction: 'OPEN_INFRASTRUCTURE',
+        fixLabel: 'Inspect nodes',
+        targetId: null,
+        autoFixable: false,
+        href: '/infrastructure',
+      });
+    }
+    return list;
+  }, [diagData, staleNodes]);
+
+  const handleOpenAttentionPanel = () => {
+    setSelfHealExpanded(true);
+    window.setTimeout(() => {
+      selfHealRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 50);
+  };
+
+  const handleRecheckDiagnostics = async () => {
+    setRecheckingDiag(true);
+    try {
+      await Promise.all([refetchDiag(), refetchNodes()]);
+    } catch (err) {
+      toast.error(extractActionError(err, 'Failed to refresh system diagnostics'));
+    } finally {
+      setRecheckingDiag(false);
+    }
+  };
+
+  const handleApplySingleFix = async (item) => {
+    if (!item?.fixAction || fixingId || applyingBatch) return;
+    setFixingId(item.id);
+    try {
+      const { data, error } = await runSelfHealFix({
+        variables: {
+          fixAction: item.fixAction,
+          targetId: item.targetId ?? null,
+        },
+      });
+      if (error) throw error;
+      const result = data?.runSelfHealFix;
+      if (result?.success === false) {
+        toast.error(result.message || `Could not apply fix for "${item.title}".`);
+      } else {
+        toast.success(result?.message || `Fixed "${item.title}".`);
+      }
+      await Promise.all([refetchDiag(), refetchNodes()]);
+    } catch (err) {
+      toast.error(extractActionError(err, `Failed to apply fix for "${item.title}"`));
+    } finally {
+      setFixingId(null);
+    }
+  };
+
+  const handleApplySelectedFixes = async (selectedItems) => {
+    if (!selectedItems?.length || fixingId || applyingBatch) return;
+    setApplyingBatch(true);
+    let fixed = 0;
+    let failed = 0;
+    try {
+      for (const item of selectedItems) {
+        try {
+          const { data, error } = await runSelfHealFix({
+            variables: {
+              fixAction: item.fixAction,
+              targetId: item.targetId ?? null,
+            },
+          });
+          if (error || data?.runSelfHealFix?.success === false) {
+            failed += 1;
+          } else {
+            fixed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      await Promise.all([refetchDiag(), refetchNodes()]);
+      if (fixed > 0 && failed === 0) {
+        toast.success(
+          fixed === 1
+            ? 'Applied 1 fix successfully.'
+            : `Applied ${fixed} fixes successfully.`,
+        );
+      } else if (fixed > 0) {
+        toast.warning(`Applied ${fixed} fix(es); ${failed} failed and still need review.`);
+      } else {
+        toast.error('Could not apply the selected fixes.');
+      }
+    } catch (err) {
+      toast.error(extractActionError(err, 'Failed to apply selected fixes'));
+    } finally {
+      setApplyingBatch(false);
+    }
+  };
+
   const handleRetry = () => {
     if (vmsError) refreshVms().catch(() => {});
     if (deptError) refreshDepartments().catch(() => {});
   };
 
-  const stats = useMemo(() => {
-    const list = machines || [];
-    const running = list.filter((m) => vmStatusGroup(m.status, m.setupComplete) === 'running').length;
-    const stopped = list.filter((m) => vmStatusGroup(m.status, m.setupComplete) === 'stopped').length;
-    return {
-      total: list.length,
-      running,
-      stopped,
-      departments: (departments || []).length
-    };
-  }, [machines, departments]);
-
-  const deptRows = useMemo(
-    () => buildDepartmentRows(departments, machines),
-    [departments, machines]
-  );
-
-  const machineStates = useMemo(() => buildCurrentState(machines), [machines]);
-
-  const resources = useMemo(() => {
-    const r = sysData?.getSystemResources;
-    if (!r) return null;
-    const cpuTotal = r.cpu?.total ?? 0;
-    const cpuUsedPct =
-      r.cpu?.usagePercent != null && Number.isFinite(Number(r.cpu.usagePercent))
-        ? Math.min(100, Math.max(0, Math.round(Number(r.cpu.usagePercent) * 10) / 10))
-        : 0;
-
-    const memTotalGb = r.memory?.total ?? 0;
-    const memAvailGb = r.memory?.available ?? 0;
-    const memUsedGb = Math.max(0, memTotalGb - memAvailGb);
-    const memUsedPct = memTotalGb > 0 ? Math.round(memUsedGb / memTotalGb * 100) : 0;
-
-    const diskTotalGb = r.disk?.total ?? 0;
-    const diskUsedGb = r.disk?.used ?? 0;
-    const diskUsedPct = diskTotalGb > 0 ? Math.round(diskUsedGb / diskTotalGb * 100) : 0;
-
-    return [
-    { label: 'CPU', value: cpuUsedPct, detail: `${cpuTotal} cores` },
-    { label: 'Memory', value: memUsedPct, detail: formatMemoryPairGB(memUsedGb, memTotalGb) },
-    { label: 'Disk', value: diskUsedPct, detail: formatStoragePairGB(diskUsedGb, diskTotalGb) }];
-
-  }, [sysData]);
-
-  const deptColumns = useMemo(
-    () => [
-    {
-      id: 'name',
-      header: 'Department',
-      cell: ({ row: r }) =>
-      <ResponsiveStack direction="row" gap={2} align="center">
-            <span className="font-medium">{r.name}</span>
-          </ResponsiveStack>
-
-    },
-    {
-      id: 'health',
-      header: 'Status',
-      width: 120,
-      cell: ({ row: r }) =>
-      r.total === 0 ?
-      <span className="text-fg-subtle text-xs">empty</span> :
-
-      <StatusChip status={r.health} label={
-      r.health === 'online' ? 'Healthy' :
-      r.health === 'degraded' ? 'Partial' :
-      'Idle'
-      } />
-
-    },
-    {
-      id: 'usage',
-      header: 'Running',
-      width: 160,
-      cell: ({ row: r }) => {
-        if (r.total === 0) return <span className="text-fg-subtle text-xs">—</span>;
-        const pct = Math.round(r.running / r.total * 100);
-        return (
-          <ResponsiveStack direction="col" gap={1.5} className="w-24">
-              <span className="font-mono text-xs text-fg-muted leading-none">
-                {r.running} / {r.total}
-              </span>
-              <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
-                <div
-                className={[
-                'h-full transition-all duration-300',
-                pct === 100 ? 'bg-success' : pct > 0 ? 'bg-accent' : 'bg-white/10'].
-                join(' ')}
-                style={{ width: `${Math.max(2, pct)}%` }} />
-              
-              </div>
-            </ResponsiveStack>);
-
-      }
-    },
-    {
-      id: 'total',
-      header: 'Desktops',
-      width: 110,
-      align: 'right',
-      cell: ({ row: r }) => <span className="font-mono text-xs">{r.total}</span>
-    }],
-
-    []
-  );
-
-  // Weighted attention banner: red on load errors, amber on degraded/stale nodes, green when healthy.
-  const attentionBanner = anyError ?
-  <div className="flex items-start gap-3 rounded-md border-l-2 border-danger bg-danger/10 px-3 py-2">
-      <AlertCircle size={18} className="text-danger shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0">
-        <div className="font-medium text-fg">Couldn't load instance state</div>
-        <div className="text-fg-muted text-xs mt-0.5">
-          {String(anyError?.message || anyError)}
-        </div>
-      </div>
-      <Button
-      size="sm"
-      variant="ghost"
-      icon={<RefreshCw size={14} />}
-      onClick={handleRetry}
-      disabled={loading}
-      className="shrink-0">
-
-        Retry
-      </Button>
-    </div> :
-  staleNodes > 0 ?
-  <div className="flex items-center gap-3 rounded-md border-l-2 border-warning bg-warning/10 px-3 py-2">
-      <AlertCircle size={16} className="text-warning shrink-0" />
-      <div className="flex-1 text-sm">
-        <span className="text-fg font-medium">
-          {staleNodes} infrastructure {staleNodes === 1 ? 'node needs' : 'nodes need'} attention
-        </span>
-        {stats.total > 0 ?
-      <span className="text-fg-muted">
-            {' '}· {stats.running} of {stats.total} desktops running
-            {stats.departments > 0 ? ` across ${stats.departments} department${stats.departments !== 1 ? 's' : ''}` : ''}
-          </span> :
-      null}
-      </div>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<ArrowUpRight size={14} />}
-        onClick={() => router.push('/infrastructure')}
-        className="shrink-0">
-        Inspect nodes
-      </Button>
-    </div> :
-
-  <div className="flex items-center gap-3 rounded-md border-l-2 border-success/40 bg-success/5 px-3 py-2">
-      <CheckCircle2 size={16} className="text-success shrink-0" />
-      <div className="flex-1 text-sm">
-        <span className="text-fg">All systems normal</span>
-        {stats.total > 0 ?
-      <span className="text-fg-muted">
-            {' '}· {stats.running} of {stats.total} desktops running
-            {stats.departments > 0 ? ` across ${stats.departments} department${stats.departments !== 1 ? 's' : ''}` : ''}
-          </span> :
-      null}
-      </div>
-      <Button
-        size="sm"
-        variant="secondary"
-        icon={<Plus size={14} />}
-        onClick={() => router.push('/desktops/new')}
-        className="shrink-0">
-        New Desktop
-      </Button>
-    </div>;
-
+  const greetingName = currentUser?.firstName || 'Admin';
+  const initialLoading = (vmsLoading || deptLoading) && normalized.length === 0 && !vmsError;
+  const anyError = vmsError || deptError;
+  const totalAttentionCount = attentionItems.length;
 
   return (
     <Page>
-      <ResponsiveStack direction="col" gap={5}>
-        <PageHeader title="Overview" />
-        {attentionBanner}
-        <OnboardingBanner
-          departmentsCount={stats.departments}
-          desktopsCount={stats.total}
-          loading={loading}
-        />
-        <SelfHealCard />
-
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between pb-2 border-b border-white/5">
-            <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-              <Building2 size={14} className="text-fg-muted" />
-              Departments
-              <span className="text-fg-muted text-xs font-normal ml-1">
-                · {stats.departments}
+      <div className="space-y-8">
+        {/* 1. Calm Top Header + Single-Line System Health Pulse */}
+        <section className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-fg m-0">
+              Welcome back, {greetingName}
+            </h1>
+            <div className="flex flex-wrap items-center gap-3 text-sm text-fg-muted">
+              {totalAttentionCount === 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-success font-medium">
+                  <CheckCircle2 size={16} />
+                  System healthy · {onlineHosts} {onlineHosts === 1 ? 'host' : 'hosts'} online
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleOpenAttentionPanel}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-xs font-semibold text-warning hover:bg-warning/15 transition-colors"
+                >
+                  <Wrench size={13} />
+                  {totalAttentionCount} {totalAttentionCount === 1 ? 'item needs' : 'items need'} attention · Show details
+                </button>
+              )}
+              <span className="text-fg-subtle">·</span>
+              <span>
+                <strong className="text-fg font-semibold">{runningDesktops.length}</strong> running,{' '}
+                <strong className="text-fg font-semibold">{standbyDesktops.length}</strong> off or paused
               </span>
-            </h2>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<ArrowUpRight size={14} />}
-              onClick={() => router.push('/departments')}>
-              
-              View all
-            </Button>
+              <span className="text-fg-subtle">·</span>
+              <span>
+                <strong className="text-fg font-semibold">{activeSessionCount}</strong> active{' '}
+                {activeSessionCount === 1 ? 'session' : 'sessions'}
+              </span>
+            </div>
           </div>
-          {loading && deptRows.length === 0 && !deptLastUpdated ?
-          <ResponsiveStack direction="col" gap={1}>
-              <Skeleton height={28} />
-              <Skeleton height={28} />
-              <Skeleton height={28} />
-            </ResponsiveStack> :
-          deptRows.length === 0 ?
-          <EmptyState
-            icon={<Building2 size={18} />}
-            title="No departments yet"
-            description="Create your first department to start grouping desktops."
-            actions={
+
+          <div className="flex items-center gap-2.5 shrink-0">
             <Button
+              variant="secondary"
               size="sm"
-              variant="primary"
-              icon={<Plus size={14} />}
-              onClick={() => router.push('/departments')}>
-              
-                  New Department
-                </Button>
-            } /> :
-
-
-          <DataTable
-            rows={deptRows}
-            columns={deptColumns}
-            rowId={(r) => r.id}
-            defaultDensity="compact"
-            onRowClick={(r) =>
-            router.push(`/departments/${encodeURIComponent(r.name)}`)
-            } />
-
-          }
+              iconRight={<ArrowRight size={13} />}
+              onClick={() => router.push('/desktops')}
+            >
+              All Desktops
+            </Button>
+            <div data-tour="new-desktop">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus size={14} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                New Desktop
+              </Button>
+            </div>
+          </div>
         </section>
 
-        <ResponsiveStack direction={{ base: 'col', lg: 'row' }} gap={5}>
-          <section className="flex flex-col gap-2 flex-1 min-w-0">
-            <div className="flex items-center justify-between pb-2 border-b border-white/5">
-              <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-                <Activity size={14} className="text-fg-muted" />
-                Current state
-              </h2>
-            </div>
-            {machineStates.length === 0 ?
-            <span className="text-fg-muted text-sm py-2">
-                No desktops yet. Create a desktop to see it here.
-              </span> :
-
-            <div className="flex flex-col divide-y divide-[color:var(--harbor-border-subtle)]">
-                {machineStates.map((ev) =>
-              <div key={ev.id} className="flex items-center gap-3 py-2 group">
-                    <StatusChip status={ev.tone === 'running' ? 'online' : ev.tone === 'paused' ? 'degraded' : 'offline'} label={
-                ev.tone === 'running' ? 'Running' :
-                ev.tone === 'paused' ? 'Paused' :
-                ev.tone === 'stopped' ? 'Stopped' :
-                'Other'
-                } />
-                    <span className="flex-1 min-w-0 truncate text-sm">{ev.name}</span>
-                    {ev.dept ?
-                <span className="text-fg-muted text-xs hidden md:inline">{ev.dept}</span> :
-                null}
-                  </div>
-              )}
-              </div>
+        {/* Load Error Banner */}
+        {anyError && (
+          <Alert
+            tone="danger"
+            title="Couldn't load workspace overview"
+            actions={
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<RefreshCw size={14} />}
+                onClick={handleRetry}
+              >
+                Retry
+              </Button>
             }
-          </section>
+          >
+            {String(anyError?.message || anyError)}
+          </Alert>
+        )}
 
-          <div className="flex flex-col gap-5 lg:w-[380px] shrink-0">
-            <section className="flex flex-col gap-2">
-              <div className="flex items-center justify-between pb-2 border-b border-white/5">
-                <h2 className="text-base font-semibold m-0 flex items-center gap-2">
-                  <Server size={14} className="text-fg-muted" />
-                  Host utilization
-                </h2>
+        {/* Loading Skeleton */}
+        {initialLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="studio-card p-4 space-y-4">
+                <Skeleton height={165} />
+                <Skeleton height={22} width="65%" />
+                <Skeleton height={16} width="45%" />
               </div>
-              {sysLoading && !resources ?
-              <ResponsiveStack direction="col" gap={1}>
-                  <Skeleton height={24} />
-                  <Skeleton height={24} />
-                  <Skeleton height={24} />
-                </ResponsiveStack> :
-              resources ?
-              <ResourceMeter resources={resources} layout="rows" /> :
-
-              <span className="text-fg-muted text-sm py-2">
-                  No host metrics available.
-                </span>
+            ))}
+          </div>
+        ) : !anyError && normalized.length === 0 ? (
+          <div className="studio-card p-12">
+            <EmptyState
+              icon={<Monitor size={24} />}
+              title="Your workspace is ready"
+              description="Create your first Windows or Linux desktop with the guided wizard to see live machines and active users here."
+              actions={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus size={14} />}
+                  onClick={() => setCreateOpen(true)}
+                >
+                  New Desktop
+                </Button>
               }
+            />
+          </div>
+        ) : (
+          <>
+            {/* 2. Running Now — Live Monitor Preview Cards */}
+            <section data-tour="overview-live" className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-fg m-0">Running now</h2>
+                  <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                    Active desktops with live screen previews and 1-click access.
+                  </p>
+                </div>
+                <span className="text-xs text-fg-muted font-mono">
+                  {runningDesktops.length} online
+                </span>
+              </div>
+
+              {runningDesktops.length === 0 ? (
+                <div className="studio-card p-6 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-semibold text-fg">No desktops running right now</div>
+                    <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                      Start any standby desktop below in one click or spin up a fresh machine.
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Plus size={14} />}
+                    onClick={() => setCreateOpen(true)}
+                  >
+                    New Desktop
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                  {runningDesktops.map((d) => {
+                    const liveConn = connectionsByVmId.get(d.id);
+                    const formattedRtt = formatSmartDurationMs(liveConn?.keepAlive?.averageRtt);
+                    return (
+                      <div key={d.id} className="studio-card studio-card-hover p-4 space-y-4">
+                        <DesktopMonitorPreview
+                          desktop={d.previewDesktop}
+                          refreshIntervalMs={15000}
+                          onClick={() => handlePcSelect(d._raw)}
+                          onConnect={d.isReady ? () => openConsole(d._raw) : undefined}
+                          onPower={
+                            !d.isLocked
+                              ? (act) => handlePowerAction(d._raw, act)
+                              : undefined
+                          }
+                        />
+
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handlePcSelect(d._raw)}
+                              className="flex items-center gap-2.5 text-left min-w-0 group"
+                            >
+                              <OsIcon os={d.os} size={22} />
+                              <div className="min-w-0">
+                                <div className="text-sm font-bold text-fg group-hover:text-accent transition-colors truncate">
+                                  {d.name}
+                                </div>
+                                <div className="text-xs text-fg-muted truncate">
+                                  {d.departmentName} · {d.osLabel}
+                                </div>
+                              </div>
+                            </button>
+
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={!d.isReady}
+                              icon={<MonitorPlay size={13} />}
+                              onClick={() => openConsole(d._raw)}
+                            >
+                              Connect
+                            </Button>
+                          </div>
+
+                          {/* Owner & Live Status Footer */}
+                          <div className="pt-3 border-t border-border-subtle flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Avatar name={d.ownerName} size="sm" />
+                              <span className="text-fg font-medium truncate">
+                                {d.ownerName}
+                              </span>
+                            </div>
+                            {d.isInstalling ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-info shrink-0">
+                                <span className="h-1.5 w-1.5 rounded-full bg-info animate-pulse" />
+                                Installing OS…
+                              </span>
+                            ) : liveConn ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-success shrink-0">
+                                <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                                Connected{formattedRtt ? ` · ${formattedRtt}` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-fg-subtle shrink-0">
+                                Ready for login
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
-            <GpuPoolCard compact />
+            {/* 3. Paused & Off — Clean Standby Shelf */}
+            {standbyDesktops.length > 0 && (
+              <section className="space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-bold text-fg m-0">Paused &amp; Off</h2>
+                    <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                      Start any machine in one click when needed.
+                    </p>
+                  </div>
+                  <span className="text-xs text-fg-muted font-mono">
+                    {standbyDesktops.length} standby
+                  </span>
+                </div>
 
-            <FleetRecommendationsCard compact />
-          </div>
-        </ResponsiveStack>
-      </ResponsiveStack>
-    </Page>);
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {standbyDesktops.map((d) => {
+                    const isPending = Boolean(pendingActions[d.id]);
+                    return (
+                      <div
+                        key={d.id}
+                        className="studio-card studio-card-hover px-4 py-3.5 flex items-center justify-between gap-4"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handlePcSelect(d._raw)}
+                          className="flex items-center gap-3.5 min-w-0 text-left group"
+                        >
+                          <div className="h-10 w-10 rounded-lg border border-border-subtle bg-surface-1 flex items-center justify-center shrink-0">
+                            <OsIcon os={d.os} size={22} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-fg group-hover:text-accent transition-colors truncate">
+                                {d.name}
+                              </span>
+                              <StatusChip status={d.chipStatus} label={d.chipLabel} size="xs" />
+                            </div>
+                            <div className="text-xs text-fg-muted mt-0.5 flex items-center gap-1.5 truncate">
+                              <span>{d.ownerName}</span>
+                              <span>·</span>
+                              <span>{d.departmentName}</span>
+                            </div>
+                          </div>
+                        </button>
 
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={isPending}
+                          disabled={isPending || d.isLocked}
+                          icon={<Play size={13} />}
+                          onClick={() => handlePlay(d._raw)}
+                        >
+                          {d.isPaused ? 'Resume' : 'Start'}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 4. Smoothly Expandable Inline Self-Heal Card — ONLY when issues exist */}
+            {attentionItems.length > 0 && (
+              <div ref={selfHealRef}>
+                <SelfHealExpandableCard
+                  items={attentionItems}
+                  expanded={selfHealExpanded}
+                  onToggleExpand={() => setSelfHealExpanded((v) => !v)}
+                  onApplySingle={handleApplySingleFix}
+                  onApplySelected={handleApplySelectedFixes}
+                  onRecheck={handleRecheckDiagnostics}
+                  rechecking={recheckingDiag}
+                  fixingId={fixingId}
+                  applyingBatch={applyingBatch}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <CreateDesktopModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+      />
+    </Page>
+  );
 }

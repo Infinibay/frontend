@@ -19,7 +19,7 @@ export const ScopeSegmented = ({ value, scoped, disabled = false, onChange, aria
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex shrink-0 select-none rounded border border-white/10 bg-surface-1 p-0.5 ${
+      className={`inline-flex shrink-0 select-none rounded border border-border-default bg-surface-1 p-0.5 ${
         disabled ? 'opacity-60' : ''
       }`}>
       {segments.map((seg) => {
@@ -33,7 +33,7 @@ export const ScopeSegmented = ({ value, scoped, disabled = false, onChange, aria
             disabled={disabled}
             onClick={() => onChange?.(seg.value)}
             className={`min-w-[2.25rem] rounded-[3px] px-2.5 py-1 text-xs font-medium transition-colors ${
-              active ? 'bg-accent text-white shadow-sm' : 'text-fg-muted hover:bg-white/5 hover:text-fg'
+              active ? 'bg-accent text-white shadow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
             } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
             {seg.label}
           </button>

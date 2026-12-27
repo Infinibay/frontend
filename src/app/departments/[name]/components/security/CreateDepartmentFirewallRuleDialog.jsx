@@ -18,10 +18,10 @@ import {
   ResponsiveGrid,
   ResponsiveStack,
   SegmentedControl,
-  Select,
   TextField,
   Textarea,
 } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { toast } from 'sonner';
 
 import { useCreateDepartmentFirewallRuleMutation } from '@/gql/hooks';
@@ -574,9 +574,12 @@ const CreateDepartmentFirewallRuleDialog = ({
             </div>
 
             <FormField label="Or choose another service" error={errors.preset}>
-              <Select
+              <StudioSelect
+                size="sm"
+                searchable
                 value={selectedPreset}
                 onChange={handlePresetChange}
+                ariaLabel="Service preset"
                 options={presetOptions}
               />
             </FormField>
@@ -655,9 +658,11 @@ const CreateDepartmentFirewallRuleDialog = ({
 
             <ResponsiveGrid columns={{ base: 1, sm: 2 }} gap={3}>
               <FormField label="Protocol">
-                <Select
+                <StudioSelect
+                  size="sm"
                   value={form.protocol}
                   onChange={(v) => update({ protocol: v })}
+                  ariaLabel="Protocol"
                   options={PROTOCOL_OPTIONS}
                 />
               </FormField>

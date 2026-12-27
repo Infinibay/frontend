@@ -87,7 +87,9 @@ export function RecommendationCard({ recommendation, onActionComplete }) {
   const vmHref = hasMachine
     ? (deptName && vmId
         ? `/departments/${encodeURIComponent(deptName)}/desktops/${encodeURIComponent(vmId)}`
-        : '/desktops')
+        : vmId
+          ? `/desktops/${encodeURIComponent(vmId)}`
+          : '/desktops')
     : null;
 
   const displayText = sanitizeRecommendationText(recommendation.text);
@@ -179,7 +181,7 @@ export function RecommendationCard({ recommendation, onActionComplete }) {
               disabled={busy}
               onClick={() => router.push(vmHref)}
             >
-              Open VM to Fix →
+              Open Desktop →
             </Button>
           ) : null}
 

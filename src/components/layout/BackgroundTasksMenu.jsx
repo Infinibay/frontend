@@ -4,10 +4,8 @@
  * BackgroundTasksMenu
  *
  * Header dropdown (to the left of the notification bell) that lists long-running
- * server tasks — currently cross-node VM migrations — with live progress + status,
- * fed by the app-wide `backgroundTasks` Redux slice (RealTimeReduxService bridges
- * the Socket.IO lifecycle events into it). The button only appears while there's at
- * least one task to show, and animates while any task is running.
+ * server tasks — cross-node VM migrations, golden image captures, etc. — with live
+ * progress + status from the `backgroundTasks` Redux slice.
  */
 
 import { useState, useRef, useEffect } from 'react';
@@ -21,7 +19,7 @@ import {
   Layers,
   X,
 } from 'lucide-react';
-import { IconButton, Progress } from '@infinibay/harbor';
+import { Progress, Tooltip } from '@infinibay/harbor';
 import {
   selectBackgroundTasks,
   selectRunningTaskCount,
@@ -46,12 +44,12 @@ function timeAgo(ts) {
 
 function StatusIcon({ status }) {
   if (status === 'success') {
-    return <CheckCircle2 size={16} className="text-success" />;
+    return <CheckCircle2 size={15} className="text-success shrink-0" />;
   }
   if (status === 'error') {
-    return <AlertCircle size={16} className="text-danger" />;
+    return <AlertCircle size={15} className="text-danger shrink-0" />;
   }
-  return <Loader2 size={16} className="animate-spin text-info" />;
+  return <Loader2 size={15} className="animate-spin text-accent shrink-0" />;
 }
 
 function TaskRow({ task, onDismiss }) {
@@ -60,56 +58,31 @@ function TaskRow({ task, onDismiss }) {
   const tone = task.status === 'error' ? 'rose' : task.status === 'success' ? 'green' : 'sky';
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        gap: 10,
-        padding: '10px 12px',
-        borderRadius: 10,
-        background: 'rgb(var(--harbor-bg-elev-1))',
-        border: '1px solid var(--harbor-border-subtle)',
-      }}
-    >
-      <div style={{ paddingTop: 1 }}>
+    <div className="flex gap-2.5 p-2.5 rounded-lg bg-surface-1 border border-border-subtle">
+      <div className="pt-0.5">
         <StatusIcon status={task.status} />
       </div>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <KindIcon size={12} style={{ color: 'rgb(var(--harbor-text-muted))', flexShrink: 0 }} />
-          <span
-            style={{
-              fontSize: 13,
-              fontWeight: 600,
-              color: 'rgb(var(--harbor-text))',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {task.title}
-          </span>
-          <span style={{ marginLeft: 'auto', fontSize: 11, color: 'rgb(var(--harbor-text-muted))', flexShrink: 0 }}>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <KindIcon size={12} className="text-fg-muted shrink-0" />
+          <span className="text-xs font-semibold text-fg truncate">{task.title}</span>
+          <span className="ml-auto text-[11px] text-fg-muted shrink-0">
             {timeAgo(task.updatedAt)}
           </span>
         </div>
 
         <div
-          style={{
-            fontSize: 12,
-            color: task.status === 'error' ? 'rgb(var(--harbor-danger))' : 'rgb(var(--harbor-text-muted))',
-            marginTop: 2,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
+          className={`text-[11px] mt-0.5 truncate ${
+            task.status === 'error' ? 'text-danger' : 'text-fg-muted'
+          }`}
           title={task.status === 'error' ? task.error || task.detail : task.detail}
         >
-          {task.status === 'error' ? (task.error || task.detail) : task.detail}
+          {task.status === 'error' ? task.error || task.detail : task.detail}
         </div>
 
         {task.status !== 'error' ? (
-          <div style={{ marginTop: 8 }}>
+          <div className="mt-2">
             <Progress
               value={Math.max(0, Math.min(100, task.progress ?? 0))}
               tone={tone}
@@ -124,22 +97,13 @@ function TaskRow({ task, onDismiss }) {
         <button
           type="button"
           onClick={() => onDismiss(task.id)}
-          aria-label="Dismiss"
-          style={{
-            alignSelf: 'flex-start',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'rgb(var(--harbor-text-muted))',
-            padding: 2,
-            lineHeight: 0,
-            borderRadius: 6,
-          }}
+          aria-label="Dismiss task"
+          className="self-start p-1 rounded text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors"
         >
-          <X size={14} />
+          <X size={13} />
         </button>
       ) : (
-        <div style={{ width: 18 }} />
+        <div className="w-5 shrink-0" />
       )}
     </div>
   );
@@ -152,7 +116,6 @@ export function BackgroundTasksMenu() {
   const tasks = useSelector(selectBackgroundTasks);
   const running = useSelector(selectRunningTaskCount);
 
-  // Close on outside click (ignore clicks inside the panel).
   useEffect(() => {
     function handleClickOutside(event) {
       if (ref.current && !ref.current.contains(event.target)) setIsOpen(false);
@@ -161,7 +124,6 @@ export function BackgroundTasksMenu() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen]);
 
-  // Close on escape.
   useEffect(() => {
     function handleEscape(event) {
       if (event.key === 'Escape') setIsOpen(false);
@@ -170,109 +132,73 @@ export function BackgroundTasksMenu() {
     return () => document.removeEventListener('keydown', handleEscape);
   }, [isOpen]);
 
-  // Only occupy header space when there's something to show.
   if (tasks.length === 0) return null;
 
   const hasFinished = tasks.some((t) => t.status !== 'running');
 
-  const badgeStyle = {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 18,
-    height: 18,
-    padding: '0 5px',
-    borderRadius: 9999,
-    background: 'rgb(var(--harbor-brand))',
-    color: 'rgb(var(--harbor-brand-fg))',
-    fontSize: 11,
-    fontWeight: 600,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    lineHeight: 1,
-    pointerEvents: 'none',
-  };
-
   return (
-    <div ref={ref} style={{ position: 'relative', display: 'inline-block' }}>
-      <IconButton
-        variant="ghost"
-        size="sm"
-        icon={running > 0 ? <Loader2 size={16} className="animate-spin" /> : <Activity size={16} />}
-        onClick={() => setIsOpen((v) => !v)}
-        label={running > 0 ? `${running} background task${running > 1 ? 's' : ''} running` : 'Background tasks'}
-        aria-expanded={isOpen}
-        aria-haspopup="dialog"
-      />
-      {running > 0 ? <span style={badgeStyle}>{running > 99 ? '99+' : running}</span> : null}
+    <div ref={ref} className="relative inline-block">
+      <Tooltip
+        content={
+          running > 0
+            ? `${running} background task${running > 1 ? 's' : ''} running`
+            : 'Background tasks'
+        }
+      >
+        <button
+          type="button"
+          onClick={() => setIsOpen((v) => !v)}
+          aria-label={
+            running > 0
+              ? `${running} background task${running > 1 ? 's' : ''} running`
+              : 'Background tasks'
+          }
+          aria-expanded={isOpen}
+          aria-haspopup="dialog"
+          className="relative h-8 w-8 rounded-md border border-border-subtle bg-surface-1 flex items-center justify-center text-fg-muted hover:text-fg hover:border-border-strong transition-colors"
+        >
+          {running > 0 ? (
+            <Loader2 size={14} className="animate-spin text-accent" />
+          ) : (
+            <Activity size={14} />
+          )}
+          {running > 0 ? (
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-accent text-[10px] font-semibold text-white flex items-center justify-center pointer-events-none">
+              {running > 99 ? '99+' : running}
+            </span>
+          ) : null}
+        </button>
+      </Tooltip>
 
       {isOpen ? (
         <div
           role="dialog"
           aria-label="Background tasks"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 8px)',
-            right: 0,
-            width: 380,
-            maxWidth: 'calc(100vw - 24px)',
-            background: 'rgb(var(--harbor-bg-elev-2))',
-            border: '1px solid rgb(var(--harbor-border))',
-            borderRadius: 14,
-            boxShadow: '0 12px 32px rgba(0,0,0,0.28)',
-            zIndex: 60,
-            overflow: 'hidden',
-          }}
+          className="absolute top-[calc(100%+8px)] right-0 w-[360px] max-w-[calc(100vw-24px)] rounded-xl border border-border-strong bg-surface-raised shadow-2xl z-[60] overflow-hidden"
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '12px 14px',
-              borderBottom: '1px solid var(--harbor-border-subtle)',
-            }}
-          >
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'rgb(var(--harbor-text))' }}>
-              Background tasks
-            </span>
+          <div className="flex items-center gap-2 px-3.5 py-3 border-b border-border-subtle">
+            <span className="text-xs font-bold text-fg">Background tasks</span>
             {running > 0 ? (
-              <span style={{ fontSize: 12, color: 'rgb(var(--harbor-text-muted))' }}>
-                {running} running
-              </span>
+              <span className="text-[11px] text-fg-muted">{running} running</span>
             ) : null}
             {hasFinished ? (
               <button
                 type="button"
                 onClick={() => dispatch(clearFinishedTasks())}
-                style={{
-                  marginLeft: 'auto',
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  color: 'rgb(var(--harbor-text-muted))',
-                  padding: '2px 4px',
-                }}
+                className="ml-auto text-[11px] font-medium text-fg-muted hover:text-fg transition-colors"
               >
                 Clear finished
               </button>
             ) : null}
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              padding: 10,
-              maxHeight: 420,
-              overflowY: 'auto',
-            }}
-          >
+          <div className="flex flex-col gap-2 p-2.5 max-h-[400px] overflow-y-auto">
             {tasks.map((task) => (
-              <TaskRow key={task.id} task={task} onDismiss={(id) => dispatch(taskDismissed(id))} />
+              <TaskRow
+                key={task.id}
+                task={task}
+                onDismiss={(id) => dispatch(taskDismissed(id))}
+              />
             ))}
           </div>
         </div>

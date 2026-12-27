@@ -13,10 +13,10 @@ import {
   DialogDescription,
   DialogTitle,
   ResponsiveStack,
-  Select,
   Skeleton,
   Switch,
 } from '@infinibay/harbor';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { Plus, RefreshCw, ShieldCheck, Terminal } from 'lucide-react';
 import {
   GENERATE_HA_JOIN_COMMAND_MUTATION,
@@ -27,17 +27,17 @@ const ROLE_OPTIONS = [
   {
     value: 'control-plane',
     label: 'Control Plane + Compute',
-    description: 'Patroni replica, Keepalived backup, etcd member, and KVM compute agent',
+    subtitle: 'Patroni replica, Keepalived backup, etcd member, and KVM compute agent',
   },
   {
     value: 'compute',
     label: 'Compute',
-    description: 'Dedicated KVM compute agent for running virtual desktops',
+    subtitle: 'Dedicated KVM compute agent for running virtual desktops',
   },
   {
     value: 'witness',
     label: 'Witness',
-    description: 'etcd quorum tie-breaker only (1 vCPU / 512 MB RAM, no VMs)',
+    subtitle: 'etcd quorum tie-breaker only (1 vCPU / 512 MB RAM, no VMs)',
   },
 ];
 
@@ -115,12 +115,16 @@ export function AddNodeDialog({ open, onClose }) {
       </DialogDescription>
       <DialogBody>
         <ResponsiveStack direction="col" gap={4}>
-          <Select
-            label="Node role"
-            value={role}
-            onChange={handleRoleChange}
-            options={ROLE_OPTIONS}
-          />
+          <div>
+            <label className="block text-xs font-medium text-fg mb-1.5">Host role</label>
+            <StudioSelect
+              size="md"
+              ariaLabel="Host role"
+              value={role}
+              onChange={handleRoleChange}
+              options={ROLE_OPTIONS}
+            />
+          </div>
 
           {role !== 'witness' ? (
             <Switch

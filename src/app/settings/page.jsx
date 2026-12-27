@@ -1,44 +1,45 @@
-"use client";
+'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Settings as SettingsIcon,
   Palette,
   Package as PackageIcon,
   Disc,
   FileCode,
-  FlaskConical,
-} from "lucide-react";
-import { Page, Tabs, TabList, Tab, TabPanel } from "@infinibay/harbor";
+  Sparkles,
+} from 'lucide-react';
 
-import { usePageHeader } from "@/hooks/usePageHeader";
-import { PageHeader } from "@/components/common/PageHeader";
-import ScriptsSection from "@/components/settings/ScriptsSection";
-import PackagesSection from "@/components/settings/PackagesSection";
-import AppearanceTab from "@/components/settings/AppearanceTab";
-import IsosTab from "@/components/settings/IsosTab";
-import PreviewFeaturesTab from "@/components/settings/PreviewFeaturesTab";
+import { usePageHeader } from '@/hooks/usePageHeader';
+import { PageHeader } from '@/components/common/PageHeader';
+import AppearanceTab from '@/components/settings/AppearanceTab';
+import PreviewFeaturesTab from '@/components/settings/PreviewFeaturesTab';
+import PackagesSection from '@/components/settings/PackagesSection';
+import IsosTab from '@/components/settings/IsosTab';
+import ScriptsSection from '@/components/settings/ScriptsSection';
 
-// ─── Page root ────────────────────────────────────────────────────
+const VALID_TABS = ['appearance', 'preview', 'packages', 'isos', 'scripts'];
+const DEFAULT_TAB = 'appearance';
 
-const VALID_TABS = ["appearance", "isos", "scripts", "packages", "preview"];
-const DEFAULT_TAB = "appearance";
+const TAB_ITEMS = [
+  { id: 'appearance', label: 'Appearance & Themes', icon: Palette },
+  { id: 'preview', label: 'Preview Features', icon: Sparkles },
+  { id: 'packages', label: 'Packages', icon: PackageIcon },
+  { id: 'isos', label: 'ISOs', icon: Disc },
+  { id: 'scripts', label: 'Scripts', icon: FileCode },
+];
 
 export default function SettingsPage() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // Derive the initial tab from the URL so refresh / back / deep-links land
-  // on the requested tab instead of always resetting to Appearance.
-  const tabFromUrl = searchParams?.get("tab");
+  const tabFromUrl = searchParams?.get('tab');
   const [activeTab, setActiveTab] = useState(() =>
-    VALID_TABS.includes(tabFromUrl) ? tabFromUrl : DEFAULT_TAB
+    VALID_TABS.includes(tabFromUrl) ? tabFromUrl : DEFAULT_TAB,
   );
 
-  // Keep the active tab in sync with browser navigation (back/forward, or an
-  // externally-changed ?tab= value).
   useEffect(() => {
     const next = VALID_TABS.includes(tabFromUrl) ? tabFromUrl : DEFAULT_TAB;
     setActiveTab((current) => (current === next ? current : next));
@@ -49,114 +50,105 @@ export default function SettingsPage() {
       const next = VALID_TABS.includes(value) ? value : DEFAULT_TAB;
       setActiveTab(next);
       const params = new URLSearchParams(searchParams?.toString());
-      params.set("tab", next);
+      params.set('tab', next);
       router.replace(`${pathname}?${params.toString()}`, { scroll: false });
     },
-    [pathname, router, searchParams]
+    [pathname, router, searchParams],
   );
 
   const helpConfig = useMemo(
     () => ({
-      title: "Settings",
-      description: "Configure appearance, ISO library, scripts and packages.",
+      title: 'Settings',
+      description: 'Configure IDE-style themes, branding, preview features, and system catalogs.',
       icon: <SettingsIcon size={20} />,
       sections: [
         {
-          id: "appearance",
-          title: "Appearance",
+          id: 'appearance',
+          title: 'Appearance & Themes',
           icon: <Palette size={16} />,
           content: (
             <p>
-              Customize Light/Dark/System theme, brand name, custom logo URL,
-              and accent color presets for your Infinibay console.
+              Choose independent Dark and Light presets or clone any built-in theme to customize
+              all 10 surface/accent colors, border radius, shadow depth, font size, and density.
             </p>
           ),
         },
         {
-          id: "isos",
-          title: "ISO library",
-          icon: <Disc size={16} />,
+          id: 'preview',
+          title: 'Preview features',
+          icon: <Sparkles size={16} />,
           content: (
             <p>
-              Upload installer ISOs per OS. You can drop a file on the OS
-              card to upload it automatically.
-            </p>
-          ),
-        },
-        {
-          id: "preview",
-          title: "Preview features",
-          icon: <FlaskConical size={16} />,
-          content: (
-            <p>
-              Toggle experimental, not-yet-complete features. They are off
-              by default; only a super admin can change them.
+              Toggle experimental navigation and backend feature flags. Only super admins can change
+              cluster-wide feature flags.
             </p>
           ),
         },
       ],
       quickTips: [
-        "Drop an ISO on the card to skip the dialog",
-        "Windows ISOs must come from Microsoft's official site",
-        "Fedora needs the Everything net-install, not Live",
+        'Dark and Light modes remember their active theme independently',
+        'Clone any built-in preset to unlock full 10-token color and geometry editing',
       ],
     }),
-    []
+    [],
   );
 
   usePageHeader(
     {
       breadcrumbs: [
-        { label: "Home", href: "/" },
-        { label: "Settings", isCurrent: true },
+        { label: 'Home', href: '/overview' },
+        { label: 'Settings', isCurrent: true },
       ],
-      title: "Settings",
       actions: [],
       helpConfig,
-      helpTooltip: "Settings help",
+      helpTooltip: 'Settings help',
     },
-    []
+    [helpConfig],
   );
 
   return (
-    <Page gap="lg">
-      <PageHeader title="Settings" />
+    <div className="max-w-[1600px] w-full mx-auto px-5 py-6 lg:px-10 lg:py-8 space-y-5">
+      <PageHeader
+        title="Settings"
+        description="Deep IDE-style themes for Dark and Light independently, whitelabel branding, and Preview features."
+      />
 
-      <Tabs value={activeTab} onValueChange={handleTabChange} variant="underline">
-        <TabList>
-          <Tab value="appearance" icon={<Palette size={16} />}>
-            Appearance
-          </Tab>
-          <Tab value="isos" icon={<Disc size={16} />}>
-            ISOs
-          </Tab>
-          <Tab value="scripts" icon={<FileCode size={16} />}>
-            Scripts
-          </Tab>
-          <Tab value="packages" icon={<PackageIcon size={16} />}>
-            Packages
-          </Tab>
-          <Tab value="preview" icon={<FlaskConical size={16} />}>
-            Preview features
-          </Tab>
-        </TabList>
+      {/* Clean Studio Tab Strip */}
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-border-default bg-surface-1 p-0.5 text-xs"
+      >
+        {TAB_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleTabChange(item.id)}
+              className={`px-3 py-1.5 rounded font-medium flex items-center gap-1.5 transition-colors ${
+                active
+                  ? 'bg-accent text-white shadow-sm'
+                  : 'text-fg-muted hover:text-fg hover:bg-surface-2/60'
+              }`}
+            >
+              <Icon size={13} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        <TabPanel value="appearance">
-          <AppearanceTab />
-        </TabPanel>
-        <TabPanel value="isos">
-          <IsosTab />
-        </TabPanel>
-        <TabPanel value="scripts">
-          <ScriptsSection embedded />
-        </TabPanel>
-        <TabPanel value="packages">
-          <PackagesSection embedded />
-        </TabPanel>
-        <TabPanel value="preview">
-          <PreviewFeaturesTab />
-        </TabPanel>
-      </Tabs>
-    </Page>
+      <div>
+        {activeTab === 'appearance' && <AppearanceTab />}
+        {activeTab === 'preview' && <PreviewFeaturesTab />}
+        {activeTab === 'packages' && <PackagesSection embedded />}
+        {activeTab === 'isos' && <IsosTab />}
+        {activeTab === 'scripts' && <ScriptsSection embedded />}
+      </div>
+    </div>
   );
 }

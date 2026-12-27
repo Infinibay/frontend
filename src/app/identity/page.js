@@ -8,7 +8,6 @@ import {
   Badge,
   Button,
   Checkbox,
-  DataTable,
   Dialog,
   DialogBody,
   DialogTitle,
@@ -16,27 +15,26 @@ import {
   FieldRow,
   FormField,
   ResponsiveStack,
-  Select,
   Skeleton,
   Textarea,
-  TextField } from
-'@infinibay/harbor';
+  TextField,
+} from '@infinibay/harbor';
 import {
   AlertCircle,
-  ExternalLink,
   Fingerprint,
   PlugZap,
+  Plus,
   RefreshCw,
   Shield,
   Trash2,
   UserRoundCog,
-  Users } from
-'lucide-react';
+  Users,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { PageHeader } from '@/components/common/PageHeader';
-import { RowContextMenu } from '@/components/common/RowContextMenu';
 import { StatusChip } from '@/components/common/StatusChip';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import { usePageHeader } from '@/hooks/usePageHeader';
 import { fetchUsers } from '@/state/slices/users';
 import useEnsureData, { LOADING_STRATEGIES } from '@/hooks/useEnsureData';
@@ -47,20 +45,16 @@ import {
   useIdentityProvidersQuery,
   useSyncIdentityProviderMutation,
   useTestIdentityProviderConfigMutation,
-  useTestIdentityProviderMutation
+  useTestIdentityProviderMutation,
 } from '@/gql/hooks';
-// Shared identity helper — single source of truth lives with the detail page.
 import { timeAgo } from './[id]/_components/utils';
 
 const TYPE_LABEL = {
   local: 'Local directory',
   ACTIVE_DIRECTORY: 'Active Directory',
-  LDAP: 'LDAP'
+  LDAP: 'LDAP',
 };
 
-// Initial state for the "Add directory" form. Reused to reset the form whenever
-// the dialog closes so a previous connector's values (including the bind
-// password secret) never leak into the next open.
 const EMPTY_CONNECTOR_FORM = {
   providerType: 'ACTIVE_DIRECTORY',
   name: 'Active Directory',
@@ -74,7 +68,7 @@ const EMPTY_CONNECTOR_FORM = {
   bindDn: '',
   bindPassword: '',
   userFilter: '(objectClass=user)',
-  groupFilter: '(objectClass=group)'
+  groupFilter: '(objectClass=group)',
 };
 
 function parsePort(value, useTls) {
@@ -93,7 +87,7 @@ function statusMeta(status) {
     case 'SYNCING':
       return { dot: 'provisioning', label: 'Syncing' };
     case 'ERROR':
-      return { dot: 'degraded', label: 'Error' };
+      return { dot: 'error', label: 'Error' };
     case 'DISCONNECTED':
     default:
       return { dot: 'offline', label: 'Disconnected' };
@@ -101,45 +95,58 @@ function statusMeta(status) {
 }
 
 function roleLabel(role) {
-  if (role === 'SUPER_ADMIN') return 'Super admin';
-  if (role === 'ADMIN') return 'Admin';
-  return 'User';
+  if (role === 'SUPER_ADMIN') return 'Super Admin';
+  if (role === 'ADMIN') return 'Operator';
+  return 'End User';
 }
 
 export default function IdentityListPage() {
   const router = useRouter();
-  usePageHeader({
-    breadcrumbs: [
-      { label: 'Home', href: '/overview' },
-      { label: 'Identity', isCurrent: true },
-    ],
-    helpConfig: {
-      title: 'Identity & Sign-in Sources',
+
+  const helpConfig = useMemo(
+    () => ({
+      title: 'Identity & Directories',
       description: 'Manage local accounts and external directory connectors (Active Directory / LDAP).',
       icon: <Fingerprint size={20} />,
       sections: [
         {
           id: 'what',
           title: 'What it is',
-          content: 'Identity shows where user accounts come from — the built-in local directory plus any connected external LDAP/Active Directory providers.',
+          content:
+            'Identity shows where user accounts come from — the built-in local directory plus any connected external LDAP/Active Directory providers.',
         },
         {
           id: 'when',
           title: 'When to use it',
-          content: 'Connect an external directory when you want staff to sign in with existing company credentials instead of managing local passwords.',
+          content:
+            'Connect an external directory when you want staff to sign in with existing company credentials instead of managing local passwords.',
         },
         {
           id: 'action',
           title: 'Recommended action',
-          content: 'Click Add directory to configure LDAP/AD, or use Manage users to add local operators and workspace users.',
+          content:
+            'Click Add Connector to configure LDAP/AD, or use Manage Users to add local operators and workspace users.',
         },
       ],
+    }),
+    [],
+  );
+
+  usePageHeader(
+    {
+      breadcrumbs: [
+        { label: 'Home', href: '/overview' },
+        { label: 'Identity', isCurrent: true },
+      ],
+      actions: [],
+      helpConfig,
+      helpTooltip: 'Identity help',
     },
-  }, []);
+    [helpConfig],
+  );
+
   const [dialogOpen, setDialogOpen] = useState(false);
   const [connectorForm, setConnectorForm] = useState(EMPTY_CONNECTOR_FORM);
-  // Tracks whether the user has manually edited name/port so the Type/TLS
-  // helpers don't clobber values the user typed themselves.
   const [touched, setTouched] = useState({ name: false, port: false });
   const [formErrors, setFormErrors] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -148,29 +155,35 @@ export default function IdentityListPage() {
     data: users,
     isLoading,
     error,
-    refresh
+    refresh,
   } = useEnsureData('users', fetchUsers, {
     strategy: LOADING_STRATEGIES.BACKGROUND,
-    ttl: 3 * 60 * 1000
+    ttl: 3 * 60 * 1000,
   });
+
   const {
     data: providerData,
     loading: providersLoading,
     error: providersError,
-    refetch: refetchProviders
+    refetch: refetchProviders,
   } = useIdentityProvidersQuery({
-    fetchPolicy: 'cache-and-network'
+    fetchPolicy: 'cache-and-network',
   });
-  // No polling: the backend emits 'identity' events on provider create/update/delete
-  // and sync completion — refetch the list on those instead of every 30s.
+
   useRealtimeRefetch('identity', refetchProviders, {
-    actions: ['create', 'update', 'delete', 'completed', 'failed']
+    actions: ['create', 'update', 'delete', 'completed', 'failed'],
   });
-  const [createIdentityProvider, { loading: creatingProvider }] = useCreateIdentityProviderMutation();
-  const [testIdentityProviderConfig, { loading: testingProviderConfig }] = useTestIdentityProviderConfigMutation();
-  const [testIdentityProvider, { loading: providerTesting }] = useTestIdentityProviderMutation();
-  const [syncIdentityProvider, { loading: providerSyncing }] = useSyncIdentityProviderMutation();
-  const [deleteIdentityProvider, { loading: providerDeleting }] = useDeleteIdentityProviderMutation();
+
+  const [createIdentityProvider, { loading: creatingProvider }] =
+    useCreateIdentityProviderMutation();
+  const [testIdentityProviderConfig, { loading: testingProviderConfig }] =
+    useTestIdentityProviderConfigMutation();
+  const [testIdentityProvider, { loading: providerTesting }] =
+    useTestIdentityProviderMutation();
+  const [syncIdentityProvider, { loading: providerSyncing }] =
+    useSyncIdentityProviderMutation();
+  const [deleteIdentityProvider, { loading: providerDeleting }] =
+    useDeleteIdentityProviderMutation();
 
   const updateConnectorForm = (key, value) => {
     setConnectorForm((current) => ({ ...current, [key]: value }));
@@ -187,9 +200,6 @@ export default function IdentityListPage() {
     setFormErrors({});
   };
 
-  // Builds the create/test input, validating required fields and the port.
-  // Returns null when the form is invalid (and highlights the offending fields
-  // inline via FormField `error`) so callers can bail.
   const connectorInput = () => {
     const name = connectorForm.name.trim();
     const host = connectorForm.host.trim();
@@ -217,7 +227,7 @@ export default function IdentityListPage() {
       bindDn: connectorForm.bindDn.trim() || null,
       bindPassword: connectorForm.bindPassword || null,
       userFilter: connectorForm.userFilter.trim() || null,
-      groupFilter: connectorForm.groupFilter.trim() || null
+      groupFilter: connectorForm.groupFilter.trim() || null,
     };
   };
 
@@ -247,7 +257,6 @@ export default function IdentityListPage() {
     }
   };
 
-  // Row action: test the saved provider by id.
   const handleRowTest = async (provider) => {
     if (!provider?.id) return;
     try {
@@ -260,7 +269,6 @@ export default function IdentityListPage() {
     }
   };
 
-  // Row action: sync the saved provider by id.
   const handleRowSync = async (provider) => {
     if (!provider?.id) return;
     try {
@@ -285,8 +293,6 @@ export default function IdentityListPage() {
     }
   };
 
-  // Refresh/Retry: never leave the promise rejection unhandled when the backend
-  // is unreachable (the exact scenario these buttons exist for).
   const handleRefresh = async () => {
     await Promise.allSettled([refresh(), refetchProviders()]);
   };
@@ -301,7 +307,7 @@ export default function IdentityListPage() {
         .map((user) => user.createdAt)
         .filter(Boolean)
         .sort()
-        .at(-1)
+        .at(-1),
     };
   }, [users]);
 
@@ -311,32 +317,30 @@ export default function IdentityListPage() {
     return [
       {
         id: 'local',
-        name: 'Local Infinibay directory',
+        name: 'Local Infinibay Directory',
         type: 'local',
+        domain: 'Built-in accounts',
         status: error ? 'ERROR' : 'CONNECTED',
         lastSyncAt: stats.lastCreatedAt,
         usersSynced: stats.total,
         groupsSynced: 0,
-        _external: false
+        _external: false,
       },
       ...externalProviders.map((provider) => ({
         id: provider.id,
         name: provider.name,
         type: provider.providerType,
+        domain: provider.domain || `${provider.host}:${provider.port}`,
         status: provider.status,
-        // Show the real sync time only; a connection test is not a sync. timeAgo
-        // renders "-" when the directory has never synced.
         lastSyncAt: provider.lastSyncAt,
-        // The provider type carries no synced counts and we don't fetch per-row
-        // sync runs on the list, so render "unknown" (—) rather than a false 0.
         usersSynced: null,
         groupsSynced: null,
         host: provider.host,
         port: provider.port,
         enabled: provider.enabled,
         lastError: provider.lastError,
-        _external: true
-      }))
+        _external: true,
+      })),
     ];
   }, [error, providerData?.identityProviders, stats]);
 
@@ -355,335 +359,260 @@ export default function IdentityListPage() {
         role === 'SUPER_ADMIN'
           ? 'Full platform ownership'
           : role === 'ADMIN'
-            ? 'Operator access'
-            : 'Assigned desktops'
+            ? 'Operator console access'
+            : 'Assigned desktops (/workspace)',
     }));
   }, [users]);
 
-  const columns = useMemo(
-    () => [
-    {
-      id: 'name',
-      header: 'Name',
-      cell: ({ row }) =>
-      <ResponsiveStack direction="row" gap={2} align="center">
-            <Fingerprint size={14} className="text-fg-muted" />
-            <span className="font-medium">{row.name}</span>
-          </ResponsiveStack>
-
-    },
-    {
-      id: 'type',
-      header: 'Type',
-      width: 170,
-      cell: ({ row }) =>
-      <Badge tone="neutral">{TYPE_LABEL[row.type] || row.type}</Badge>
-
-    },
-    {
-      id: 'status',
-      header: 'Sync status',
-      width: 190,
-      cell: ({ row }) => {
-        const meta = statusMeta(row.status);
-        return (
-          <ResponsiveStack direction="col" gap={1} align="start">
-            <StatusChip status={meta.dot} label={meta.label} />
-            {row.lastError ? (
-              <ResponsiveStack direction="row" gap={1} align="center">
-                <AlertCircle size={12} className="text-warning shrink-0" />
-                <span className="text-xs text-warning truncate max-w-[160px]" title={row.lastError}>
-                  {row.lastError}
-                </span>
-              </ResponsiveStack>
-            ) : null}
-          </ResponsiveStack>
-        );
-      }
-
-    },
-    {
-      id: 'lastSyncAt',
-      header: 'Last sync',
-      width: 120,
-      cell: ({ row }) => <span className="text-sm">{timeAgo(row.lastSyncAt)}</span>
-    },
-    {
-      id: 'usersSynced',
-      header: 'Users',
-      width: 80,
-      align: 'right',
-      cell: ({ row }) => (
-        <span className="font-mono text-xs">{row.usersSynced == null ? '—' : row.usersSynced}</span>
-      )
-    },
-    {
-      id: 'groupsSynced',
-      header: 'Groups',
-      width: 105,
-      align: 'right',
-      cell: ({ row }) => (
-        <span className="font-mono text-xs">{row.groupsSynced == null ? '—' : row.groupsSynced}</span>
-      )
-    },
-    {
-      id: 'actions',
-      header: '',
-      width: 100,
-      align: 'right',
-      cell: ({ row }) => row._external ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={(event) => {
-            event.stopPropagation();
-            router.push(`/identity/${row.id}`);
-          }}
-        >
-          Open
-        </Button>
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={(event) => {
-            event.stopPropagation();
-            router.push('/users');
-          }}
-        >
-          Users
-        </Button>
-      )
-    }],
-
-    [router]
-  );
-
-  const roleColumns = useMemo(
-    () => [
-      {
-        id: 'role',
-        header: 'Role',
-        cell: ({ row }) => (
-          <ResponsiveStack direction="row" gap={2} align="center">
-            <Shield size={14} className="text-fg-muted" />
-            <span className="font-medium">{roleLabel(row.role)}</span>
-          </ResponsiveStack>
-        )
-      },
-      {
-        id: 'scope',
-        header: 'Scope',
-        cell: ({ row }) => <span className="text-sm text-fg-muted">{row.scope}</span>
-      },
-      {
-        id: 'users',
-        header: 'Users',
-        width: 90,
-        align: 'right',
-        cell: ({ row }) => <span className="font-mono text-xs">{row.users}</span>
-      }
-    ],
-    []
-  );
-
-  // Exclusive page states: loading → skeleton; else fatal (users unavailable) →
-  // EmptyState; else content. A providers-only failure keeps the page and is
-  // surfaced inline in the sign-in-sources section (never as a full EmptyState).
-  const initialLoading = (isLoading && !users) || (providersLoading && !providerData && !providersError);
+  const initialLoading =
+    (isLoading && !users) || (providersLoading && !providerData && !providersError);
   const fatalError = !users && Boolean(error);
   const providersFailed = Boolean(providersError && !providerData);
   const providerCount = providerData?.identityProviders?.length || 0;
 
   return (
-    <Page>
-      <ResponsiveStack direction="col" gap={4}>
+    <Page size="xl" gap="lg">
+      <ResponsiveStack direction="col" gap={5}>
         <PageHeader
-          title="Identity"
-          count={`${stats.total} user${stats.total !== 1 ? 's' : ''}`}
-          description="Sign-in sources and role coverage for this Infinibay instance."
+          title="Identity & Directories"
+          count={`${providerRows.filter((p) => p.status === 'CONNECTED').length} connected · ${stats.total} user${stats.total !== 1 ? 's' : ''}`}
+          description="Connect Active Directory or LDAP providers for unified sign-in and manage local accounts."
           primary={
-            <Button variant="primary" onClick={() => router.push('/users')}>
-              <UserRoundCog size={14} />
-              Manage users
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus size={14} />}
+              onClick={() => setDialogOpen(true)}
+            >
+              Add Connector
             </Button>
           }
           secondary={
-            <ResponsiveStack direction="row" gap={2}>
-              <Button variant="secondary" onClick={() => setDialogOpen(true)}>
-                <Fingerprint size={14} />
-                Add directory
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<UserRoundCog size={14} />}
+                onClick={() => router.push('/users')}
+              >
+                Manage Users
               </Button>
               <Button
                 variant="secondary"
+                size="sm"
+                icon={<RefreshCw size={14} />}
                 onClick={handleRefresh}
                 disabled={isLoading || providersLoading}
               >
-                <RefreshCw size={14} />
                 Refresh
               </Button>
-            </ResponsiveStack>
+            </div>
           }
         />
 
         {initialLoading ? (
-          <ResponsiveStack direction="col" gap={3}>
-            <Skeleton height={160} />
-            <Skeleton height={180} />
-          </ResponsiveStack>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="studio-card p-5"><Skeleton height={130} /></div>
+            <div className="studio-card p-5"><Skeleton height={130} /></div>
+          </div>
         ) : fatalError ? (
-          <EmptyState
-            icon={<Fingerprint size={22} />}
-            title="Identity data unavailable"
-            description="The backend identity directory could not be loaded."
-            actions={
-              <Button variant="primary" onClick={handleRefresh}>
-                Retry
-              </Button>
-            }
-          />
+          <div className="studio-card p-10">
+            <EmptyState
+              icon={<Fingerprint size={24} />}
+              title="Identity data unavailable"
+              description="The backend identity directory could not be loaded."
+              actions={
+                <Button variant="primary" size="sm" onClick={handleRefresh}>
+                  Retry
+                </Button>
+              }
+            />
+          </div>
         ) : users ? (
           <>
-            <ResponsiveStack
-              direction={{ base: 'col', lg: 'row' }}
-              gap={4}
-              align="stretch"
-            >
-              <div className="flex-1 min-w-0 rounded-sm border border-white/10 bg-surface-1 p-4">
-                <ResponsiveStack direction="col" gap={3}>
-                  <ResponsiveStack direction="row" gap={2} align="center">
-                    <Users size={16} className="text-fg-muted" />
-                    <span className="text-sm font-medium">Local directory</span>
-                  </ResponsiveStack>
-                  <ResponsiveStack direction="row" gap={6} wrap>
-                    <ResponsiveStack direction="col" gap={1}>
-                      <span className="text-2xl font-semibold">{stats.total}</span>
-                      <span className="text-sm text-fg-muted">{stats.total === 1 ? 'user' : 'users'}</span>
-                    </ResponsiveStack>
-                    <ResponsiveStack direction="col" gap={1}>
-                      <span className="text-2xl font-semibold">{stats.admins}</span>
-                      <span className="text-sm text-fg-muted">{stats.admins === 1 ? 'operator' : 'operators'}</span>
-                    </ResponsiveStack>
-                    <ResponsiveStack direction="col" gap={1}>
-                      <span className="text-2xl font-semibold">{stats.endUsers}</span>
-                      <span className="text-sm text-fg-muted">{stats.endUsers === 1 ? 'workspace user' : 'workspace users'}</span>
-                    </ResponsiveStack>
-                  </ResponsiveStack>
-                </ResponsiveStack>
+            {/* Directory Summary Cards */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2 studio-card p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center gap-2">
+                  <Users size={16} className="text-accent" />
+                  <h2 className="text-sm font-bold text-fg m-0">Local Directory Coverage</h2>
+                </div>
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="rounded-lg border border-border-subtle bg-surface-1 p-3">
+                    <div className="text-2xl font-extrabold font-mono text-fg">{stats.total}</div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      Total {stats.total === 1 ? 'account' : 'accounts'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border-subtle bg-surface-1 p-3">
+                    <div className="text-2xl font-extrabold font-mono text-fg">{stats.admins}</div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      {stats.admins === 1 ? 'Operator' : 'Operators'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border-subtle bg-surface-1 p-3">
+                    <div className="text-2xl font-extrabold font-mono text-fg">{stats.endUsers}</div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      Workspace {stats.endUsers === 1 ? 'user' : 'users'}
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="w-full lg:w-72 rounded-sm border border-white/10 bg-surface-1 p-4">
-                <ResponsiveStack direction="col" gap={3}>
-                  <ResponsiveStack direction="row" gap={2} align="center">
-                    <Fingerprint size={16} className="text-fg-muted" />
-                    <span className="text-sm font-medium">External directories</span>
-                  </ResponsiveStack>
-                  <ResponsiveStack direction="col" gap={1}>
-                    {providersFailed ? (
-                      <>
-                        <Badge tone="warning">Unavailable</Badge>
-                        <span className="text-sm text-fg-muted">
-                          External directory connectors could not be loaded. Retry from the sign-in sources below.
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <Badge tone={providerCount ? 'success' : 'warning'} className="w-fit">
-                          {providerCount} configured
-                        </Badge>
-                        <span className="text-sm text-fg-muted">
-                          Active Directory and LDAP connector profiles are stored in the backend. User/group sync is the next integration step.
-                        </span>
-                      </>
-                    )}
-                  </ResponsiveStack>
-                </ResponsiveStack>
+              <div className="studio-card p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Fingerprint size={16} className="text-accent" />
+                    <h2 className="text-sm font-bold text-fg m-0">External Connectors</h2>
+                  </div>
+                  <Badge tone={providersFailed ? 'warning' : providerCount ? 'success' : 'neutral'}>
+                    {providersFailed ? 'Unavailable' : `${providerCount} configured`}
+                  </Badge>
+                </div>
+                <p className="text-xs text-fg-muted m-0 leading-relaxed">
+                  {providersFailed
+                    ? 'External directory connectors could not be loaded. Retry below.'
+                    : 'Active Directory and LDAP connector profiles are stored encrypted in the backend with manual sync and group-to-role mapping.'}
+                </p>
               </div>
-            </ResponsiveStack>
+            </div>
 
-            <section className="flex flex-col gap-2">
-              <h2 className="text-base font-semibold m-0">
-                Sign-in sources{' '}
-                <span className="text-fg-muted text-xs font-normal">· {providerRows.length}</span>
-              </h2>
-              {providersError ? (
-                <Alert
-                  tone="warning"
-                  title="Could not load external directories"
-                  actions={
-                    <Button size="sm" variant="secondary" onClick={() => refetchProviders()}>
-                      Retry
-                    </Button>
-                  }
-                >
-                  {providersError.message ||
-                    'The local directory is shown. External connectors may be missing or out of date.'}
-                </Alert>
-              ) : null}
-              <RowContextMenu
-                rows={providerRows}
-                rowId={(r) => r.id}
-                labelFor={(r) => r.name}
-                buildItems={(r) =>
-                  r._external
-                    ? [
-                        {
-                          label: 'Open',
-                          icon: <ExternalLink size={14} />,
-                          onSelect: () => router.push(`/identity/${r.id}`)
-                        },
-                        {
-                          label: 'Test connection',
-                          icon: <PlugZap size={14} />,
-                          disabled: providerTesting,
-                          onSelect: () => handleRowTest(r)
-                        },
-                        {
-                          label: 'Sync now',
-                          icon: <RefreshCw size={14} />,
-                          disabled: providerSyncing,
-                          onSelect: () => handleRowSync(r)
-                        },
-                        { separator: true },
-                        {
-                          label: 'Delete',
-                          icon: <Trash2 size={14} />,
-                          danger: true,
-                          onSelect: () => setDeleteTarget(r)
-                        }
-                      ]
-                    : [
-                        {
-                          label: 'Manage users',
-                          icon: <Users size={14} />,
-                          onSelect: () => router.push('/users')
-                        }
-                      ]
+            {providersError ? (
+              <Alert
+                tone="warning"
+                title="Could not load external directories"
+                actions={
+                  <Button size="sm" variant="secondary" onClick={() => refetchProviders()}>
+                    Retry
+                  </Button>
                 }
               >
-                <DataTable
-                  rows={providerRows}
-                  columns={columns}
-                  rowId={(r) => r.id}
-                  onRowClick={(row) => router.push(row._external ? `/identity/${row.id}` : '/users')}
-                  defaultDensity="compact" />
-              </RowContextMenu>
+                {providersError.message ||
+                  'The local directory is shown. External connectors may be missing or out of date.'}
+              </Alert>
+            ) : null}
+
+            {/* Sign-in Sources Cards */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-fg m-0">
+                  Sign-in Sources{' '}
+                  <span className="text-fg-muted text-xs font-normal">· {providerRows.length}</span>
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {providerRows.map((dir) => {
+                  const meta = statusMeta(dir.status);
+                  return (
+                    <div
+                      key={dir.id}
+                      onClick={() => router.push(dir._external ? `/identity/${dir.id}` : '/users')}
+                      className="studio-card studio-card-hover p-5 space-y-4 cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-bold text-fg m-0 truncate">{dir.name}</h3>
+                          <div className="text-xs text-fg-muted font-mono mt-0.5 truncate">
+                            {TYPE_LABEL[dir.type] || dir.type} · {dir.domain}
+                          </div>
+                        </div>
+                        <StatusChip status={meta.dot} label={meta.label} size="xs" />
+                      </div>
+
+                      {dir.lastError ? (
+                        <div className="flex items-center gap-1.5 text-xs text-warning bg-warning/10 rounded-md px-2.5 py-1.5">
+                          <AlertCircle size={13} className="shrink-0" />
+                          <span className="truncate" title={dir.lastError}>{dir.lastError}</span>
+                        </div>
+                      ) : null}
+
+                      <div
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted pt-3 border-t border-border-subtle"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span>
+                          {dir.usersSynced != null ? `${dir.usersSynced} accounts · ` : ''}
+                          Last sync {timeAgo(dir.lastSyncAt)}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {dir._external ? (
+                            <>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<PlugZap size={12} />}
+                                disabled={providerTesting}
+                                onClick={() => handleRowTest(dir)}
+                              >
+                                Test
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<RefreshCw size={12} />}
+                                disabled={providerSyncing}
+                                onClick={() => handleRowSync(dir)}
+                              >
+                                Sync
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                icon={<Trash2 size={12} />}
+                                onClick={() => setDeleteTarget(dir)}
+                              />
+                            </>
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => router.push('/users')}
+                            >
+                              Manage Users
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </section>
 
-            <section className="flex flex-col gap-2">
-              <h2 className="text-base font-semibold m-0">
-                Role coverage{' '}
-                <span className="text-fg-muted text-xs font-normal">· {roleRows.length}</span>
-              </h2>
-              <DataTable
-                rows={roleRows}
-                columns={roleColumns}
-                rowId={(r) => r.id}
-                defaultDensity="compact" />
+            {/* Role Coverage Table */}
+            <section className="studio-card overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-border-subtle flex items-center justify-between">
+                <h2 className="text-sm font-bold text-fg m-0">Role Coverage</h2>
+                <span className="text-xs font-mono text-fg-muted">{roleRows.length} roles</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="clean-table">
+                  <thead>
+                    <tr>
+                      <th>Role</th>
+                      <th>Scope</th>
+                      <th className="text-right">Users</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {roleRows.map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <div className="flex items-center gap-2">
+                            <Shield size={14} className="text-accent shrink-0" />
+                            <span className="font-semibold text-fg">{roleLabel(row.role)}</span>
+                          </div>
+                        </td>
+                        <td className="text-fg-muted">{row.scope}</td>
+                        <td className="font-mono text-xs text-fg text-right">{row.users}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           </>
         ) : null}
-
       </ResponsiveStack>
 
       {dialogOpen ? (
@@ -694,19 +623,22 @@ export default function IdentityListPage() {
             if (!creatingProvider && !testingProviderConfig) closeDialog();
           }}
         >
-          <DialogTitle>Add Directory</DialogTitle>
+          <DialogTitle>Add Directory Connector</DialogTitle>
           <DialogBody>
             <div className="flex flex-col gap-4 w-full">
               <FieldRow>
                 <FormField label="Type">
-                  <Select
-                    aria-label="Type"
+                  <StudioSelect
+                    size="md"
+                    ariaLabel="Directory type"
                     value={connectorForm.providerType}
                     onChange={(value) => {
                       updateConnectorForm('providerType', value);
-                      // Only auto-fill fields the user hasn't touched.
                       if (!touched.name) {
-                        updateConnectorForm('name', value === 'LDAP' ? 'LDAP Directory' : 'Active Directory');
+                        updateConnectorForm(
+                          'name',
+                          value === 'LDAP' ? 'LDAP Directory' : 'Active Directory',
+                        );
                       }
                       if (!touched.port) {
                         updateConnectorForm('port', connectorForm.useTls ? '636' : '389');
@@ -714,7 +646,7 @@ export default function IdentityListPage() {
                     }}
                     options={[
                       { value: 'ACTIVE_DIRECTORY', label: 'Active Directory' },
-                      { value: 'LDAP', label: 'LDAP' }
+                      { value: 'LDAP', label: 'LDAP' },
                     ]}
                   />
                 </FormField>
@@ -779,7 +711,9 @@ export default function IdentityListPage() {
                   <Checkbox
                     label="Skip TLS certificate validation (insecure — disables cert validation; ignored in production)"
                     checked={connectorForm.tlsInsecureSkipVerify}
-                    onChange={(event) => updateConnectorForm('tlsInsecureSkipVerify', event.target.checked)}
+                    onChange={(event) =>
+                      updateConnectorForm('tlsInsecureSkipVerify', event.target.checked)
+                    }
                   />
                 </>
               ) : null}
@@ -832,9 +766,10 @@ export default function IdentityListPage() {
                 </FormField>
               </FieldRow>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-3 border-t border-border-subtle">
                 <Button
                   variant="secondary"
+                  size="sm"
                   onClick={closeDialog}
                   disabled={creatingProvider || testingProviderConfig}
                 >
@@ -842,19 +777,21 @@ export default function IdentityListPage() {
                 </Button>
                 <Button
                   variant="secondary"
+                  size="sm"
                   onClick={handleTestConnectorConfig}
                   loading={testingProviderConfig}
                   disabled={creatingProvider}
                 >
-                  Test
+                  Test Connection
                 </Button>
                 <Button
                   variant="primary"
+                  size="sm"
                   onClick={handleCreateConnector}
                   loading={creatingProvider}
                   disabled={testingProviderConfig}
                 >
-                  Create
+                  Create Connector
                 </Button>
               </div>
             </div>
@@ -874,13 +811,14 @@ export default function IdentityListPage() {
           <DialogBody>
             <div className="flex flex-col gap-4">
               <p className="text-sm text-fg-muted m-0">
-                Removing <span className="font-medium text-fg">{deleteTarget.name}</span> deletes this
-                connector. Users already imported from it stay in Infinibay but will no longer be
-                synced or able to sign in through this directory. This cannot be undone.
+                Removing <span className="font-medium text-fg">{deleteTarget.name}</span> deletes
+                this connector. Users already imported from it stay in Infinibay but will no longer
+                be synced or able to sign in through this directory. This cannot be undone.
               </p>
               <div className="flex justify-end gap-2">
                 <Button
                   variant="secondary"
+                  size="sm"
                   onClick={() => setDeleteTarget(null)}
                   disabled={providerDeleting}
                 >
@@ -888,6 +826,7 @@ export default function IdentityListPage() {
                 </Button>
                 <Button
                   variant="destructive"
+                  size="sm"
                   onClick={confirmDeleteProvider}
                   loading={providerDeleting}
                 >
@@ -898,6 +837,6 @@ export default function IdentityListPage() {
           </DialogBody>
         </Dialog>
       ) : null}
-    </Page>);
-
+    </Page>
+  );
 }

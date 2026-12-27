@@ -1,7 +1,5 @@
 'use client';
 
-import { DataTable } from '@infinibay/harbor';
-
 export function ConnectionDetailsTable({ provider }) {
   const connectionRows = [
     { id: 'host', label: 'Host', value: provider.host },
@@ -12,14 +10,14 @@ export function ConnectionDetailsTable({ provider }) {
           {
             id: 'tlsCa',
             label: 'TLS CA',
-            value: provider.tlsCa ? 'Configured' : 'System default'
+            value: provider.tlsCa ? 'Configured' : 'System default',
           },
           {
             id: 'tlsVerify',
             label: 'Certificate validation',
             value: provider.tlsInsecureSkipVerify ? 'Skipped (insecure)' : 'Enabled',
-            warn: !!provider.tlsInsecureSkipVerify
-          }
+            warn: !!provider.tlsInsecureSkipVerify,
+          },
         ]
       : []),
     { id: 'domain', label: 'Domain', value: provider.domain },
@@ -27,36 +25,43 @@ export function ConnectionDetailsTable({ provider }) {
     { id: 'bindDn', label: 'Bind DN', value: provider.bindDn, mono: true },
     { id: 'password', label: 'Bind password', value: provider.hasBindPassword ? 'Stored' : 'Not configured' },
     { id: 'userFilter', label: 'User filter', value: provider.userFilter, mono: true },
-    { id: 'groupFilter', label: 'Group filter', value: provider.groupFilter, mono: true }
+    { id: 'groupFilter', label: 'Group filter', value: provider.groupFilter, mono: true },
   ];
-  const providerColumns = [
-    {
-      id: 'label',
-      header: 'Setting',
-      width: 180,
-      cell: ({ row }) => <span className="text-sm text-fg-muted">{row.label}</span>
-    },
-    {
-      id: 'value',
-      header: 'Value',
-      cell: ({ row }) => (
-        <span
-          className={[
-            row.mono ? 'font-mono text-xs break-all' : 'text-sm',
-            row.warn ? 'text-[rgb(var(--harbor-warning))] font-medium' : ''
-          ].filter(Boolean).join(' ')}
-        >
-          {row.value || '—'}
-        </span>
-      )
-    }
-  ];
+
   return (
-    <DataTable
-      rows={connectionRows}
-      columns={providerColumns}
-      rowId={(r) => r.id}
-      defaultDensity="compact"
-    />
+    <div className="studio-card overflow-hidden">
+      <div className="px-5 py-3.5 border-b border-border-subtle">
+        <h2 className="text-sm font-bold text-fg m-0">Connection Details</h2>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="clean-table">
+          <thead>
+            <tr>
+              <th className="w-48">Setting</th>
+              <th>Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {connectionRows.map((row) => (
+              <tr key={row.id}>
+                <td className="text-fg-muted font-medium">{row.label}</td>
+                <td>
+                  <span
+                    className={[
+                      row.mono ? 'font-mono text-xs break-all text-fg' : 'text-xs text-fg',
+                      row.warn ? 'text-warning font-semibold' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {row.value || '—'}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

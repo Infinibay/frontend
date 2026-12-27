@@ -1,8 +1,7 @@
 import { gql } from '@apollo/client';
 
 // ---------------------------------------------------------------------------
-// GraphQL documents shared by the pools list page and its sub-components.
-// Extracted verbatim from the page so the operations live in one place.
+// GraphQL documents shared by the pools pages and sub-components.
 // ---------------------------------------------------------------------------
 
 export const POOL_FIELDS = gql`
@@ -32,6 +31,13 @@ export const POOLS_QUERY = gql`
 export const CREATE_POOL = gql`
   mutation CreatePool($input: CreatePoolInput!) {
     createPool(input: $input) { success error pool { ...PoolFields } }
+  }
+  ${POOL_FIELDS}
+`;
+
+export const UPDATE_POOL = gql`
+  mutation UpdatePool($id: ID!, $input: UpdatePoolInput!) {
+    updatePool(id: $id, input: $input) { success error pool { ...PoolFields } }
   }
   ${POOL_FIELDS}
 `;

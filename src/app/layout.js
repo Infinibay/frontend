@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ApolloProvider, useQuery } from '@apollo/client/react';
-import { Provider } from 'react-redux';
+import { Provider, useSelector } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
-import { useSelector } from 'react-redux';
-import '../styles/globals.css';
+// Import Harbor styles FIRST so Studio globals.css overrides Harbor cleanly
 import '@infinibay/harbor/index.css';
+import '../styles/globals.css';
 import client from '../apollo-client';
 import { store, persistor } from '../state/store';
 import { createDebugger } from '@/utils/debug';
@@ -47,9 +47,6 @@ const debug = createDebugger('frontend:layout:root');
 function AppContent({ children, isAuthenticated, authChecked }) {
   const pathname = usePathname();
   const router = useRouter();
-  // Responsive shell: below lg the sidebar collapses into a drawer opened from
-  // the header hamburger. State lives here (the shell owner) and is handed to
-  // both GlobalHeader (opens it) and AppSidebar (renders + closes it).
   const [navOpen, setNavOpen] = useState(false);
   const user = useSelector((state) => state.auth.user);
   const interfaceSize = useSelector(selectInterfaceSize);
@@ -60,8 +57,7 @@ function AppContent({ children, isAuthenticated, authChecked }) {
   });
   const allowedResources = permissionsData?.myPermissions?.allowedResources;
 
-  // First-run setup gate. Public query (works pre-login). While setup is OPEN,
-  // every route funnels to /setup; once completed, /setup bounces back to the app.
+  // First-run setup gate. Public query (works pre-login).
   const { data: setupStatusData } = useQuery(SETUP_STATUS, { fetchPolicy: 'cache-and-network' });
   const setupOpen = setupStatusData?.setupStatus?.completed === false;
   React.useEffect(() => {
@@ -73,10 +69,7 @@ function AppContent({ children, isAuthenticated, authChecked }) {
       router.replace('/');
     }
   }, [setupStatusData, pathname, router]);
-  // Memoise on the user object so AppSidebar's React.memo actually holds: without this the
-  // literal would be a fresh object every layout render, defeating the memo and re-rendering
-  // the sidebar on every unrelated layout state change. `user` (from Redux) only changes
-  // identity when the account/profile changes, so this recomputes exactly when it should.
+
   const sidebarUser = React.useMemo(
     () =>
       user?.firstName
@@ -90,6 +83,7 @@ function AppContent({ children, isAuthenticated, authChecked }) {
         : null,
     [user],
   );
+
   React.useEffect(() => {
     debug.info('layout', 'AppContent rendered:', {
       isAuthenticated,
@@ -100,8 +94,7 @@ function AppContent({ children, isAuthenticated, authChecked }) {
     });
   }, [isAuthenticated, pathname, user, interfaceSize, appSettingsInitialized]);
 
-  // Permission route guard: backend still enforces access, this keeps direct
-  // URL entry aligned with the operator navigation.
+  // Permission route guard
   React.useEffect(() => {
     if (!isAuthenticated) return;
     if (setupOpen || pathname === '/setup') return;
@@ -117,15 +110,10 @@ function AppContent({ children, isAuthenticated, authChecked }) {
     router.replace(fallback);
   }, [allowedResources, isAuthenticated, pathname, router, user, setupOpen]);
 
-  // Auth gate: send unauthenticated users to sign-in. This is the SINGLE
-  // redirect for unauthenticated access and covers EVERY route (e.g. /identity,
-  // /policies, /settings). Wait for the async token check to finish
-  // (authChecked) so a valid session is never bounced during initial verification.
+  // Auth gate
   React.useEffect(() => {
     if (!authChecked) return;
     if (isAuthenticated) return;
-    // /setup is reachable pre-login (it signs the admin in itself); and while setup
-    // is open the setup gate above owns routing, so don't bounce to sign-in here.
     if (pathname === '/setup' || setupOpen) return;
     if (pathname?.startsWith('/auth/')) return;
     debug.warn('auth', 'Unauthenticated access — redirecting to sign-in', { pathname });
@@ -138,11 +126,11 @@ function AppContent({ children, isAuthenticated, authChecked }) {
     window.location.href = '/auth/sign-in';
   }, []);
 
-  // Auth pages (sign-in, forgot-password, …) and the first-run /setup flow render
-  // without the app shell (chrome-free, reachable pre-login).
+  // Auth & first-run setup pages render chrome-free with subtle ambient background
   if (pathname?.startsWith('/auth/') || pathname === '/setup') {
     return (
       <>
+        <AppBackground />
         <BrandingApplier />
         <NavigationProgress />
         <RouteFade>{children}</RouteFade>
@@ -150,8 +138,6 @@ function AppContent({ children, isAuthenticated, authChecked }) {
     );
   }
 
-  // Still verifying the session, or unauthenticated and being redirected to
-  // sign-in: render a bare frame instead of flashing protected content.
   if (!authChecked || !isAuthenticated) {
     return (
       <>
@@ -172,6 +158,7 @@ function AppContent({ children, isAuthenticated, authChecked }) {
 
   return (
     <AppShell
+      className="text-fg"
       sidebar={
         <AppSidebar
           user={sidebarUser}
@@ -191,32 +178,36 @@ function AppContent({ children, isAuthenticated, authChecked }) {
   );
 }
 
-function ThemeApplier({ desiredTheme }) {
-  const { theme, setTheme } = useAppTheme();
+function ThemeApplier({ desiredTheme, initialized }) {
+  const { setTheme } = useAppTheme();
+  const prevDesiredRef = useRef(null);
+
   useEffect(() => {
-    if (desiredTheme && theme !== desiredTheme) {
+    if (!initialized || !desiredTheme) return;
+    // Only push Redux appSettings theme into ThemeProvider when Redux actually
+    // changes (e.g. initial load or Settings save), never fighting local toggles.
+    if (prevDesiredRef.current !== desiredTheme) {
+      prevDesiredRef.current = desiredTheme;
       setTheme(desiredTheme);
     }
-  }, [desiredTheme, theme, setTheme]);
+  }, [desiredTheme, initialized, setTheme]);
+
   return null;
 }
 
 function ThemeProviderWrapper({ children }) {
   const theme = useSelector(selectTheme);
   const appSettingsInitialized = useSelector(selectAppSettingsInitialized);
-  const desired = appSettingsInitialized && theme ? theme : 'system';
+  const desired = appSettingsInitialized && theme ? theme : 'dark';
 
   return (
-    <ThemeProvider defaultTheme={desired} enableSystem>
-      <ThemeApplier desiredTheme={desired} />
+    <ThemeProvider defaultTheme="dark" enableSystem>
+      <ThemeApplier desiredTheme={desired} initialized={appSettingsInitialized} />
       <HarborThemeBridge>{children}</HarborThemeBridge>
     </ThemeProvider>
   );
 }
 
-// Toasts follow the app theme instead of being hardcoded. Defined here so it
-// renders as a descendant of ThemeProviderWrapper and can read the resolved
-// 'light'/'dark' theme via context (the old theme="dark" ignored light mode).
 function ThemedToaster() {
   const resolvedTheme = useResolvedTheme();
   return (
@@ -224,12 +215,14 @@ function ThemedToaster() {
       theme={resolvedTheme}
       position="bottom-right"
       richColors
+      toastOptions={{
+        className: 'text-xs',
+      }}
     />
   );
 }
 
 export default function RootLayout({ children }) {
-  // null = auth check still in progress; true/false = check completed.
   const [isAuthenticated, setIsAuthenticated] = useState(null);
 
   useEffect(() => {
@@ -237,8 +230,6 @@ export default function RootLayout({ children }) {
       debug.info('auth', 'Checking authentication status in root layout');
       const isValid = await auth.validateToken();
       debug.log('auth', 'Authentication check result:', isValid);
-      // Drop a stale/invalid session (tokens, cookie, socket namespace, and
-      // persisted Redux state) before AppContent redirects to sign-in.
       if (!isValid && typeof window !== 'undefined') {
         await clearLocalSession();
       }
@@ -254,47 +245,35 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Default document title so browser tabs show the product name
-            instead of the bare URL. This is a client component ('use client'),
-            so it cannot export Next.js metadata; a static <title> in <head> is
-            the honest stopgap. Individual pages may still override it. */}
         <title>Infinibay</title>
         <meta name="description" content="Infinibay virtualization management console" />
-        {/* Harbor's design system is built on Inter (tokens.css sets
-            --harbor-font-sans: "Inter"). Load it so the type scale, weights
-            and metrics match Harbor instead of falling back to a system font
-            (which made the whole app look off). rsms.me serves InterVariable;
-            swap for a self-hosted copy if this app must run offline. */}
         <link rel="preconnect" href="https://rsms.me" />
         <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
         <script dangerouslySetInnerHTML={{ __html: createThemeScript() }} />
       </head>
       <body>
-        <AppBackground />
         <Provider store={store}>
           <PersistGate loading={null} persistor={persistor}>
             <ThemeProviderWrapper>
               <HelpProvider>
                 <HeaderActionProvider>
-                    <ApolloProvider client={client}>
-                      <InfiniGpuConnectProvider>
-                        <InitialDataLoader>
-                          <SocketNamespaceGuard>
-                            <RealTimeProvider>
-                              <AppContent
-                                authChecked={isAuthenticated !== null}
-                                isAuthenticated={isAuthenticated === true}
-                              >
-                                {children}
-                              </AppContent>
-                            </RealTimeProvider>
-                          </SocketNamespaceGuard>
-                        </InitialDataLoader>
-                      </InfiniGpuConnectProvider>
-                      {/* Toasts standardize on Sonner. The harbor ToastProvider
-                          is removed; its consumers are migrated by group STATES. */}
-                      <ThemedToaster />
-                    </ApolloProvider>
+                  <ApolloProvider client={client}>
+                    <InfiniGpuConnectProvider>
+                      <InitialDataLoader>
+                        <SocketNamespaceGuard>
+                          <RealTimeProvider>
+                            <AppContent
+                              authChecked={isAuthenticated !== null}
+                              isAuthenticated={isAuthenticated === true}
+                            >
+                              {children}
+                            </AppContent>
+                          </RealTimeProvider>
+                        </SocketNamespaceGuard>
+                      </InitialDataLoader>
+                    </InfiniGpuConnectProvider>
+                    <ThemedToaster />
+                  </ApolloProvider>
                 </HeaderActionProvider>
               </HelpProvider>
             </ThemeProviderWrapper>

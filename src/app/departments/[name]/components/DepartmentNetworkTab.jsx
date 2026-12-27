@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import {
   AlertCircle,
+  ArrowRight,
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   Globe,
   Info,
@@ -29,26 +31,18 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
   CodeBlock,
-  Dialog,
-  DialogBody,
-  DialogButtons,
-  DialogDescription,
-  DialogTitle,
   EmptyState,
-  FormField,
-  NumberField,
   ResponsiveGrid,
   ResponsiveStack,
-  Select,
   Skeleton,
   Switch,
-  TextField,
 } from '@infinibay/harbor';
 import { toast } from 'sonner';
 import { useDepartmentNetworkDiagnosticsQuery } from '@/gql/hooks';
 
+import { StudioModal } from '@/components/common/StudioModal';
+import { StudioSelect } from '@/components/common/StudioSelect';
 import NetworkHealthScore from './NetworkHealthScore';
 import NetworkFlowDiagram from './NetworkFlowDiagram';
 import ComponentStatusCards from './ComponentStatusCards';
@@ -57,14 +51,17 @@ import DepartmentNetworkFilterCard from './DepartmentNetworkFilterCard';
 import { calculateNetworkHealth } from './networkDiagnosticsHelp';
 import { buildVmDnsHostname } from '@/utils/privateDns';
 import {
+  ADD_DEPT_NETWORK_FILTER_M,
   ADD_DEPT_PORT_FORWARD_M,
   ADD_DEPT_VPN_PEER_M,
   DEPARTMENT_NETWORK_CONFIG_Q,
   PIN_DEPT_DHCP_LEASE_M,
+  REMOVE_DEPT_NETWORK_FILTER_M,
   REMOVE_DEPT_PORT_FORWARD_M,
   REMOVE_DEPT_VPN_PEER_M,
   TOGGLE_DEPT_VPN_M,
   UNPIN_DEPT_DHCP_LEASE_M,
+  UPDATE_DEPT_NETWORK_FILTER_M,
   UPDATE_DEPT_NETWORK_POLICIES_M,
 } from './departmentGql';
 
@@ -73,7 +70,10 @@ const buildDnsHostname = (lease, domain) =>
     dnsHostname: lease?.dnsHostname || null,
   });
 
-const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
+const DepartmentNetworkTab = ({
+  departmentId,
+  initialOpenVpn = false,
+}) => {
   const [copiedCommand, setCopiedCommand] = useState(false);
   const [copiedDns, setCopiedDns] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -97,14 +97,27 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
   const [generatedConfig, setGeneratedConfig] = useState(null);
   const [copiedConfig, setCopiedConfig] = useState(false);
 
-  // Expose Port modal state
+  // Local Redirect (Custom .local DNS -> VM IP) modal state
+  const [localRedirectOpen, setLocalRedirectOpen] = useState(false);
+  const [localRedirectCustomIp, setLocalRedirectCustomIp] = useState(false);
+  const [localRedirectForm, setLocalRedirectForm] = useState({
+    domain: '',
+    targetIp: '',
+    note: '',
+  });
+
+  // Inline editable Private DNS suffix
+  const [editingDnsDomain, setEditingDnsDomain] = useState(false);
+  const [draftDnsDomain, setDraftDnsDomain] = useState('');
+
+  // Expose Port (Global / Host Port Forwarding -> VM Port) modal state
   const [portModalOpen, setPortModalOpen] = useState(false);
   const [editingPort, setEditingPort] = useState(null);
   const [useCustomIp, setUseCustomIp] = useState(false);
   const [portForm, setPortForm] = useState({
     targetIp: '',
     machineId: '',
-    targetPort: 8080,
+    targetPort: 80,
     hostPort: 18080,
     protocol: 'tcp',
     label: '',
@@ -133,6 +146,11 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
     ADD_DEPT_PORT_FORWARD_M,
   );
   const [removePortForward] = useMutation(REMOVE_DEPT_PORT_FORWARD_M);
+  const [addNetworkFilter, { loading: addingRedirect }] = useMutation(
+    ADD_DEPT_NETWORK_FILTER_M,
+  );
+  const [updateNetworkFilter] = useMutation(UPDATE_DEPT_NETWORK_FILTER_M);
+  const [removeNetworkFilter] = useMutation(REMOVE_DEPT_NETWORK_FILTER_M);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -227,6 +245,60 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
     }
   };
 
+  const handleSaveLocalRedirect = async () => {
+    const domain = localRedirectForm.domain.trim();
+    const targetIp = localRedirectForm.targetIp.trim();
+    if (!domain || !targetIp) {
+      toast.error('Enter a domain (e.g. myapp.local) and pick a destination desktop IP');
+      return;
+    }
+    try {
+      await addNetworkFilter({
+        variables: {
+          departmentId,
+          input: {
+            target: domain,
+            action: 'REDIRECT',
+            redirectTo: targetIp,
+            category: 'Local DNS',
+            note: localRedirectForm.note.trim() || undefined,
+          },
+        },
+      });
+      toast.success(`Local DNS redirect saved: ${domain} → ${targetIp}`);
+      setLocalRedirectOpen(false);
+      setLocalRedirectForm({ domain: '', targetIp: '', note: '' });
+      setLocalRedirectCustomIp(false);
+      netQ.refetch();
+    } catch (err) {
+      toast.error(err?.message || 'Could not save local DNS redirect');
+    }
+  };
+
+  const handleToggleLocalRedirect = async (rule, enabled) => {
+    try {
+      await updateNetworkFilter({
+        variables: { departmentId, id: rule.id, input: { enabled } },
+      });
+      toast.success(`${enabled ? 'Enabled' : 'Disabled'} ${rule.target}`);
+      netQ.refetch();
+    } catch (err) {
+      toast.error(err?.message || 'Could not update local redirect');
+    }
+  };
+
+  const handleRemoveLocalRedirect = async (rule) => {
+    try {
+      await removeNetworkFilter({
+        variables: { departmentId, id: rule.id },
+      });
+      toast.success(`Removed local redirect for ${rule.target}`);
+      netQ.refetch();
+    } catch (err) {
+      toast.error(err?.message || 'Could not remove local redirect');
+    }
+  };
+
   const handleAddPortForward = async () => {
     const payload = {
       targetIp: portForm.targetIp.trim(),
@@ -244,7 +316,6 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
             variables: { departmentId, input: payload },
           });
         } catch (addErr) {
-          // Restore previous rule if the updated rule failed validation/creation
           await addPortForward({
             variables: {
               departmentId,
@@ -270,7 +341,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
       setPortModalOpen(false);
       setEditingPort(null);
       setUseCustomIp(false);
-      setPortForm({ targetIp: '', machineId: '', targetPort: 8080, hostPort: 18080, protocol: 'tcp', label: '' });
+      setPortForm({ targetIp: '', machineId: '', targetPort: 80, hostPort: 18080, protocol: 'tcp', label: '' });
       netQ.refetch();
     } catch (err) {
       toast.error(err?.message || (editingPort ? 'Could not update port forward' : 'Could not expose port'));
@@ -303,6 +374,43 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
     setTimeout(() => setCopiedCommand(false), 2000);
   };
 
+  const diagnostics = diagQ.data?.departmentNetworkDiagnostics;
+  const net = netQ.data?.departmentNetworkConfig;
+
+  const leases = useMemo(() => net?.dhcpLeases || [], [net?.dhcpLeases]);
+  const desktopOptions = useMemo(
+    () =>
+      leases
+        .filter((l) => l.ipAddress)
+        .map((l) => ({
+          value: l.ipAddress,
+          label: l.machineName || l.hostname || 'Desktop',
+          subtitle: `${l.ipAddress}${l.machineStatus ? ` · ${l.machineStatus}` : ''}`,
+          machineId: l.machineId || '',
+          machineName: l.machineName || l.hostname || '',
+        })),
+    [leases],
+  );
+
+  const vmNameByIp = useMemo(() => {
+    const map = new Map();
+    for (const l of leases) {
+      if (l.ipAddress && (l.machineName || l.hostname)) {
+        map.set(l.ipAddress, l.machineName || l.hostname);
+      }
+    }
+    return map;
+  }, [leases]);
+
+  const localRedirectRules = useMemo(
+    () => (net?.networkFilters || []).filter((f) => f.action === 'REDIRECT'),
+    [net?.networkFilters],
+  );
+  const blockedRulesCount = useMemo(
+    () => (net?.networkFilters || []).filter((f) => f.action === 'BLOCK' && f.enabled).length,
+    [net?.networkFilters],
+  );
+
   if (diagQ.loading && !diagQ.data?.departmentNetworkDiagnostics && netQ.loading && !netQ.data) {
     return (
       <ResponsiveStack direction="col" gap={4}>
@@ -316,8 +424,6 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
     );
   }
 
-  const diagnostics = diagQ.data?.departmentNetworkDiagnostics;
-  const net = netQ.data?.departmentNetworkConfig;
   const recommendations = diagnostics?.recommendations || [];
   const manualCommands = diagnostics?.manualCommands || [];
   const recentLogs = diagnostics?.dnsmasq?.recentLogLines || [];
@@ -325,23 +431,23 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
   const showIssues = health && health.status !== 'healthy' && recommendations.length > 0;
 
   return (
-    <ResponsiveStack direction="col" gap={5}>
-      {/* Compact Top Health + Flow Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+    <div className="space-y-5">
+      {/* Compact Top Subnet Summary Header */}
+      <div className="studio-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs">
           <Badge tone="info" icon={<Network size={12} />}>
             {net?.ipSubnet || 'Subnet active'}
           </Badge>
           {net?.gatewayIP ? (
-            <span className="text-xs font-mono text-fg-muted">
-              gw {net.gatewayIP}
-            </span>
+            <span className="font-mono text-fg-muted">Gateway {net.gatewayIP}</span>
           ) : null}
-          {diagnostics?.timestamp ? (
-            <span className="text-xs text-fg-muted">
-              · checked {new Date(diagnostics.timestamp).toLocaleTimeString()}
-            </span>
+          {net?.bridgeName ? (
+            <span className="font-mono text-fg-subtle">Bridge {net.bridgeName}</span>
           ) : null}
+          <span className="text-fg-subtle">·</span>
+          <span className="text-fg-muted">
+            {localRedirectRules.length} local DNS · {net?.portForwards?.length || 0} exposed ports · {blockedRulesCount} blocked
+          </span>
         </div>
         <Button
           variant="secondary"
@@ -355,13 +461,6 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
         </Button>
       </div>
 
-      {diagnostics ? (
-        <ResponsiveGrid columns={{ base: 1, lg: 2 }} gap={4}>
-          <NetworkHealthScore diagnostics={diagnostics} />
-          <NetworkFlowDiagram diagnostics={diagnostics} />
-        </ResponsiveGrid>
-      ) : null}
-
       {showIssues ? (
         <Alert tone="danger" icon={<AlertCircle size={14} />} title="Network issues detected">
           <ResponsiveStack direction="col" gap={1}>
@@ -372,56 +471,251 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
         </Alert>
       ) : null}
 
-      {/* Actionable Networking Row: WireGuard VPN + Network Policies */}
-      <ResponsiveGrid columns={{ base: 1, lg: 2 }} gap={4}>
+      {/* PROMINENT ROW 1: Local DNS Redirects (*.local -> VM) + Global Port Forwarding (Host Port -> VM Port) */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+        {/* Local Redirects / Custom .local DNS */}
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                <Globe size={15} />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-fg">
+                  Local Redirects &amp; Custom `.local` DNS ({localRedirectRules.length})
+                </h2>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Point any domain (e.g. <span className="font-mono">myapp.local</span>) to a desktop in this department for team web apps.
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={() => {
+                const firstLease = leases[0];
+                setLocalRedirectCustomIp(false);
+                setLocalRedirectForm({
+                  domain: '',
+                  targetIp: firstLease?.ipAddress || '',
+                  note: '',
+                });
+                setLocalRedirectOpen(true);
+              }}
+            >
+              Add Local Redirect
+            </Button>
+          </div>
+
+          {localRedirectRules.length ? (
+            <div className="space-y-2">
+              {localRedirectRules.map((rule) => {
+                const targetVm = vmNameByIp.get(rule.redirectTo);
+                return (
+                  <div
+                    key={rule.id}
+                    className={`rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                      rule.enabled ? '' : 'opacity-60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyDns(rule.target)}
+                          title={`Copy ${rule.target}`}
+                          className="inline-flex items-center gap-1 font-semibold text-fg hover:text-accent transition-colors"
+                        >
+                          <span>{rule.target}</span>
+                          {copiedDns === rule.target ? (
+                            <Check size={11} className="text-success" />
+                          ) : (
+                            <Copy size={10} className="opacity-65" />
+                          )}
+                        </button>
+                        <ArrowRight size={11} className="text-fg-subtle shrink-0" />
+                        <Badge tone="info">{rule.redirectTo}</Badge>
+                        {targetVm ? (
+                          <span className="font-sans text-fg-muted truncate">({targetVm})</span>
+                        ) : null}
+                      </div>
+                      {rule.note ? (
+                        <div className="text-fg-muted mt-0.5 truncate">{rule.note}</div>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Switch
+                        checked={Boolean(rule.enabled)}
+                        onChange={(e) => handleToggleLocalRedirect(rule, e.target.checked)}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Remove redirect ${rule.target}`}
+                        icon={<Trash2 size={13} />}
+                        onClick={() => handleRemoveLocalRedirect(rule)}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-fg-muted">
+              No custom local redirects yet. Example: map <span className="font-mono text-fg">crm.local</span> → a desktop running Nginx so everyone in this department reaches it by name.
+            </p>
+          )}
+        </div>
+
+        {/* Port Forwarding / Global Expose (Host Port -> VM Port) */}
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                <ExternalLink size={15} />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-fg">
+                  Port Forwarding / External Expose ({net?.portForwards?.length || 0})
+                </h2>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Expose a VM service (e.g. Nginx, API, SSH) outside this department via a host port.
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={() => {
+                const firstLease = leases[0];
+                setEditingPort(null);
+                setUseCustomIp(false);
+                setPortForm({
+                  targetIp: firstLease?.ipAddress || '',
+                  machineId: firstLease?.machineId || '',
+                  targetPort: 80,
+                  hostPort: 18080,
+                  protocol: 'tcp',
+                  label: '',
+                });
+                setPortModalOpen(true);
+              }}
+            >
+              Expose Port
+            </Button>
+          </div>
+
+          {net?.portForwards?.length ? (
+            <div className="space-y-2">
+              {net.portForwards.map((pf) => (
+                <div
+                  key={pf.id}
+                  className="rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                      <Badge tone="info">Host :{pf.hostPort}</Badge>
+                      <ArrowRight size={11} className="text-fg-subtle shrink-0" />
+                      <span className="text-fg font-semibold">
+                        {pf.targetIp}:{pf.targetPort}
+                      </span>
+                      <Badge tone="neutral">{pf.protocol.toUpperCase()}</Badge>
+                    </div>
+                    {pf.label || pf.machineName ? (
+                      <div className="text-fg-muted mt-0.5 truncate">
+                        {[pf.label, pf.machineName].filter(Boolean).join(' · ')}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Edit port forward"
+                      icon={<Pencil size={13} />}
+                      onClick={() => {
+                        const knownIps = new Set(leases.map((l) => l.ipAddress));
+                        setEditingPort(pf);
+                        setUseCustomIp(Boolean(pf.targetIp && !knownIps.has(pf.targetIp)));
+                        setPortForm({
+                          targetIp: pf.targetIp || '',
+                          machineId: pf.machineId || '',
+                          targetPort: Number(pf.targetPort) || 80,
+                          hostPort: Number(pf.hostPort) || 18080,
+                          protocol: (pf.protocol || 'tcp').toLowerCase(),
+                          label: pf.label || '',
+                        });
+                        setPortModalOpen(true);
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Remove port forward"
+                      icon={<Trash2 size={13} />}
+                      onClick={() => handleRemovePortForward(pf)}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-fg-muted">
+              No exposed ports yet. Example: forward host port <span className="font-mono text-fg">:8080</span> → a desktop&apos;s Nginx port <span className="font-mono text-fg">:80</span> to reach it externally.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* PROMINENT ROW 2: Department-wide Website / Subdomain & IP Blocking + Content Filters */}
+      {net ? (
+        <DepartmentNetworkFilterCard
+          departmentId={departmentId}
+          gatewayIP={net.gatewayIP}
+          filters={net.networkFilters || []}
+          desktopOptions={desktopOptions}
+          onChanged={() => netQ.refetch()}
+        />
+      ) : null}
+
+      {/* ROW 3: WireGuard VPN + Network Policies & Isolation */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
         {/* WireGuard Department VPN */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<KeyRound size={18} />}
-          leadingIconTone="purple"
-          title={
-            <ResponsiveStack direction="row" gap={2} align="center">
-              <span>WireGuard Department VPN</span>
-              <Badge tone={net?.vpnEnabled ? 'success' : 'neutral'}>
-                {net?.vpnEnabled ? 'Active' : 'Off'}
-              </Badge>
-            </ResponsiveStack>
-          }
-          description={
-            net?.vpnEnabled
-              ? `Tunnel ${net.vpnSubnet || ''} · Endpoint ${net.vpnEndpoint || ''} → reaches ${net.ipSubnet || 'subnet'}`
-              : 'Connect laptops, phones, or Raspberry Pi clients directly into this private subnet.'
-          }
-          footer={
-            <ResponsiveStack direction="row" justify="between" align="center" wrap>
-              <Switch
-                label={net?.vpnEnabled ? 'VPN enabled' : 'Enable VPN'}
-                checked={Boolean(net?.vpnEnabled)}
-                disabled={togglingVpn}
-                onChange={(e) => handleToggleVpn(e.target.checked)}
-              />
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus size={14} />}
-                onClick={() => {
-                  setGeneratedConfig(null);
-                  setVpnModalOpen(true);
-                }}
-              >
-                Add Device
-              </Button>
-            </ResponsiveStack>
-          }
-        >
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                <KeyRound size={15} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-fg">WireGuard Department VPN</h2>
+                  <Badge tone={net?.vpnEnabled ? 'success' : 'neutral'}>
+                    {net?.vpnEnabled ? 'Active' : 'Off'}
+                  </Badge>
+                </div>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  {net?.vpnEnabled
+                    ? `Tunnel ${net.vpnSubnet || ''} · Endpoint ${net.vpnEndpoint || ''} → reaches ${net.ipSubnet || 'subnet'}`
+                    : 'Connect laptops, phones, or thin clients directly into this private subnet.'}
+                </p>
+              </div>
+            </div>
+            <Switch
+              checked={Boolean(net?.vpnEnabled)}
+              disabled={togglingVpn}
+              onChange={(e) => handleToggleVpn(e.target.checked)}
+            />
+          </div>
+
           {net?.vpnPeers?.length ? (
-            <div className="flex flex-col gap-2">
+            <div className="space-y-2">
               {net.vpnPeers.map((peer) => (
                 <div
                   key={peer.id}
-                  className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  className="rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-fg truncate">{peer.name}</div>
@@ -436,60 +730,122 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                     size="sm"
                     variant="ghost"
                     icon={<Trash2 size={13} />}
+                    aria-label={`Revoke ${peer.name}`}
                     onClick={() => handleRemovePeer(peer)}
                   />
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-xs text-fg-muted py-1">
+            <p className="text-xs text-fg-muted">
               No VPN devices registered yet. Click <strong>Add Device</strong> to generate a 1-click WireGuard config.
-            </div>
+            </p>
           )}
-        </Card>
+
+          <div className="pt-3 border-t border-border-subtle flex justify-end">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={() => {
+                setGeneratedConfig(null);
+                setVpnModalOpen(true);
+              }}
+            >
+              Add Device
+            </Button>
+          </div>
+        </div>
 
         {/* Network Policies & Isolation */}
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Shield size={18} />}
-          leadingIconTone="sky"
-          title="Network Policies & Isolation"
-          description="Control how desktops resolve names and communicate inside and outside this subnet."
-        >
-          <div className="flex flex-col gap-3.5">
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[color:var(--harbor-border-subtle)]">
-              <div>
-                <div className="text-sm font-medium text-fg flex items-center gap-1.5">
-                  <Globe size={14} className="text-sky-400" />
-                  <span>Private DNS</span>
-                  <Badge tone="neutral">*.{net?.privateDnsDomain || 'dept.local'}</Badge>
+        <div className="studio-card p-5 space-y-4">
+          <div className="flex items-start gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+              <Shield size={15} />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-fg">Network Policies &amp; Isolation</h2>
+              <p className="text-xs text-fg-muted mt-0.5">
+                Control private DNS resolution, lateral desktop isolation, and outbound internet access.
+              </p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-border-subtle">
+            <div className="py-3 first:pt-0 space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-fg flex items-center gap-1.5 flex-wrap">
+                    <Globe size={13} className="text-sky-400" />
+                    <span>Private DNS</span>
+                    <Badge tone="neutral">*.{net?.privateDnsDomain || 'dept.local'}</Badge>
+                    {!editingDnsDomain ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftDnsDomain(net?.privateDnsDomain || '');
+                          setEditingDnsDomain(true);
+                        }}
+                        className="text-[11px] font-medium text-accent hover:underline"
+                      >
+                        Edit domain
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-fg-muted mt-0.5">
+                    Auto-publishes every desktop as <span className="font-mono">&lt;name&gt;.{net?.privateDnsDomain || 'dept.local'}</span>
+                    {net?.privateDnsEnabled && net?.gatewayIP ? ` via ${net.gatewayIP}.` : '.'}
+                  </p>
                 </div>
-                <p className="text-xs text-fg-muted m-0 mt-0.5">
-                  Reach desktops by name instead of memorizing IP addresses
-                  {net?.privateDnsEnabled && net?.gatewayIP
-                    ? ` (resolves via ${net.gatewayIP} inside this subnet or over VPN).`
-                    : '.'}
-                </p>
+                <Switch
+                  checked={Boolean(net?.privateDnsEnabled)}
+                  disabled={savingPolicy}
+                  onChange={(e) =>
+                    handlePolicyChange({ privateDnsEnabled: e.target.checked }, 'Private DNS')
+                  }
+                />
               </div>
-              <Switch
-                checked={Boolean(net?.privateDnsEnabled)}
-                disabled={savingPolicy}
-                onChange={(e) =>
-                  handlePolicyChange({ privateDnsEnabled: e.target.checked }, 'Private DNS')
-                }
-              />
+
+              {editingDnsDomain ? (
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    value={draftDnsDomain}
+                    onChange={(e) => setDraftDnsDomain(e.target.value)}
+                    placeholder="e.g. engineering.local"
+                    className="flex-1 h-8 rounded-md border border-border-default bg-surface-1 px-2.5 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+                  />
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={savingPolicy}
+                    onClick={async () => {
+                      const trimmed = draftDnsDomain.trim();
+                      if (!trimmed) return;
+                      await handlePolicyChange({ privateDnsDomain: trimmed }, 'Private DNS domain');
+                      setEditingDnsDomain(false);
+                    }}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setEditingDnsDomain(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
             </div>
 
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[color:var(--harbor-border-subtle)]">
+            <div className="py-3 flex items-start justify-between gap-3">
               <div>
-                <div className="text-sm font-medium text-fg flex items-center gap-1.5">
-                  <Lock size={14} className="text-amber-400" />
-                  <span>VM-to-VM Isolation</span>
+                <div className="text-xs font-bold text-fg flex items-center gap-1.5">
+                  <Lock size={13} className="text-amber-400" />
+                  <span>Desktop-to-Desktop Lateral Isolation</span>
                 </div>
-                <p className="text-xs text-fg-muted m-0 mt-0.5">
-                  Block lateral traffic between desktops on this bridge (ideal for labs or contractors).
+                <p className="text-[11px] text-fg-muted mt-0.5">
+                  Block direct traffic between desktops on this bridge while allowing gateway &amp; shared drive access.
                 </p>
               </div>
               <Switch
@@ -501,13 +857,13 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
               />
             </div>
 
-            <div className="flex items-start justify-between gap-3">
+            <div className="pt-3 flex items-start justify-between gap-3">
               <div>
-                <div className="text-sm font-medium text-fg flex items-center gap-1.5">
-                  <WifiOff size={14} className="text-rose-400" />
+                <div className="text-xs font-bold text-fg flex items-center gap-1.5">
+                  <WifiOff size={13} className="text-danger" />
                   <span>Air-gapped Mode</span>
                 </div>
-                <p className="text-xs text-fg-muted m-0 mt-0.5">
+                <p className="text-[11px] text-fg-muted mt-0.5">
                   Cut all outbound internet access from this department subnet immediately.
                 </p>
               </div>
@@ -520,38 +876,47 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
               />
             </div>
           </div>
-        </Card>
-      </ResponsiveGrid>
+        </div>
+      </div>
 
-      {/* Active DHCP Leases (Static IP Pinning) + Port Forwarding */}
-      <ResponsiveGrid columns={{ base: 1, lg: 2 }} gap={4}>
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Pin size={18} />}
-          leadingIconTone="emerald"
-          title={`Active DHCP Leases (${net?.dhcpLeases?.length || 0})`}
-          description="Pin any desktop IP to make it permanent across reboots."
-        >
-          {net?.dhcpLeases?.length ? (
-            <div className="flex flex-col gap-2">
-              {net.dhcpLeases.map((lease) => {
-                const dnsName = net.privateDnsEnabled
-                  ? buildDnsHostname(lease, net.privateDnsDomain)
-                  : null;
-                const isCopied = dnsName && copiedDns === dnsName;
-                return (
+      {/* ROW 4: Active DHCP Leases (Static IP Pinning) */}
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex items-start gap-2.5">
+          <div className="h-8 w-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+            <Pin size={15} />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-fg">
+              Active DHCP Leases ({leases.length})
+            </h2>
+            <p className="text-xs text-fg-muted mt-0.5">
+              Pin any desktop IP to make it permanent across reboots (recommended for desktops hosting local apps or exposed ports).
+            </p>
+          </div>
+        </div>
+
+        {leases.length ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {leases.map((lease) => {
+              const dnsName = net?.privateDnsEnabled
+                ? buildDnsHostname(lease, net.privateDnsDomain)
+                : null;
+              const isCopied = dnsName && copiedDns === dnsName;
+              return (
                 <div
                   key={lease.id}
-                  className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  className="rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono font-semibold text-fg">
                         {lease.ipAddress}
                       </span>
-                      {lease.isPinned ? <Badge tone="success">Static</Badge> : <Badge tone="neutral">DHCP</Badge>}
+                      {lease.isPinned ? (
+                        <Badge tone="success">Static</Badge>
+                      ) : (
+                        <Badge tone="neutral">DHCP</Badge>
+                      )}
                       {lease.machineName || lease.hostname ? (
                         <span className="text-fg-muted truncate">
                           {lease.machineName || lease.hostname}
@@ -577,7 +942,7 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                       </div>
                     ) : null}
                     {lease.macAddress ? (
-                      <div className="font-mono text-[11px] text-fg-muted mt-0.5">
+                      <div className="font-mono text-[11px] text-fg-subtle mt-0.5">
                         {lease.macAddress}
                       </div>
                     ) : null}
@@ -593,168 +958,64 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                     </Button>
                   ) : null}
                 </div>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState
-              variant="dashed"
-              icon={<Network size={16} />}
-              title="No active DHCP leases"
-              description="Start a desktop in this department to see its live IP lease here."
-            />
-          )}
-        </Card>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState
+            variant="dashed"
+            icon={<Network size={16} />}
+            title="No active DHCP leases"
+            description="Start a desktop in this department to see its live IP lease here."
+          />
+        )}
+      </div>
 
-        <Card
-          variant="default"
-          spotlight={false}
-          glow={false}
-          leadingIcon={<Globe size={18} />}
-          leadingIconTone="amber"
-          title={`Port Forwarding (${net?.portForwards?.length || 0})`}
-          description="Expose an internal VM port on the host without touching iptables."
-          footer={
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus size={14} />}
-              onClick={() => {
-                const firstLease = net?.dhcpLeases?.[0];
-                setEditingPort(null);
-                setUseCustomIp(false);
-                setPortForm({
-                  targetIp: firstLease?.ipAddress || '',
-                  machineId: firstLease?.machineId || '',
-                  targetPort: 8080,
-                  hostPort: 18080,
-                  protocol: 'tcp',
-                  label: '',
-                });
-                setPortModalOpen(true);
-              }}
-            >
-              Expose Port
-            </Button>
-          }
-        >
-          {net?.portForwards?.length ? (
-            <div className="flex flex-col gap-2">
-              {net.portForwards.map((pf) => (
-                <div
-                  key={pf.id}
-                  className="rounded-lg border border-[color:var(--harbor-border-subtle)] bg-[rgb(var(--harbor-bg-elev-1))] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-mono">
-                      <Badge tone="purple">:{pf.hostPort}</Badge>
-                      <span>→</span>
-                      <span className="text-fg">
-                        {pf.targetIp}:{pf.targetPort}
-                      </span>
-                      <Badge tone="neutral">{pf.protocol.toUpperCase()}</Badge>
-                    </div>
-                    {pf.label || pf.machineName ? (
-                      <div className="text-fg-muted mt-0.5 truncate">
-                        {[pf.label, pf.machineName].filter(Boolean).join(' · ')}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label="Edit port forward"
-                      icon={<Pencil size={13} />}
-                      onClick={() => {
-                        const knownIps = new Set((net?.dhcpLeases || []).map((l) => l.ipAddress));
-                        setEditingPort(pf);
-                        setUseCustomIp(Boolean(pf.targetIp && !knownIps.has(pf.targetIp)));
-                        setPortForm({
-                          targetIp: pf.targetIp || '',
-                          machineId: pf.machineId || '',
-                          targetPort: Number(pf.targetPort) || 8080,
-                          hostPort: Number(pf.hostPort) || 18080,
-                          protocol: (pf.protocol || 'tcp').toLowerCase(),
-                          label: pf.label || '',
-                        });
-                        setPortModalOpen(true);
-                      }}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label="Remove port forward"
-                      icon={<Trash2 size={13} />}
-                      onClick={() => handleRemovePortForward(pf)}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-xs text-fg-muted py-1">
-              No exposed ports yet. Useful for reaching web apps, SSH, or game servers inside a desktop.
-            </div>
-          )}
-        </Card>
-      </ResponsiveGrid>
-
-      {/* Content & Network Filter (DNS block/redirect + IP block/DNAT) */}
-      {net ? (
-        <DepartmentNetworkFilterCard
-          departmentId={departmentId}
-          gatewayIP={net.gatewayIP}
-          filters={net.networkFilters || []}
-          onChanged={() => netQ.refetch()}
-        />
+      {/* ROW 5: Network Health & Flow Diagnostics */}
+      {diagnostics ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <NetworkHealthScore diagnostics={diagnostics} />
+          <NetworkFlowDiagram diagnostics={diagnostics} />
+        </div>
       ) : null}
 
-      {/* Advanced Diagnostics Accordion (collapsed by default so main view stays clean) */}
+      {/* Advanced Diagnostics Accordion */}
       {diagnostics ? (
-        <Accordion>
-          <AccordionItem
-            value="advanced"
-            title="Advanced diagnostics, component details & DHCP packet capture"
-            icon={<Terminal size={14} />}
-          >
-            <ResponsiveStack direction="col" gap={4}>
-              <Card
-                variant="default"
-                spotlight={false}
-                glow={false}
-                leadingIcon={<Info size={16} />}
-                leadingIconTone="neutral"
-                title="Component details"
-              >
-                <ComponentStatusCards diagnostics={diagnostics} />
-              </Card>
+        <div className="studio-card overflow-hidden">
+          <Accordion>
+            <AccordionItem
+              value="advanced"
+              title="Advanced diagnostics, component details & DHCP packet capture"
+              icon={<Terminal size={14} />}
+            >
+              <div className="space-y-4 pt-2">
+                <div className="studio-card p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-fg">
+                    <Info size={14} className="text-fg-muted" />
+                    <span>Component details</span>
+                  </div>
+                  <ComponentStatusCards diagnostics={diagnostics} />
+                </div>
 
-              <DhcpTrafficCapture departmentId={departmentId} />
+                <DhcpTrafficCapture departmentId={departmentId} />
 
-              {recentLogs.length > 0 ? (
-                <Card
-                  variant="default"
-                  spotlight={false}
-                  glow={false}
-                  leadingIcon={<FileText size={16} />}
-                  leadingIconTone="sky"
-                  title={`Recent DHCP logs (${recentLogs.length} lines)`}
-                >
-                  <CodeBlock code={recentLogs.join('\n')} />
-                </Card>
-              ) : null}
+                {recentLogs.length > 0 ? (
+                  <div className="studio-card p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-fg">
+                      <FileText size={14} className="text-sky-400" />
+                      <span>Recent DHCP logs ({recentLogs.length} lines)</span>
+                    </div>
+                    <CodeBlock code={recentLogs.join('\n')} />
+                  </div>
+                ) : null}
 
-              {manualCommands.length > 0 ? (
-                <Card
-                  variant="default"
-                  spotlight={false}
-                  glow={false}
-                  leadingIcon={<Terminal size={16} />}
-                  leadingIconTone="purple"
-                  title="Manual commands"
-                  footer={
-                    <ResponsiveStack direction="row" justify="end">
+                {manualCommands.length > 0 ? (
+                  <div className="studio-card p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-fg">
+                        <Terminal size={14} className="text-accent" />
+                        <span>Manual commands</span>
+                      </div>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -763,211 +1024,319 @@ const DepartmentNetworkTab = ({ departmentId, initialOpenVpn = false }) => {
                       >
                         {copiedCommand ? 'Copied!' : 'Copy all'}
                       </Button>
-                    </ResponsiveStack>
-                  }
-                >
-                  <CodeBlock code={manualCommands.join('\n')} />
-                </Card>
-              ) : null}
-            </ResponsiveStack>
-          </AccordionItem>
-        </Accordion>
+                    </div>
+                    <CodeBlock code={manualCommands.join('\n')} />
+                  </div>
+                ) : null}
+              </div>
+            </AccordionItem>
+          </Accordion>
+        </div>
       ) : null}
 
-      {/* Add WireGuard Device Dialog */}
-      <Dialog
-        open={vpnModalOpen}
-        onClose={() => setVpnModalOpen(false)}
-        size="md"
-      >
-        <DialogTitle>WireGuard VPN Device</DialogTitle>
-        <DialogDescription>
-          Generate a dedicated WireGuard tunnel config to access {net?.ipSubnet || 'this subnet'} remotely.
-        </DialogDescription>
-        <DialogBody>
-          {generatedConfig ? (
-            <ResponsiveStack direction="col" gap={3}>
-              <Alert tone="success" title={`Ready for "${generatedConfig.name}" (${generatedConfig.allowedIp})`}>
-                Save this config now — the private key is generated once and never stored on the server.
-              </Alert>
-              <CodeBlock code={generatedConfig.config} />
-              <ResponsiveStack direction="row" gap={2}>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Download size={14} />}
-                  onClick={() =>
-                    downloadWgConfig(generatedConfig.name, generatedConfig.config)
-                  }
-                >
-                  Download .conf
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={copiedConfig ? <Check size={14} /> : <Copy size={14} />}
-                  onClick={() => {
-                    navigator.clipboard.writeText(generatedConfig.config);
-                    setCopiedConfig(true);
-                    setTimeout(() => setCopiedConfig(false), 1800);
-                  }}
-                >
-                  {copiedConfig ? 'Copied!' : 'Copy config'}
-                </Button>
-              </ResponsiveStack>
-            </ResponsiveStack>
-          ) : (
-            <FormField label="Device name" helper="e.g. MacBook Pro, Living Room Raspberry Pi, Android Phone">
-              <TextField
-                value={newPeerName}
-                onChange={(e) => setNewPeerName(e.target.value)}
-                placeholder="My Laptop"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddPeer();
-                }}
-              />
-            </FormField>
-          )}
-        </DialogBody>
-        <DialogButtons align="end">
-          <Button variant="secondary" onClick={() => setVpnModalOpen(false)}>
-            Close
-          </Button>
-          {!generatedConfig ? (
+      {/* Add Local DNS Redirect Modal */}
+      <StudioModal
+        open={localRedirectOpen}
+        onClose={() => !addingRedirect && setLocalRedirectOpen(false)}
+        title="Add Local DNS Redirect"
+        description="Route a custom domain (like myapp.local) to any desktop inside this department."
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={addingRedirect}
+              onClick={() => setLocalRedirectOpen(false)}
+            >
+              Cancel
+            </Button>
             <Button
               variant="primary"
-              loading={addingPeer}
-              onClick={handleAddPeer}
+              size="sm"
+              loading={addingRedirect}
+              disabled={!localRedirectForm.domain.trim() || !localRedirectForm.targetIp.trim()}
+              onClick={handleSaveLocalRedirect}
             >
-              Generate Config
+              Save Redirect
             </Button>
-          ) : null}
-        </DialogButtons>
-      </Dialog>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+              Local Domain
+            </label>
+            <input
+              autoFocus
+              value={localRedirectForm.domain}
+              onChange={(e) =>
+                setLocalRedirectForm((f) => ({ ...f, domain: e.target.value }))
+              }
+              placeholder="e.g. myapp.local or staging.team.local"
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+            />
+          </div>
 
-      {/* Expose Port Dialog */}
-      <Dialog
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-semibold text-fg-subtle">
+                {localRedirectCustomIp || desktopOptions.length === 0
+                  ? 'Destination IPv4'
+                  : 'Destination Desktop'}
+              </label>
+              {desktopOptions.length > 0 ? (
+                <button
+                  type="button"
+                  className="text-[11px] text-accent hover:underline"
+                  onClick={() => setLocalRedirectCustomIp((v) => !v)}
+                >
+                  {localRedirectCustomIp ? 'Choose from desktop list' : 'Enter custom IP…'}
+                </button>
+              ) : null}
+            </div>
+            {localRedirectCustomIp || desktopOptions.length === 0 ? (
+              <input
+                value={localRedirectForm.targetIp}
+                onChange={(e) =>
+                  setLocalRedirectForm((f) => ({ ...f, targetIp: e.target.value }))
+                }
+                placeholder="10.10.1.15"
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+              />
+            ) : (
+              <StudioSelect
+                size="sm"
+                searchable
+                value={localRedirectForm.targetIp}
+                placeholder="Choose a desktop…"
+                ariaLabel="Destination desktop"
+                onChange={(ip) =>
+                  setLocalRedirectForm((f) => ({ ...f, targetIp: ip }))
+                }
+                options={desktopOptions}
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+              Note (optional)
+            </label>
+            <input
+              value={localRedirectForm.note}
+              onChange={(e) =>
+                setLocalRedirectForm((f) => ({ ...f, note: e.target.value }))
+              }
+              placeholder="e.g. Internal Nginx app server"
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+            />
+          </div>
+        </div>
+      </StudioModal>
+
+      {/* Add WireGuard Device Modal */}
+      <StudioModal
+        open={vpnModalOpen}
+        onClose={() => setVpnModalOpen(false)}
+        title="WireGuard VPN Device"
+        description={`Generate a dedicated WireGuard tunnel config to access ${net?.ipSubnet || 'this subnet'} remotely.`}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setVpnModalOpen(false)}>
+              {generatedConfig ? 'Done' : 'Cancel'}
+            </Button>
+            {!generatedConfig ? (
+              <Button variant="primary" size="sm" loading={addingPeer} onClick={handleAddPeer}>
+                Generate Config
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {generatedConfig ? (
+          <div className="space-y-3">
+            <Alert tone="success" title={`Ready for "${generatedConfig.name}" (${generatedConfig.allowedIp})`}>
+              Save this config now — the private key is generated once and never stored on the server.
+            </Alert>
+            <CodeBlock code={generatedConfig.config} />
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Download size={14} />}
+                onClick={() => downloadWgConfig(generatedConfig.name, generatedConfig.config)}
+              >
+                Download .conf
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={copiedConfig ? <Check size={14} /> : <Copy size={14} />}
+                onClick={() => {
+                  navigator.clipboard.writeText(generatedConfig.config);
+                  setCopiedConfig(true);
+                  setTimeout(() => setCopiedConfig(false), 1800);
+                }}
+              >
+                {copiedConfig ? 'Copied!' : 'Copy config'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-1.5 text-xs">
+            <label className="block text-[11px] font-semibold text-fg-subtle">Device name</label>
+            <input
+              autoFocus
+              value={newPeerName}
+              onChange={(e) => setNewPeerName(e.target.value)}
+              placeholder="e.g. MacBook Pro, Android Phone"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAddPeer();
+              }}
+              className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+            />
+            <p className="text-[11px] text-fg-muted">
+              A unique WireGuard keypair and tunnel IP will be generated for this device.
+            </p>
+          </div>
+        )}
+      </StudioModal>
+
+      {/* Expose Port Modal */}
+      <StudioModal
         open={portModalOpen}
         onClose={() => {
           setPortModalOpen(false);
           setEditingPort(null);
           setUseCustomIp(false);
         }}
+        title={editingPort ? 'Edit Port Forward' : 'Expose Internal Port'}
+        description="Pick a desktop in this department to expose one of its ports externally on the host."
         size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setPortModalOpen(false);
+                setEditingPort(null);
+                setUseCustomIp(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" loading={addingPort} onClick={handleAddPortForward}>
+              {editingPort ? 'Save Changes' : 'Expose Port'}
+            </Button>
+          </>
+        }
       >
-        <DialogTitle>{editingPort ? 'Edit Port Forward' : 'Expose Internal Port'}</DialogTitle>
-        <DialogDescription>
-          Pick a desktop in this department to expose one of its ports.
-        </DialogDescription>
-        <DialogBody>
-          <ResponsiveStack direction="col" gap={3}>
-            {(() => {
-              const leases = netQ.data?.departmentNetworkConfig?.dhcpLeases || [];
-              const desktopOptions = leases
-                .filter((l) => l.ipAddress)
-                .map((l) => ({
-                  value: l.ipAddress,
-                  label: l.machineName
-                    ? `${l.machineName} · ${l.ipAddress}${l.machineStatus ? ` (${l.machineStatus})` : ''}`
-                    : `${l.hostname || 'Desktop'} · ${l.ipAddress}`,
-                  machineId: l.machineId || '',
-                  machineName: l.machineName || l.hostname || '',
-                }));
-              const showManual = useCustomIp || desktopOptions.length === 0;
-              return (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-fg">
-                      {showManual ? 'Desktop IP' : 'Desktop'}
-                    </span>
-                    {desktopOptions.length > 0 ? (
-                      <button
-                        type="button"
-                        className="text-xs text-accent hover:underline"
-                        onClick={() => setUseCustomIp((v) => !v)}
-                      >
-                        {showManual ? 'Choose from desktop list' : 'Enter custom IP…'}
-                      </button>
-                    ) : null}
-                  </div>
-                  {showManual ? (
-                    <TextField
-                      value={portForm.targetIp}
-                      onChange={(e) => setPortForm((f) => ({ ...f, targetIp: e.target.value }))}
-                      placeholder="10.10.1.15"
-                    />
-                  ) : (
-                    <Select
-                      value={portForm.targetIp}
-                      onChange={(ip) => {
-                        const hit = desktopOptions.find((o) => o.value === ip);
-                        setPortForm((f) => ({
-                          ...f,
-                          targetIp: ip,
-                          machineId: hit?.machineId || '',
-                          label: f.label || (hit?.machineName ? `${hit.machineName} service` : ''),
-                        }));
-                      }}
-                      options={[
-                        { value: '', label: '— choose a desktop —' },
-                        ...desktopOptions.map(({ value, label }) => ({ value, label })),
-                      ]}
-                    />
-                  )}
-                </div>
-              );
-            })()}
-            <ResponsiveGrid columns={{ base: 2 }} gap={3}>
-              <NumberField
-                label="Desktop port"
-                value={portForm.targetPort}
+        <div className="space-y-3 text-xs">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-semibold text-fg-subtle">
+                {useCustomIp || desktopOptions.length === 0 ? 'Desktop IP' : 'Desktop'}
+              </label>
+              {desktopOptions.length > 0 ? (
+                <button
+                  type="button"
+                  className="text-[11px] text-accent hover:underline"
+                  onClick={() => setUseCustomIp((v) => !v)}
+                >
+                  {useCustomIp ? 'Choose from desktop list' : 'Enter custom IP…'}
+                </button>
+              ) : null}
+            </div>
+            {useCustomIp || desktopOptions.length === 0 ? (
+              <input
+                value={portForm.targetIp}
+                onChange={(e) => setPortForm((f) => ({ ...f, targetIp: e.target.value }))}
+                placeholder="10.10.1.15"
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+              />
+            ) : (
+              <StudioSelect
+                size="sm"
+                searchable
+                value={portForm.targetIp}
+                placeholder="Choose a desktop…"
+                ariaLabel="Target desktop"
+                onChange={(ip) => {
+                  const hit = desktopOptions.find((o) => o.value === ip);
+                  setPortForm((f) => ({
+                    ...f,
+                    targetIp: ip,
+                    machineId: hit?.machineId || '',
+                    label: f.label || (hit?.machineName ? `${hit.machineName} service` : ''),
+                  }));
+                }}
+                options={desktopOptions}
+              />
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                Desktop port (e.g. 80)
+              </label>
+              <input
+                type="number"
                 min={1}
                 max={65535}
-                onChange={(v) => setPortForm((f) => ({ ...f, targetPort: v }))}
+                value={portForm.targetPort}
+                onChange={(e) => setPortForm((f) => ({ ...f, targetPort: Number(e.target.value) || 80 }))}
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
               />
-              <NumberField
-                label="Host port (1024+)"
-                value={portForm.hostPort}
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                Host port (1024+)
+              </label>
+              <input
+                type="number"
                 min={1024}
                 max={65535}
-                onChange={(v) => setPortForm((f) => ({ ...f, hostPort: v }))}
+                value={portForm.hostPort}
+                onChange={(e) => setPortForm((f) => ({ ...f, hostPort: Number(e.target.value) || 18080 }))}
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
               />
-            </ResponsiveGrid>
-            <ResponsiveGrid columns={{ base: 2 }} gap={3}>
-              <FormField label="Protocol">
-                <Select
-                  value={portForm.protocol}
-                  onChange={(v) => setPortForm((f) => ({ ...f, protocol: v }))}
-                  options={[
-                    { value: 'tcp', label: 'TCP' },
-                    { value: 'udp', label: 'UDP' },
-                  ]}
-                />
-              </FormField>
-              <FormField label="Label (optional)">
-                <TextField
-                  value={portForm.label}
-                  onChange={(e) => setPortForm((f) => ({ ...f, label: e.target.value }))}
-                  placeholder="Dev Server"
-                />
-              </FormField>
-            </ResponsiveGrid>
-          </ResponsiveStack>
-        </DialogBody>
-        <DialogButtons align="end">
-          <Button variant="secondary" onClick={() => setPortModalOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={addingPort}
-            onClick={handleAddPortForward}
-          >
-            {editingPort ? 'Save Changes' : 'Expose Port'}
-          </Button>
-        </DialogButtons>
-      </Dialog>
-    </ResponsiveStack>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">Protocol</label>
+              <StudioSelect
+                size="sm"
+                value={portForm.protocol}
+                onChange={(v) => setPortForm((f) => ({ ...f, protocol: v }))}
+                ariaLabel="Protocol"
+                options={[
+                  { value: 'tcp', label: 'TCP' },
+                  { value: 'udp', label: 'UDP' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                Label (optional)
+              </label>
+              <input
+                value={portForm.label}
+                onChange={(e) => setPortForm((f) => ({ ...f, label: e.target.value }))}
+                placeholder="Nginx Web Server"
+                className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+              />
+            </div>
+          </div>
+        </div>
+      </StudioModal>
+    </div>
   );
 };
 

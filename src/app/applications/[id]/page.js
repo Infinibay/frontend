@@ -1,58 +1,36 @@
-"use client";
+'use client';
 
-import React, { useState, useMemo, useEffect } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { useRouter, useParams } from "next/navigation";
-import { toast } from "sonner";
+import { useEffect, useMemo, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { useRouter, useParams } from 'next/navigation';
+import { toast } from 'sonner';
 import {
-  Package,
-  Plus,
-  Trash2,
-  Save,
-  AppWindow,
   ArrowLeft,
-} from "lucide-react";
-import {
-  Page,
-  Card,
-  Button,
-  IconButton,
-  TextField,
-  Textarea,
-  Select,
-  Checkbox,
-  Tabs,
-  TabList,
-  Tab,
-  TabPanel,
-  Alert,
-  Spinner,
-  FormField,
-  ResponsiveStack,
-  Dialog,
-  DialogTitle,
-  DialogDescription,
-  DialogBody,
-  DialogButtons,
-} from "@infinibay/harbor";
-
+  Check,
+  FileCode2,
+  Info,
+  Plus,
+  Save,
+  Terminal,
+  Trash2,
+} from 'lucide-react';
+import { Page, Button, IconButton, Alert, Spinner } from '@infinibay/harbor';
+import { OsIcon } from '@/components/common/OsIcon';
+import { AppIcon } from '@/components/common/AppIcon';
+import { StudioModal } from '@/components/common/StudioModal';
 import {
   fetchApplicationById,
   updateApplication,
   deleteApplication,
-} from "@/state/slices/applications";
-import { usePageHeader } from "@/hooks/usePageHeader";
-
-const PARAM_TYPE_OPTIONS = [
-  { value: "string", label: "String" },
-  { value: "number", label: "Number" },
-];
-
-const OS_TABS = [
-  { id: "windows", label: "Windows" },
-  { id: "ubuntu", label: "Ubuntu" },
-  { id: "fedora", label: "Fedora" },
-];
+} from '@/state/slices/applications';
+import { usePageHeader } from '@/hooks/usePageHeader';
+import {
+  APP_OS_SPECS,
+  isImageIconUrl,
+  normalizeAppParameters,
+  parseInstallCommand,
+  serializeAppParameters,
+} from '../components/ApplicationEditorModal';
 
 export default function EditApplicationPage() {
   const dispatch = useDispatch();
@@ -64,15 +42,12 @@ export default function EditApplicationPage() {
     state.applications.items.find((a) => a.id === id)
   );
 
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [oses, setOses] = useState(['windows']);
+  const [scriptsByOs, setScriptsByOs] = useState({});
+  const [activeOsTab, setActiveOsTab] = useState('windows');
   const [params, setParams] = useState([]);
-  const [scripts, setScripts] = useState({
-    windows: "",
-    ubuntu: "",
-    fedora: "",
-  });
-  const [activeTab, setActiveTab] = useState("windows");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -80,95 +55,99 @@ export default function EditApplicationPage() {
 
   useEffect(() => {
     if (!id) return;
-    // Intentional: loading flag flips on id change while we refetch.
-     
     setLoading(true);
     dispatch(fetchApplicationById(id)).finally(() => setLoading(false));
   }, [id, dispatch]);
 
   useEffect(() => {
     if (!application) return;
-    // Intentional: hydrate local form state when the record arrives.
-     
-    setName(application.name || "");
-    setDescription(application.description || "");
-    setParams(
-      Object.keys(application.parameters || {}).map((key) => ({
-        id: crypto.randomUUID(),
-        name: key,
-        type: application.parameters[key].type,
-        required: !!application.parameters[key].required,
-      }))
-    );
-    const raw = application.installCommand;
-    const cmd =
-      typeof raw === "string"
-        ? (() => {
-            try {
-              return JSON.parse(raw || "{}");
-            } catch {
-              return {};
-            }
-          })()
-        : raw || {};
-    setScripts({
-      windows: cmd.windows || "",
-      ubuntu: cmd.ubuntu || "",
-      fedora: cmd.fedora || "",
+    const cmd = parseInstallCommand(application.installCommand);
+    const supported = Array.from(
+      new Set([
+        ...(application.os || []).map((o) => String(o).toLowerCase()),
+        ...Object.keys(cmd).map((o) => String(o).toLowerCase()),
+      ])
+    ).filter((o) => APP_OS_SPECS.some((spec) => spec.id === o));
+
+    const nextOses = supported.length > 0 ? supported : ['windows'];
+    const nextScripts = {};
+    nextOses.forEach((osId) => {
+      const meta = APP_OS_SPECS.find((o) => o.id === osId);
+      nextScripts[osId] = typeof cmd[osId] === 'string' ? cmd[osId] : meta?.starter || '';
     });
-     
+
+    setName(application.name || '');
+    setDescription(application.description || '');
+    setOses(nextOses);
+    setScriptsByOs(nextScripts);
+    setActiveOsTab(nextOses[0]);
+    setParams(normalizeAppParameters(application.parameters));
   }, [application]);
 
   usePageHeader(
     {
       breadcrumbs: [
-        { label: "Home", href: "/" },
-        { label: "Applications", href: "/applications" },
-        { label: application?.name || "Application", isCurrent: true },
+        { label: 'Home', href: '/overview' },
+        { label: 'Applications', href: '/applications' },
+        { label: application?.name || 'Application', isCurrent: true },
       ],
-      title: application?.name || "Application",
-      backButton: { href: "/applications", label: "Back" },
+      backButton: { href: '/applications', label: 'Back' },
       actions: [],
     },
     [application?.name]
   );
 
-  const addParam = () =>
-    setParams((prev) => [
-      ...prev,
-      { id: crypto.randomUUID(), name: "", type: "string", required: false },
-    ]);
-  const removeParam = (i) =>
-    setParams((prev) => prev.filter((_, idx) => idx !== i));
-  const updateParam = (i, patch) =>
-    setParams((prev) => prev.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
+  const toggleOs = (osId) => {
+    if (oses.includes(osId)) {
+      if (oses.length === 1) return;
+      const next = oses.filter((x) => x !== osId);
+      setOses(next);
+      if (activeOsTab === osId) setActiveOsTab(next[0]);
+    } else {
+      const next = [...oses, osId];
+      setOses(next);
+      if (!scriptsByOs[osId]) {
+        const meta = APP_OS_SPECS.find((o) => o.id === osId);
+        setScriptsByOs((prev) => ({ ...prev, [osId]: meta?.starter ?? '' }));
+      }
+      setActiveOsTab(osId);
+    }
+  };
 
-  const scriptHasContent = useMemo(
-    () => Object.values(scripts).some((s) => s.trim().length > 0),
-    [scripts]
+  const activeOsMeta = useMemo(
+    () => APP_OS_SPECS.find((o) => o.id === activeOsTab) ?? APP_OS_SPECS[0],
+    [activeOsTab]
   );
+  const currentCode = scriptsByOs[activeOsTab] ?? activeOsMeta.starter;
+  const codeLines = currentCode.split('\n');
+  const byteLen = useMemo(() => new Blob([currentCode]).size, [currentCode]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim()) {
-      toast.error("Name is required");
+      toast.error('Application name is required');
       return;
     }
 
-    const filtered = params.filter((p) => p.name.trim() !== "");
-    const parameters = filtered.reduce((acc, p) => {
-      acc[p.name] = { type: p.type, required: p.required };
-      return acc;
-    }, {});
+    const installCommand = {};
+    for (const osId of oses) {
+      if ((scriptsByOs[osId] || '').trim()) {
+        installCommand[osId] = scriptsByOs[osId];
+      }
+    }
+    const os = Object.keys(installCommand);
+    if (os.length === 0) {
+      toast.error('Provide at least one OS install script');
+      return;
+    }
 
-    // Persist only the OS scripts that have content, and derive the supported-OS
-    // list from them instead of clobbering it with a hardcoded triple. Fall back
-    // to the record's existing os list if the user cleared every script.
-    const installCommand = Object.fromEntries(
-      Object.entries(scripts).filter(([, v]) => v.trim() !== "")
-    );
-    const derivedOs = Object.keys(installCommand);
-    const os = derivedOs.length ? derivedOs : application.os || [];
+    let parameters = {};
+    try {
+      parameters = serializeAppParameters(params);
+    } catch (err) {
+      toast.error(err.message);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -184,9 +163,9 @@ export default function EditApplicationPage() {
           },
         })
       ).unwrap();
-      toast.success("Application updated");
+      toast.success('Application updated');
     } catch (err) {
-      toast.error(`Could not save: ${err.message || err}`);
+      toast.error(`Could not save: ${err?.message || err}`);
     } finally {
       setSaving(false);
     }
@@ -196,12 +175,11 @@ export default function EditApplicationPage() {
     setDeleting(true);
     try {
       await dispatch(deleteApplication({ id })).unwrap();
-      toast.success("Application deleted");
+      toast.success('Application deleted');
       setConfirmDelete(false);
-      router.push("/applications");
+      router.push('/applications');
     } catch (err) {
-      // Keep the dialog open so the user can retry or cancel.
-      toast.error(`Could not delete: ${err.message || err}`);
+      toast.error(`Could not delete: ${err?.message || err}`);
     } finally {
       setDeleting(false);
     }
@@ -210,11 +188,9 @@ export default function EditApplicationPage() {
   if (loading && !application) {
     return (
       <Page size="lg" gap="lg">
-        <Card variant="default">
-          <ResponsiveStack direction="row" gap={3} justify="center" align="center">
-            <Spinner /> Loading application…
-          </ResponsiveStack>
-        </Card>
+        <div className="studio-card p-10 flex items-center justify-center gap-3 text-sm text-fg-muted">
+          <Spinner /> Loading application…
+        </div>
       </Page>
     );
   }
@@ -229,10 +205,10 @@ export default function EditApplicationPage() {
             <Button
               size="sm"
               variant="secondary"
-              icon={<ArrowLeft size={16} />}
-              onClick={() => router.push("/applications")}
+              icon={<ArrowLeft size={14} />}
+              onClick={() => router.push('/applications')}
             >
-              Back to applications
+              Back to Applications
             </Button>
           }
         >
@@ -245,210 +221,265 @@ export default function EditApplicationPage() {
   return (
     <form onSubmit={handleSubmit}>
       <Page size="lg" gap="lg">
-        <Card
-          variant="default"
-          leadingIcon={<AppWindow size={20} />}
-          leadingIconTone="purple"
-          title={name || application.name}
-          description="Edit the install scripts and parameter schema. Changes take effect on the next desktop that pulls this app."
-        >
-          <ResponsiveStack direction="row" gap={2} justify="end">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => router.push('/applications')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-muted hover:text-fg transition-colors"
+          >
+            <ArrowLeft size={14} /> Back to Applications
+          </button>
+
+          <div className="flex items-center gap-2">
             <Button
-              variant="secondary"
-              size="sm"
-              icon={<ArrowLeft size={16} />}
               type="button"
-              onClick={() => router.push("/applications")}
-            >
-              Back
-            </Button>
-            <Button
-              variant="destructive"
+              variant="ghost"
               size="sm"
-              icon={<Trash2 size={16} />}
-              type="button"
+              icon={<Trash2 size={13} />}
               onClick={() => setConfirmDelete(true)}
               disabled={saving || deleting}
             >
               Delete
             </Button>
-          </ResponsiveStack>
-        </Card>
-
-        <Card
-          variant="default"
-          leadingIcon={<Package size={18} />}
-          title="Identity"
-        >
-          <ResponsiveStack direction="col" gap={3}>
-            <FormField label="Name" required>
-              <TextField
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </FormField>
-            <FormField label="Description">
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={2}
-              />
-            </FormField>
-          </ResponsiveStack>
-        </Card>
-
-        <Card variant="default" title="Parameters">
-          <ResponsiveStack direction="row" gap={2} justify="end">
             <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              icon={<Save size={14} />}
+              loading={saving}
+              disabled={saving}
+            >
+              Save Changes
+            </Button>
+          </div>
+        </div>
+
+        <div className="studio-card p-5 space-y-4 text-xs">
+          <div className="flex items-start gap-3.5">
+            <AppIcon
+              appId={application.id}
+              name={name || application.name}
+              iconUrl={isImageIconUrl(application.icon) ? application.icon : undefined}
+              size="lg"
+            />
+            <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                  Application Name *
+                </label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-fg-subtle mb-1">
+                  Description
+                </label>
+                <input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-semibold text-fg-subtle">
+              Supported Operating Systems (each OS has its own install script below)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {APP_OS_SPECS.map((o) => {
+                const active = oses.includes(o.id);
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => toggleOs(o.id)}
+                    className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-accent bg-accent/15 text-fg'
+                        : 'border-border-subtle bg-surface-1 text-fg-muted hover:text-fg'
+                    }`}
+                  >
+                    <OsIcon os={o.iconOs} size={15} />
+                    <span>{o.label}</span>
+                    <span className="font-mono text-[10px] text-fg-subtle">({o.shell})</span>
+                    {active && <Check size={12} className="text-accent" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="studio-card p-5 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-md border border-border-default bg-surface-1 p-0.5 gap-0.5">
+              {oses.map((osId) => {
+                const meta = APP_OS_SPECS.find((o) => o.id === osId) || APP_OS_SPECS[0];
+                const active = activeOsTab === osId;
+                return (
+                  <button
+                    key={osId}
+                    type="button"
+                    onClick={() => setActiveOsTab(osId)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-medium transition-colors ${
+                      active ? 'bg-accent text-white' : 'text-fg-muted hover:text-fg'
+                    }`}
+                  >
+                    <OsIcon os={meta.iconOs} size={14} />
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted font-mono">
+              <FileCode2 size={12} className="text-accent" />
+              {activeOsMeta.shell} · {byteLen.toLocaleString()} bytes
+            </span>
+          </div>
+
+          <div
+            data-dark-editor="true"
+            className="rounded-lg border border-[#1e2636] bg-[#0a0d13] overflow-hidden shadow-md"
+          >
+            <div className="h-9 px-3.5 border-b border-[#1e2636] bg-[#121621] flex items-center justify-between text-xs font-mono text-[#e2e8f0]">
+              <span className="inline-flex items-center gap-2 text-[#e2e8f0]">
+                <Terminal size={13} className="text-[#60a5fa]" />
+                {activeOsMeta.ext} ({activeOsMeta.shell})
+              </span>
+              <span className="text-[11px] text-[#94a3b8]">{codeLines.length} lines</span>
+            </div>
+            <div className="flex font-mono text-[12.5px] leading-6 bg-[#0a0d13]">
+              <div className="select-none py-3 px-2.5 text-right text-[#64748b] bg-[#070a0f] border-r border-[#1e2636] min-w-[40px]">
+                {codeLines.map((_, i) => (
+                  <div key={i}>{i + 1}</div>
+                ))}
+              </div>
+              <textarea
+                value={currentCode}
+                onChange={(e) =>
+                  setScriptsByOs((prev) => ({
+                    ...prev,
+                    [activeOsTab]: e.target.value,
+                  }))
+                }
+                spellCheck={false}
+                rows={Math.max(10, codeLines.length + 2)}
+                aria-label={`${activeOsMeta.label} install script`}
+                className="flex-1 bg-[#0a0d13] text-[#e2e8f0] caret-[#60a5fa] p-3 focus:outline-none resize-y leading-6"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-md border border-border-subtle bg-surface-1/70 px-3 py-2 flex items-start gap-2 text-[11px] text-fg-muted">
+            <Info size={13} className="text-accent shrink-0 mt-0.5" />
+            <span>
+              <strong className="text-fg">Unlimited script length:</strong> Scripts longer than
+              inline command limits are automatically staged into a temporary{' '}
+              <code className="font-mono text-fg">.ps1</code> (Windows) or{' '}
+              <code className="font-mono text-fg">.sh</code> (Linux) file inside the guest.
+            </span>
+          </div>
+        </div>
+
+        <div className="studio-card p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-fg">Template Parameters (optional)</span>
+            <Button
+              type="button"
               size="sm"
               variant="secondary"
-              type="button"
-              icon={<Plus size={16} />}
-              onClick={addParam}
+              icon={<Plus size={13} />}
+              onClick={() =>
+                setParams((prev) => [
+                  ...prev,
+                  { id: crypto.randomUUID(), name: '', defaultValue: '' },
+                ])
+              }
             >
-              Add parameter
+              Add Parameter
             </Button>
-          </ResponsiveStack>
-
+          </div>
           {params.length === 0 ? (
-            <p>No parameters configured.</p>
+            <p className="text-fg-muted m-0">
+              No parameters configured — installs with zero inputs. Reference parameters in scripts
+              with <code className="font-mono text-fg">{'{{param_name}}'}</code>.
+            </p>
           ) : (
-            <ResponsiveStack direction="col" gap={2}>
-              {params.map((p, i) => (
-                <Card key={p.id} variant="default">
-                  <ResponsiveStack direction="row" gap={2} align="center">
-                    <TextField
-                      placeholder="name"
-                      value={p.name}
-                      onChange={(e) => updateParam(i, { name: e.target.value })}
-                    />
-                    <Select
-                      value={p.type}
-                      onChange={(v) => updateParam(i, { type: v })}
-                      options={PARAM_TYPE_OPTIONS}
-                    />
-                    <Checkbox
-                      checked={p.required}
-                      onChange={(e) => updateParam(i, { required: e.target.checked })}
-                      label="Required"
-                    />
-                    <IconButton
-                      size="sm"
-                      variant="ghost"
-                      type="button"
-                      icon={<Trash2 size={14} />}
-                      onClick={() => removeParam(i)}
-                      label="Remove parameter"
-                    />
-                  </ResponsiveStack>
-                </Card>
+            <div className="space-y-2">
+              {params.map((p, idx) => (
+                <div key={p.id} className="flex items-center gap-2">
+                  <input
+                    value={p.name}
+                    onChange={(e) =>
+                      setParams((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row))
+                      )
+                    }
+                    placeholder="param_key"
+                    className="w-48 h-9 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-xs text-fg focus:outline-none focus:border-accent"
+                  />
+                  <input
+                    value={p.defaultValue}
+                    onChange={(e) =>
+                      setParams((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, defaultValue: e.target.value } : row
+                        )
+                      )
+                    }
+                    placeholder="Default value"
+                    className="flex-1 h-9 rounded-md border border-border-default bg-surface-1 px-3 text-xs text-fg focus:outline-none focus:border-accent"
+                  />
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label="Remove parameter"
+                    icon={<Trash2 size={13} />}
+                    onClick={() => setParams((prev) => prev.filter((_, i) => i !== idx))}
+                  />
+                </div>
               ))}
-            </ResponsiveStack>
+            </div>
           )}
+        </div>
 
-          <Alert tone="info" size="sm">
-            Use <code>{"{{param_name}}"}</code> inside any script to interpolate values at install time.
-          </Alert>
-        </Card>
-
-        <Card
-          variant="default"
-          leadingIcon={<AppWindow size={18} />}
-          title="Install scripts"
-        >
-          <Tabs value={activeTab} onValueChange={setActiveTab} variant="pill">
-            <TabList>
-              {OS_TABS.map((os) => (
-                <Tab key={os.id} value={os.id}>
-                  {os.label}
-                  {scripts[os.id]?.trim() ? " ●" : ""}
-                </Tab>
-              ))}
-            </TabList>
-
-            {OS_TABS.map((os) => (
-              <TabPanel key={os.id} value={os.id}>
-                <Textarea
-                  placeholder={`${os.label} install script`}
-                  value={scripts[os.id]}
-                  onChange={(e) =>
-                    setScripts((prev) => ({ ...prev, [os.id]: e.target.value }))
-                  }
-                  rows={10}
-                />
-              </TabPanel>
-            ))}
-          </Tabs>
-
-          {!scriptHasContent && (
-            <Alert tone="info">
-              No scripts defined for any OS yet.
-            </Alert>
-          )}
-        </Card>
-
-        <ResponsiveStack direction="row" gap={2} justify="end">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => router.push("/applications")}
-            disabled={saving}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            icon={<Save size={16} />}
-            loading={saving}
-            disabled={saving}
-          >
-            Save changes
-          </Button>
-        </ResponsiveStack>
-
-        <Dialog
+        <StudioModal
           open={confirmDelete}
           onClose={() => !deleting && setConfirmDelete(false)}
+          title={`Delete "${application.name}"?`}
+          description="This removes the application catalog entry and its install scripts. Desktops will no longer be able to pull it."
           size="sm"
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                icon={<Trash2 size={13} />}
+                onClick={handleDelete}
+                loading={deleting}
+                disabled={deleting}
+              >
+                Delete Application
+              </Button>
+            </>
+          }
         >
-          <DialogTitle>
-            <ResponsiveStack direction="row" gap={2} align="center">
-              <Trash2 size={16} />
-              Delete application
-            </ResponsiveStack>
-          </DialogTitle>
-          <DialogDescription>
-            Permanently delete “{application.name}”?
-          </DialogDescription>
-          <DialogBody>
-            <p className="text-sm text-fg-muted">
-              This removes the application catalogue entry and its install
-              scripts. Desktops will no longer be able to pull it. This action
-              cannot be undone.
-            </p>
-          </DialogBody>
-          <DialogButtons align="end">
-            <Button
-              variant="secondary"
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-              disabled={deleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              type="button"
-              icon={<Trash2 size={16} />}
-              onClick={handleDelete}
-              loading={deleting}
-              disabled={deleting}
-            >
-              Delete
-            </Button>
-          </DialogButtons>
-        </Dialog>
+          <p className="text-xs text-fg-muted m-0">This action cannot be undone.</p>
+        </StudioModal>
       </Page>
     </form>
   );

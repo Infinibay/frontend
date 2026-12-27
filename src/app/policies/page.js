@@ -860,6 +860,7 @@ export default function PoliciesListPage() {
               overridePermission={overridePermission}
               canGrantUser={canGrantUser}
               handleAddOverride={handleAddOverride}
+              handleClearOverride={handleClearOverride}
               overridesLoading={overridesLoading}
               overrides={overrides}
               overrideColumns={overrideColumns} />
@@ -885,7 +886,11 @@ export default function PoliciesListPage() {
               membersError={membersError}
               reloadMembers={() => loadMembers(selectedDept, true)}
               members={members}
-              memberColumns={memberColumns} />
+              memberColumns={memberColumns}
+              changeMemberRole={changeMemberRole}
+              removeMember={removeMember}
+              changingMemberRoleFor={changingMemberRoleFor}
+              pendingMemberRole={pendingMemberRole} />
           </TabPanel>
 
           {/* Audit log */}
@@ -909,7 +914,7 @@ export default function PoliciesListPage() {
         <DialogTitle>{confirmState?.title}</DialogTitle>
         <DialogDescription>{confirmState?.message}</DialogDescription>
         <DialogButtons align="end">
-          <Button variant="ghost" onClick={closeConfirm} disabled={confirmLoading}>
+          <Button variant="secondary" size="sm" onClick={closeConfirm} disabled={confirmLoading}>
             Cancel
           </Button>
           <Button

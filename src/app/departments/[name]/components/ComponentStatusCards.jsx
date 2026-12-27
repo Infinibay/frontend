@@ -16,7 +16,6 @@ import {
 import {
   Alert,
   Badge,
-  Card,
   CodeBlock,
   IconButton,
   PropertyList,
@@ -65,29 +64,32 @@ const StatusCard = ({ icon, title, isHealthy, issues, metrics, extraContent, inf
   }));
 
   return (
-    <Card
-      variant="default"
-      spotlight={false}
-      glow={false}
-      fullHeight
-      leadingIcon={icon}
-      leadingIconTone={isHealthy ? 'green' : 'rose'}
-      title={
-        <ResponsiveStack direction="row" gap={2} align="center" wrap>
-          <span>{title}</span>
-          {isHealthy ? (
-            <Badge tone="success" icon={<CheckCircle size={10} />}>
-              OK
-            </Badge>
-          ) : (
-            <Badge tone="danger" icon={<XCircle size={10} />}>
-              Issue
-            </Badge>
-          )}
-        </ResponsiveStack>
-      }
-      description={info.description}
-    >
+    <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-4 h-full flex flex-col gap-3">
+      <div className="flex items-start gap-2.5">
+        <div
+          className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+            isHealthy ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'
+          }`}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-fg">{title}</span>
+            {isHealthy ? (
+              <Badge tone="success" icon={<CheckCircle size={10} />}>
+                OK
+              </Badge>
+            ) : (
+              <Badge tone="danger" icon={<XCircle size={10} />}>
+                Issue
+              </Badge>
+            )}
+          </div>
+          <p className="text-[11px] text-fg-muted mt-0.5">{info.description}</p>
+        </div>
+      </div>
+
       <ResponsiveStack direction="col" gap={3}>
         {issues.length > 0 ? (
           <Alert tone="danger" size="sm" icon={<XCircle size={12} />}>
@@ -101,7 +103,7 @@ const StatusCard = ({ icon, title, isHealthy, issues, metrics, extraContent, inf
         <PropertyList items={items} />
         {extraContent}
       </ResponsiveStack>
-    </Card>
+    </div>
   );
 };
 
@@ -157,12 +159,8 @@ const ComponentStatusCards = ({ diagnostics }) => {
         ]}
         extraContent={
           bridge.attachedInterfaces?.length > 0 ? (
-            <Card
-              variant="default"
-              spotlight={false}
-              glow={false}
-              title="Connected interfaces"
-            >
+            <div className="rounded-md border border-border-subtle bg-surface-raised p-3 space-y-2">
+              <div className="text-[11px] font-semibold text-fg-subtle">Connected interfaces</div>
               <ResponsiveStack direction="row" gap={2} wrap>
                 {bridge.attachedInterfaces.map((iface, idx) => (
                   <Badge key={idx} tone="neutral">
@@ -170,7 +168,7 @@ const ComponentStatusCards = ({ diagnostics }) => {
                   </Badge>
                 ))}
               </ResponsiveStack>
-            </Card>
+            </div>
           ) : null
         }
       />
@@ -241,14 +239,10 @@ const ComponentStatusCards = ({ diagnostics }) => {
         ]}
         extraContent={
           nat.ruleDetails ? (
-            <Card
-              variant="default"
-              spotlight={false}
-              glow={false}
-              title="NAT rule"
-            >
+            <div className="rounded-md border border-border-subtle bg-surface-raised p-3 space-y-2">
+              <div className="text-[11px] font-semibold text-fg-subtle">NAT rule</div>
               <CodeBlock code={nat.ruleDetails} />
-            </Card>
+            </div>
           ) : null
         }
       />
