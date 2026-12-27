@@ -119,6 +119,7 @@ function SignInPanel({ onSignedIn }) {
 function SetupWizard({ devModeAdmin, onDone }) {
   const [newPassword, setNewPassword] = React.useState('');
   const [confirm, setConfirm] = React.useState('');
+  const [allowWeakPassword, setAllowWeakPassword] = React.useState(false);
   const [finishError, setFinishError] = React.useState('');
 
   // Snapshot devModeAdmin at mount. The password step's mutation clears it
@@ -145,7 +146,7 @@ function SetupWizard({ devModeAdmin, onDone }) {
             setup cannot be completed until you do.
           </Alert>
           <SecretsInput
-            label="New password (min 12 characters)"
+            label="New password (min 8 characters)"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
           />
@@ -155,13 +156,33 @@ function SetupWizard({ devModeAdmin, onDone }) {
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
           />
+          {newPassword.length > 0 && (newPassword.length < 8 || newPassword === 'password') && (
+            <Alert tone="warning" size="sm" title="Short or weak password">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {allowWeakPassword
+                    ? 'Weak password override enabled — you can continue with this password.'
+                    : 'Passwords under 8 characters are not recommended for production.'}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={allowWeakPassword ? 'secondary' : 'outline'}
+                  onClick={() => setAllowWeakPassword((v) => !v)}
+                >
+                  {allowWeakPassword ? 'Override enabled' : "I know what I'm doing"}
+                </Button>
+              </div>
+            </Alert>
+          )}
         </div>
       ),
       validate: async () => {
-        if (!newPassword || newPassword.length < 12) return 'Use at least 12 characters.';
+        if (!newPassword) return 'Enter a password.';
+        if (!allowWeakPassword && newPassword.length < 8) return 'Use at least 8 characters (or click "I know what I\'m doing").';
         if (newPassword !== confirm) return 'Passwords do not match.';
         try {
-          await changePassword({ variables: { newPassword } });
+          await changePassword({ variables: { newPassword, allowWeak: allowWeakPassword } });
           // Do NOT refetch setup status here — that would flip devModeAdmin and,
           // via the parent re-render, disturb the wizard. completeSetup re-checks
           // server-side at the end anyway.
@@ -269,7 +290,7 @@ function UsersStep() {
   const add = async () => {
     setError('');
     if (!form.email || !form.password) { setError('Email and password are required.'); return; }
-    if (form.password.length < 12) { setError('Use a password of at least 12 characters.'); return; }
+    if (form.password.length < 8) { setError('Use a password of at least 8 characters.'); return; }
     setBusy(true);
     try {
       await createUser({
@@ -297,7 +318,7 @@ function UsersStep() {
     <div className="space-y-4">
       <Alert tone="info" title="Add users (optional)">
         Create accounts for your team now, or skip and add them later. Passwords must be
-        at least 12 characters.
+        at least 8 characters.
       </Alert>
 
       {added.length > 0 && (

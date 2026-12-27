@@ -28,8 +28,8 @@ export const COMPLETE_SETUP = gql`
 `;
 
 export const SETUP_CHANGE_ADMIN_PASSWORD = gql`
-  mutation SetupChangeAdminPassword($newPassword: String!) {
-    setupChangeAdminPassword(newPassword: $newPassword) {
+  mutation SetupChangeAdminPassword($newPassword: String!, $allowWeak: Boolean) {
+    setupChangeAdminPassword(newPassword: $newPassword, allowWeak: $allowWeak) {
       completed
       devModeAdmin
     }
