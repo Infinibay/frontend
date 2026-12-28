@@ -35,7 +35,7 @@ ENV NEXT_PUBLIC_GRAPHQL_API_URL=$NEXT_PUBLIC_GRAPHQL_API_URL
 COPY . /workspace/frontend
 # @infinibay/harbor is a file:./harbor submodule; the build fails without it.
 RUN test -f harbor/package.json || { echo 'ERROR: harbor submodule not populated in build context'; exit 1; }
-RUN npm install --minimum-release-age=0 --no-audit --no-fund
+RUN npm install --no-audit --no-fund
 RUN node scripts/copy-monaco.js
 RUN npm run build
 RUN chown -R node:node /workspace/frontend
