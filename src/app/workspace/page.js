@@ -324,7 +324,7 @@ export default function WorkspacePage() {
   const [createSnapshot] = useCreateSnapshotMutation();
 
   const anyPoolConnecting = connectingPoolId !== null;
-  const canSaveCheckpoint = can('snapshot:create') || can('machine:edit');
+  const canSaveCheckpoint = can('snapshot:create') || can('vm:edit');
 
   const abortedRef = useRef(false);
   useEffect(() => {
@@ -448,7 +448,7 @@ export default function WorkspacePage() {
         const { data } = await createSnapshot({
           variables: {
             input: {
-              vmId: desktop.id,
+              machineId: desktop.id,
               name: `undo-${stamp}`,
               description: 'Quick Undo Point saved from Workspace',
             },

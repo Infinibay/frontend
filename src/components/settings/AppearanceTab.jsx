@@ -90,12 +90,30 @@ export default function AppearanceTab() {
     toast.success(`Deleted custom theme "${t.name}"`);
   };
 
+  const persistThemePresetToServer = (themeObj) => {
+    if (!themeObj?.id) return;
+    const payload = { themePreset: themeObj.id };
+    if (themeObj.colors?.accent) payload.accentColor = themeObj.colors.accent;
+    if (themeObj.colors?.accent2) payload.accent2Color = themeObj.colors.accent2;
+    if (themeObj.colors?.accent3) payload.accent3Color = themeObj.colors.accent3;
+    dispatch(updateAppSettings(payload)).catch(() => {});
+  };
+
+  const handleSelectThemeCard = (themeObj) => {
+    setThemeForMode(editingMode, themeObj.id);
+    persistThemePresetToServer(themeObj);
+  };
+
   const patchColor = (key, val) => {
     if (!activeTheme || activeTheme.builtIn) return;
-    updateCustomTheme({
+    const updated = {
       ...activeTheme,
       colors: { ...activeTheme.colors, [key]: val },
-    });
+    };
+    updateCustomTheme(updated);
+    if (key === 'accent' || key === 'accent2' || key === 'accent3') {
+      persistThemePresetToServer(updated);
+    }
   };
 
   const patchStyle = (key, val) => {
@@ -174,11 +192,11 @@ export default function AppearanceTab() {
                 key={t.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => setThemeForMode(editingMode, t.id)}
+                onClick={() => handleSelectThemeCard(t)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    setThemeForMode(editingMode, t.id);
+                    handleSelectThemeCard(t);
                   }
                 }}
                 className={`rounded-xl border p-3.5 cursor-pointer transition-all flex flex-col justify-between gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${

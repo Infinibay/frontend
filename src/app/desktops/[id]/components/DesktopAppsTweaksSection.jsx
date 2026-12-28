@@ -92,22 +92,36 @@ function inferAppCategory(app) {
   return 'Utilities';
 }
 
+function interpolateAppParams(cmd, parameters) {
+  if (!cmd || !Array.isArray(parameters) || parameters.length === 0) return cmd;
+  let result = cmd;
+  for (const param of parameters) {
+    const name = param?.name;
+    if (!name) continue;
+    const val = param?.defaultValue ?? param?.value ?? '';
+    result = result.replace(new RegExp(`\\{\\{\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}\\}`, 'g'), String(val));
+  }
+  return result;
+}
+
 function pickInstallCommand(app, vmOs) {
   const cmdMap = app?.installCommand;
   if (!cmdMap || typeof cmdMap !== 'object') return null;
   const target = String(vmOs || '').toLowerCase();
   const keys = Object.keys(cmdMap);
+  let raw = null;
   if (target.includes('win')) {
     const k = keys.find((x) => x.toLowerCase().includes('win'));
-    if (k && cmdMap[k]) return cmdMap[k];
+    if (k && cmdMap[k]) raw = cmdMap[k];
   } else if (target.includes('ubuntu')) {
     const k = keys.find((x) => x.toLowerCase().includes('ubuntu') || x.toLowerCase().includes('linux'));
-    if (k && cmdMap[k]) return cmdMap[k];
+    if (k && cmdMap[k]) raw = cmdMap[k];
   } else if (target.includes('fedora')) {
     const k = keys.find((x) => x.toLowerCase().includes('fedora') || x.toLowerCase().includes('linux'));
-    if (k && cmdMap[k]) return cmdMap[k];
+    if (k && cmdMap[k]) raw = cmdMap[k];
   }
-  return cmdMap[keys[0]] || null;
+  if (!raw) raw = cmdMap[keys[0]] || null;
+  return raw ? interpolateAppParams(raw, app?.parameters) : null;
 }
 
 const execStatusTone = (status) => {

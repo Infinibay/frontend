@@ -1,17 +1,25 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
-import { selectBrandName } from '@/state/slices/appSettings';
+import {
+  selectBrandName,
+  selectThemePreset,
+  selectAppSettingsInitialized,
+} from '@/state/slices/appSettings';
+import { useAppTheme } from '@/contexts/ThemeProvider';
 
 /**
- * Applies instance-level whitelabel metadata (such as document title).
- * Theme colors are owned by HarborThemeBridge + ThemeProvider so Studio
- * themes (Midnight Slate / Daylight Studio / custom clones) are never
- * unexpectedly wiped back to Harbor defaults.
+ * Applies instance-level whitelabel metadata (document title and org-wide
+ * default theme preset from AppSettings DB so /workspace users inherit
+ * the administrator's Theme Studio selection when they haven't customized locally).
  */
 export function BrandingApplier() {
   const brandName = useSelector(selectBrandName);
+  const serverPreset = useSelector(selectThemePreset);
+  const initialized = useSelector(selectAppSettingsInitialized);
+  const { themes, setThemeForMode } = useAppTheme();
+  const appliedPresetRef = useRef(null);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -21,6 +29,15 @@ export function BrandingApplier() {
       document.title = 'Infinibay';
     }
   }, [brandName]);
+
+  useEffect(() => {
+    if (!initialized || !serverPreset || serverPreset === appliedPresetRef.current) return;
+    const match = themes.find((t) => t.id === serverPreset);
+    if (match) {
+      setThemeForMode(match.mode, match.id);
+      appliedPresetRef.current = serverPreset;
+    }
+  }, [initialized, serverPreset, themes, setThemeForMode]);
 
   return null;
 }

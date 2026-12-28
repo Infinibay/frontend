@@ -32,6 +32,7 @@ export const SETUP_CHANGE_ADMIN_PASSWORD = gql`
     setupChangeAdminPassword(newPassword: $newPassword, allowWeak: $allowWeak) {
       completed
       devModeAdmin
+      accessToken
     }
   }
 `;

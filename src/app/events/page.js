@@ -24,6 +24,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  ShieldCheck,
 } from 'lucide-react';
 
 import client, { getValidAccessToken, getWsStatus, subscribeWsStatus } from '@/apollo-client';
@@ -43,6 +44,7 @@ import {
   AUDIT_ACTION_CATALOG_QUERY,
   AUDIT_EVENT_CREATED_SUBSCRIPTION,
   AUDIT_EVENTS_QUERY,
+  VERIFY_AUDIT_CHAIN_QUERY,
 } from './_components/audit-gql';
 import {
   buildCategoryOptions,
@@ -98,6 +100,39 @@ export default function EventsPage() {
   const [hasMoreOverride, setHasMoreOverride] = useState(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [verifyingChain, setVerifyingChain] = useState(false);
+
+  const handleVerifyChain = useCallback(async () => {
+    if (verifyingChain) return;
+    setVerifyingChain(true);
+    try {
+      const { data } = await client.query({
+        query: VERIFY_AUDIT_CHAIN_QUERY,
+        fetchPolicy: 'network-only',
+      });
+      const res = data?.verifyAuditChain;
+      if (res?.ok) {
+        toast({
+          title: 'Audit chain verified',
+          description: `SHA-256 chain intact across ${res.checkedRows} event${res.checkedRows === 1 ? '' : 's'}${res.firstSeq ? ` (seq ${res.firstSeq} → ${res.lastSeq})` : ''}.`,
+        });
+      } else {
+        toast({
+          title: 'Audit chain verification failed',
+          description: res?.reason || `Broken hash chain detected at seq ${res?.firstBrokenSeq ?? 'unknown'}.`,
+          variant: 'destructive',
+        });
+      }
+    } catch (err) {
+      toast({
+        title: 'Verification error',
+        description: parseApolloError(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setVerifyingChain(false);
+    }
+  }, [toast, verifyingChain]);
 
   const [liveEvents, setLiveEvents] = useState([]);
   const [pendingLiveEvents, setPendingLiveEvents] = useState([]);
@@ -743,6 +778,15 @@ export default function EventsPage() {
                   <Activity size={12} /> Timeline
                 </button>
               </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ShieldCheck size={13} />}
+                onClick={handleVerifyChain}
+                disabled={verifyingChain || isViewDenied}
+              >
+                {verifyingChain ? 'Verifying…' : 'Verify Chain'}
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"

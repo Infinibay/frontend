@@ -58,3 +58,16 @@ export const AUDIT_EVENT_CREATED_SUBSCRIPTION = gql`
     }
   }
 `;
+
+export const VERIFY_AUDIT_CHAIN_QUERY = gql`
+  query VerifyAuditChain {
+    verifyAuditChain {
+      ok
+      checkedRows
+      firstSeq
+      lastSeq
+      firstBrokenSeq
+      reason
+    }
+  }
+`;

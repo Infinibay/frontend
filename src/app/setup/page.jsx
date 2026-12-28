@@ -182,7 +182,15 @@ function SetupWizard({ devModeAdmin, onDone }) {
         if (!allowWeakPassword && newPassword.length < 8) return 'Use at least 8 characters (or click "I know what I\'m doing").';
         if (newPassword !== confirm) return 'Passwords do not match.';
         try {
-          await changePassword({ variables: { newPassword, allowWeak: allowWeakPassword } });
+          const { data } = await changePassword({ variables: { newPassword, allowWeak: allowWeakPassword } });
+          const freshToken = data?.setupChangeAdminPassword?.accessToken;
+          if (freshToken && typeof window !== 'undefined') {
+            try {
+              window.localStorage.setItem('token', freshToken);
+            } catch {
+              // HttpOnly cookie is already refreshed by the server
+            }
+          }
           // Do NOT refetch setup status here — that would flip devModeAdmin and,
           // via the parent re-render, disturb the wizard. completeSetup re-checks
           // server-side at the end anyway.
@@ -344,7 +352,7 @@ function UsersStep() {
             <TextField label="Last name" value={form.lastName} onChange={set('lastName')} />
           </div>
           <TextField label="Email" type="email" value={form.email} onChange={set('email')} />
-          <SecretsInput label="Password (min 12)" value={form.password} onChange={set('password')} />
+          <SecretsInput label="Password (min 8)" value={form.password} onChange={set('password')} />
           <Select
             label="Role"
             value={form.role}
