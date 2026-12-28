@@ -124,9 +124,10 @@ export default function EventsPage() {
         });
       }
     } catch (err) {
+      const parsed = parseApolloError(err);
       toast({
         title: 'Verification error',
-        description: parseApolloError(err),
+        description: parsed?.message || 'Could not verify audit chain.',
         variant: 'destructive',
       });
     } finally {

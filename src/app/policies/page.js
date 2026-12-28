@@ -446,7 +446,7 @@ export default function PoliciesListPage() {
     try {
       const res = await client.query({
         query: AUDIT_Q,
-        variables: { filter: { categories: ['policy'] }, limit: 100 },
+        variables: { filter: { categories: ['policy', 'department'] }, limit: 100 },
         fetchPolicy: force ? 'network-only' : 'cache-first',
         errorPolicy: 'none',
       });

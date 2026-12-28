@@ -108,7 +108,7 @@ const CAPTURE_GOLDEN_IMAGE_MUTATION = gql`
   mutation CaptureGoldenImageFromDesktopStudio($input: CaptureGoldenImageFromMachineInput!) {
     captureGoldenImageFromMachine(input: $input) {
       success
-      message
+      error
       image {
         id
         name
@@ -675,7 +675,7 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
       });
       const res = data?.captureGoldenImageFromMachine;
       if (res && res.success === false) {
-        throw new Error(res.message || 'Could not start Golden Image capture.');
+        throw new Error(res.error || 'Could not start Golden Image capture.');
       }
       toast.success(`Capturing Golden Image "${cleanName}"`, {
         description: 'Track progress in Images & ISOs or the header activity menu.',
