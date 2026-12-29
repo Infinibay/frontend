@@ -20,12 +20,14 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      // Must match tsconfig.compilerOptions.paths exactly.
+      // Must match tsconfig.compilerOptions.paths (plus Harbor subpath exports).
+      // Subpath aliases must precede the bare `@infinibay/harbor` prefix alias.
       '@': r('./src'),
       '@components': r('./src/components'),
-      '@infinibay/harbor': r('./harbor/src/components/index.ts'),
+      '@infinibay/harbor/a11y': r('./harbor/src/lib/a11y/index.ts'),
       '@infinibay/harbor/theme': r('./harbor/src/lib/theme/index.ts'),
       '@infinibay/harbor/lib/cursor': r('./harbor/src/lib/cursor.tsx'),
+      '@infinibay/harbor': r('./harbor/src/components/index.ts'),
     },
   },
   test: {

@@ -16,9 +16,18 @@ const executeGraphQLQuery = async (query, variables = {}) => {
       fetchPolicy: 'network-only' // Force network request
     });
 
+    // Apollo Client 4: a failing query (errorPolicy:'all') resolves with a
+    // SINGULAR `error` (and possibly null/undefined `data`). Keep legacy
+    // `response.errors` check as fallback.
+    if (response.error) {
+      throw response.error;
+    }
     if (response.errors) {
       const errorMessage = response.errors.map(err => err.message).join(', ');
       throw new Error(errorMessage);
+    }
+    if (!response.data) {
+      throw new Error('No data returned from the server.');
     }
 
     const firstKey = Object.keys(response.data)[0];

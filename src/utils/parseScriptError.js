@@ -93,6 +93,13 @@ function mapErrorToUserMessage(message) {
     return 'The requested resource could not be found. It may have been deleted or you may not have access to it.'
   }
 
+  // File System Errors - Permission Denied (must precede generic Permission check
+  // because "permission denied" also contains "permission").
+  if (matchErrorPattern(lowerMessage, ['eacces', 'permission denied']) &&
+      matchErrorPattern(lowerMessage, ['file', 'write', 'save'])) {
+    return 'Unable to save the script due to file system permissions. Please contact support.'
+  }
+
   // Permission Errors
   if (matchErrorPattern(lowerMessage, ['permission', 'access denied', 'unauthorized', 'forbidden'])) {
     return 'You do not have permission to perform this action. Please contact your administrator if you believe this is an error.'
@@ -116,12 +123,6 @@ function mapErrorToUserMessage(message) {
   // File System Errors - File Exists
   if (matchErrorPattern(lowerMessage, ['file already exists', 'eexist'])) {
     return 'A script with this name already exists. Please choose a different name.'
-  }
-
-  // File System Errors - Permission Denied
-  if (matchErrorPattern(lowerMessage, ['eacces', 'permission denied']) &&
-      matchErrorPattern(lowerMessage, ['file', 'write', 'save'])) {
-    return 'Unable to save the script due to file system permissions. Please contact support.'
   }
 
   // Database Errors - Unique Constraint

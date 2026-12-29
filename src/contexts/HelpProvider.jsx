@@ -54,10 +54,16 @@ export function useHelp() {
 export function HelpProvider({ children }) {
   const pathname = usePathname()
   const [helpConfig, setHelpConfig] = React.useState(null)
+  const prevPathnameRef = React.useRef(pathname)
 
-  // Auto-reset help configuration when route changes
+  // Auto-reset help configuration only when the route actually changes
+  // (skipping initial mount so we don't clobber child usePageHelp effects
+  // that run before parent effects).
   React.useEffect(() => {
-    setHelpConfig(null)
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname
+      setHelpConfig(null)
+    }
   }, [pathname])
 
   // Memoize context value to prevent unnecessary re-renders
