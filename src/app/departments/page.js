@@ -320,7 +320,7 @@ const DepartmentsPage = () => {
     await handleCreateDepartment(e || { preventDefault() {} }, {
       name: newDepartmentName.trim(),
       firewallPolicy: newDeptPolicy,
-      firewallDefaultConfig: newDeptPolicy === 'ALLOW_ALL' ? 'allow_all' : 'allow_internet',
+      firewallDefaultConfig: newDeptPolicy === 'ALLOW_ALL' ? 'none' : 'allow_internet',
     });
     setNewDeptPolicy('BLOCK_ALL');
     refetchMeta().catch(() => {});

@@ -154,6 +154,13 @@ function inferAppCategory(app) {
   return 'Utilities';
 }
 
+function isBlueprintGoldenImage(bp) {
+  return Boolean(
+    bp?.goldenImageId ||
+      (bp?.goldenImage && (!bp.goldenImage.status || bp.goldenImage.status === 'published')),
+  );
+}
+
 /**
  * 5-step Create Desktop Wizard wired to real GraphQL queries & mutations.
  * Works both inside <CreateDesktopModal> (compact modal mode) and standalone on /desktops/new.
@@ -312,14 +319,12 @@ export function CreateDesktopWizard({
     setDiskGB(clamp(bp.storage || 60, 20, diskLimit));
 
     const tplGpuMode = bp.gpuMode || (bp.gpuEnabled ? 'shared' : 'none');
-    if (tplGpuMode === 'shared') {
+    if (tplGpuMode === 'shared' && sharedReadyGpus.length > 0) {
       setGpuMode('shared');
       setVramMinGb(Math.max(1, Math.round((bp.gpuVramMinMb ?? 2048) / 1024)));
       setVramMaxGb(Math.max(2, Math.round((bp.gpuVramMaxMb ?? 8192) / 1024)));
-      if (sharedReadyGpus[0]) {
-        setSelectedGpuPci(sharedReadyGpus[0].pciBus || '');
-        setSelectedRenderNode(sharedReadyGpus[0].renderNode || null);
-      }
+      setSelectedGpuPci(sharedReadyGpus[0].pciBus || '');
+      setSelectedRenderNode(sharedReadyGpus[0].renderNode || null);
     } else if (tplGpuMode === 'vfio' && vfioReadyGpus[0]) {
       setGpuMode('vfio');
       setSelectedGpuPci(vfioReadyGpus[0].pciBus || '');
@@ -330,7 +335,9 @@ export function CreateDesktopWizard({
       setSelectedRenderNode(null);
     }
 
-    if (Array.isArray(bp.applications) && bp.applications.length > 0) {
+    if (isBlueprintGoldenImage(bp)) {
+      setSelectedAppIds([]);
+    } else if (Array.isArray(bp.applications) && bp.applications.length > 0) {
       setSelectedAppIds(bp.applications.map((a) => a.applicationId));
     } else {
       setSelectedAppIds([]);
@@ -486,11 +493,25 @@ export function CreateDesktopWizard({
     return warnings;
   }, [deptQuota, cpuCores, ramGB, diskGB, gpuMode, vramMaxGb]);
 
+  // In ISO mode, automatically select the first OS whose ISO is available so
+  // users are never stuck with a disabled default (e.g., WINDOWS11 when only Ubuntu is installed).
+  useEffect(() => {
+    if (sourceMode !== 'iso' || osLoading) return;
+    if (!isOSAvailable(os)) {
+      const firstAvailable = OS_CHOICES.find((choice) => isOSAvailable(choice.id));
+      if (firstAvailable) {
+        setOs(firstAvailable.id);
+      }
+    }
+  }, [sourceMode, osLoading, os, isOSAvailable]);
+
   // Step validation
   const step0Valid =
     name.trim().length >= 3 &&
     Boolean(departmentId) &&
-    (sourceMode === 'blueprint' ? Boolean(selectedBpId) : Boolean(os));
+    (sourceMode === 'blueprint'
+      ? Boolean(selectedBpId)
+      : Boolean(os) && (osLoading || isOSAvailable(os)));
 
   const passwordsMatch = guestPassword.length > 0 && guestPassword === confirmPassword;
   const step1Valid = guestUsername.trim().length > 0 && passwordsMatch;
@@ -580,6 +601,13 @@ export function CreateDesktopWizard({
       const effectiveGpuMode =
         gpuMode === 'vfio' && !selectedGpuPci ? 'none' : gpuMode;
 
+      const effectiveApplications = isBlueprintGoldenImage(selectedBp)
+        ? []
+        : selectedAppIds.map((appId) => ({
+            applicationId: appId,
+            parameters: {},
+          }));
+
       const machineData = {
         name: name.trim(),
         username: guestUsername.trim(),
@@ -599,10 +627,7 @@ export function CreateDesktopWizard({
             }
           : {}),
         departmentId: String(departmentId),
-        applications: selectedAppIds.map((appId) => ({
-          applicationId: appId,
-          parameters: {},
-        })),
+        applications: effectiveApplications,
         firstBootScripts: selectedScripts.map((s) => ({
           scriptId: s.scriptId,
           inputValues: s.inputValues || {},

@@ -11,12 +11,29 @@ import { useQuery, useMutation } from '@apollo/client/react';
 import {
   Wizard, Button, Alert, Card, TextField, SecretsInput, PasswordStrength, Select, Badge,
 } from '@infinibay/harbor';
-import auth from '@/utils/auth';
+import auth, { clearLocalSession } from '@/utils/auth';
+import { setSessionCookie } from '@/utils/sessionCookie';
 import IsoStep from '@/components/setup/IsoStep';
 import {
   SETUP_STATUS, COMPLETE_SETUP, SETUP_CREATE_INITIAL_ADMIN, SETUP_CHANGE_ADMIN_PASSWORD,
   SETUP_CREATE_USER, SETUP_ROLES,
 } from '@/lib/setupOps';
+
+function persistSetupSession(payload) {
+  const token = payload?.accessToken;
+  if (!token || typeof window === 'undefined') return;
+  const expiresAt = Date.now() + (payload?.expiresIn || 3600) * 1000;
+  try {
+    window.localStorage.setItem('token', token);
+    if (payload?.refreshToken) {
+      window.localStorage.setItem('refreshToken', payload.refreshToken);
+    }
+    window.localStorage.setItem('tokenExpiresAt', String(expiresAt));
+    setSessionCookie(token, Math.floor(expiresAt / 1000));
+  } catch {
+    // HttpOnly auth cookies are already set by the server
+  }
+}
 
 function Centered({ children }) {
   return (
@@ -29,17 +46,46 @@ function Centered({ children }) {
 export default function SetupPage() {
   const router = useRouter();
   const { data, loading, refetch } = useQuery(SETUP_STATUS, { fetchPolicy: 'cache-and-network' });
-  const [authed, setAuthed] = React.useState(
-    () => (typeof window !== 'undefined' ? !!auth.getToken?.() : false),
-  );
+  const [authed, setAuthed] = React.useState(false);
+  const [authChecking, setAuthChecking] = React.useState(true);
 
   const status = data?.setupStatus;
+
+  React.useEffect(() => {
+    let active = true;
+    const validateStoredSession = async () => {
+      if (typeof window === 'undefined' || !auth.getToken?.()) {
+        if (active) {
+          setAuthed(false);
+          setAuthChecking(false);
+        }
+        return;
+      }
+      try {
+        const valid = await auth.validateToken();
+        if (!valid) {
+          await clearLocalSession();
+        }
+        if (active) {
+          setAuthed(valid);
+          setAuthChecking(false);
+        }
+      } catch {
+        if (active) {
+          setAuthed(false);
+          setAuthChecking(false);
+        }
+      }
+    };
+    validateStoredSession();
+    return () => { active = false; };
+  }, []);
 
   React.useEffect(() => {
     if (status?.completed) router.replace('/');
   }, [status?.completed, router]);
 
-  if (loading && !data) return <Centered>Loading setup…</Centered>;
+  if ((loading && !data) || authChecking) return <Centered>Loading setup…</Centered>;
   if (status?.completed) return <Centered>Setup already completed. Redirecting…</Centered>;
 
   return (
@@ -61,7 +107,7 @@ export default function SetupPage() {
         ) : (
           <SetupWizard
             devModeAdmin={!!status?.devModeAdmin}
-            onDone={() => router.replace('/')}
+            onDone={() => { window.location.href = '/'; }}
           />
         )}
       </div>
@@ -103,14 +149,7 @@ function CreateAdminPanel({ onCreated }) {
           allowWeak,
         },
       });
-      const token = data?.setupCreateInitialAdmin?.accessToken;
-      if (token && typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem('token', token);
-        } catch {
-          // HttpOnly auth cookies are already set by the server
-        }
-      }
+      persistSetupSession(data?.setupCreateInitialAdmin);
       await onCreated?.();
     } catch (err) {
       setError(err?.message || 'Could not create administrator account.');
@@ -307,14 +346,7 @@ function SetupWizard({ devModeAdmin, onDone }) {
         if (newPassword !== confirm) return 'Passwords do not match.';
         try {
           const { data } = await changePassword({ variables: { newPassword, allowWeak: allowWeakPassword } });
-          const freshToken = data?.setupChangeAdminPassword?.accessToken;
-          if (freshToken && typeof window !== 'undefined') {
-            try {
-              window.localStorage.setItem('token', freshToken);
-            } catch {
-              // HttpOnly cookie is already refreshed by the server
-            }
-          }
+          persistSetupSession(data?.setupChangeAdminPassword);
           // Do NOT refetch setup status here — that would flip devModeAdmin and,
           // via the parent re-render, disturb the wizard. completeSetup re-checks
           // server-side at the end anyway.

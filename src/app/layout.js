@@ -64,7 +64,7 @@ function AppContent({ children, isAuthenticated, authChecked }) {
     const s = setupStatusData?.setupStatus;
     if (s == null) return;
     if (!s.completed) {
-      if (pathname !== '/setup' && !pathname?.startsWith('/auth/')) router.replace('/setup');
+      if (pathname !== '/setup') router.replace('/setup');
     } else if (pathname === '/setup') {
       router.replace('/');
     }

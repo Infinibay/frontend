@@ -39,6 +39,8 @@ export const SETUP_CREATE_INITIAL_ADMIN = gql`
       devModeAdmin
       needsAdminSetup
       accessToken
+      refreshToken
+      expiresIn
     }
   }
 `;
@@ -58,6 +60,8 @@ export const SETUP_CHANGE_ADMIN_PASSWORD = gql`
       completed
       devModeAdmin
       accessToken
+      refreshToken
+      expiresIn
     }
   }
 `;
