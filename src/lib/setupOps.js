@@ -13,7 +13,32 @@ export const SETUP_STATUS = gql`
       completed
       phase
       devModeAdmin
+      needsAdminSetup
       steps { key label done }
+    }
+  }
+`;
+
+export const SETUP_CREATE_INITIAL_ADMIN = gql`
+  mutation SetupCreateInitialAdmin(
+    $email: String!
+    $firstName: String!
+    $lastName: String!
+    $password: String!
+    $allowWeak: Boolean
+  ) {
+    setupCreateInitialAdmin(
+      email: $email
+      firstName: $firstName
+      lastName: $lastName
+      password: $password
+      allowWeak: $allowWeak
+    ) {
+      completed
+      phase
+      devModeAdmin
+      needsAdminSetup
+      accessToken
     }
   }
 `;

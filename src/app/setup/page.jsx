@@ -14,7 +14,7 @@ import {
 import auth from '@/utils/auth';
 import IsoStep from '@/components/setup/IsoStep';
 import {
-  SETUP_STATUS, COMPLETE_SETUP, SETUP_CHANGE_ADMIN_PASSWORD,
+  SETUP_STATUS, COMPLETE_SETUP, SETUP_CREATE_INITIAL_ADMIN, SETUP_CHANGE_ADMIN_PASSWORD,
   SETUP_CREATE_USER, SETUP_ROLES,
 } from '@/lib/setupOps';
 
@@ -53,7 +53,11 @@ export default function SetupPage() {
         </div>
 
         {!authed ? (
-          <SignInPanel onSignedIn={async () => { await refetch(); setAuthed(true); }} />
+          status?.needsAdminSetup ? (
+            <CreateAdminPanel onCreated={async () => { await refetch(); setAuthed(true); }} />
+          ) : (
+            <SignInPanel onSignedIn={async () => { await refetch(); setAuthed(true); }} />
+          )
         ) : (
           <SetupWizard
             devModeAdmin={!!status?.devModeAdmin}
@@ -62,6 +66,126 @@ export default function SetupPage() {
         )}
       </div>
     </div>
+  );
+}
+
+// ── Initial Super Admin creation (when DB has 0 users on fresh install) ──────
+function CreateAdminPanel({ onCreated }) {
+  const [firstName, setFirstName] = React.useState('Admin');
+  const [lastName, setLastName] = React.useState('User');
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [confirm, setConfirm] = React.useState('');
+  const [allowWeak, setAllowWeak] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [createInitialAdmin] = useMutation(SETUP_CREATE_INITIAL_ADMIN);
+
+  const submit = async (e) => {
+    e?.preventDefault?.();
+    setError('');
+    if (!email.trim()) { setError('Enter an administrator email address.'); return; }
+    if (!password) { setError('Enter a password.'); return; }
+    if (!allowWeak && (password.length < 8 || password === 'password')) {
+      setError('Use at least 8 characters (or confirm weak password override).');
+      return;
+    }
+    if (password !== confirm) { setError('Passwords do not match.'); return; }
+
+    setBusy(true);
+    try {
+      const { data } = await createInitialAdmin({
+        variables: {
+          email: email.trim(),
+          firstName: firstName.trim() || 'Admin',
+          lastName: lastName.trim() || 'User',
+          password,
+          allowWeak,
+        },
+      });
+      const token = data?.setupCreateInitialAdmin?.accessToken;
+      if (token && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('token', token);
+        } catch {
+          // HttpOnly auth cookies are already set by the server
+        }
+      }
+      await onCreated?.();
+    } catch (err) {
+      setError(err?.message || 'Could not create administrator account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="p-6">
+      <h2 className="text-lg font-medium text-white">Create your Super Admin account</h2>
+      <p className="mt-1 mb-4 text-sm text-white/60">
+        Set up the first administrator for this Infinibay instance. You will be signed in automatically to finish onboarding.
+      </p>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <TextField
+            label="First name"
+            value={firstName}
+            onChange={(e) => setFirstName(e.target.value)}
+            autoComplete="given-name"
+          />
+          <TextField
+            label="Last name"
+            value={lastName}
+            onChange={(e) => setLastName(e.target.value)}
+            autoComplete="family-name"
+          />
+        </div>
+        <TextField
+          label="Admin email"
+          type="email"
+          placeholder="admin@company.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="username"
+        />
+        <SecretsInput
+          label="Password (min 8 characters)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
+        />
+        <PasswordStrength value={password} />
+        <SecretsInput
+          label="Confirm password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          autoComplete="new-password"
+        />
+        {password.length > 0 && (password.length < 8 || password === 'password') && (
+          <Alert tone="warning" size="sm" title="Short or weak password">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {allowWeak
+                  ? 'Weak password override enabled — you can continue with this password.'
+                  : 'Passwords under 8 characters are not recommended for production.'}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant={allowWeak ? 'secondary' : 'outline'}
+                onClick={() => setAllowWeak((v) => !v)}
+              >
+                {allowWeak ? 'Override enabled' : "I know what I'm doing"}
+              </Button>
+            </div>
+          </Alert>
+        )}
+        {error && <Alert tone="danger" size="sm" title="Setup failed">{error}</Alert>}
+        <Button type="submit" variant="primary" loading={busy} disabled={busy} fullWidth>
+          Create Super Admin & Continue
+        </Button>
+      </form>
+    </Card>
   );
 }
 
