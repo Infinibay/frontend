@@ -238,6 +238,7 @@ export function CreateDesktopWizard({
   const [ramGB, setRamGB] = useState(8);
   const [diskGB, setDiskGB] = useState(60);
   const [gpuMode, setGpuMode] = useState('none'); // 'shared' | 'vfio' | 'none'
+  const [gpuModeTouched, setGpuModeTouched] = useState(false);
   const [selectedGpuPci, setSelectedGpuPci] = useState('');
   const [selectedRenderNode, setSelectedRenderNode] = useState(null);
   const [vramMinGb, setVramMinGb] = useState(2);
@@ -273,6 +274,20 @@ export function CreateDesktopWizard({
     [gpuList],
   );
 
+  // Auto-select InfiniGPU Shared (Helios) by default when a host shared GPU is ready
+  // and the user has not explicitly picked another mode or applied a blueprint.
+  useEffect(() => {
+    if (gpuModeTouched || sourceMode === 'blueprint' || gpuMode !== 'none') return;
+    if (sharedReadyGpus.length === 0) return;
+    const first = sharedReadyGpus[0];
+    setGpuMode('shared');
+    setSelectedGpuPci(first?.pciBus || '');
+    setSelectedRenderNode(first?.renderNode || null);
+    const usableGb = Math.max(2, Math.floor((getGpuUsableVramMb(first) || 16384) / 1024));
+    setVramMinGb((prev) => clamp(prev, 1, usableGb));
+    setVramMaxGb((prev) => clamp(Math.max(prev, 2), 1, usableGb));
+  }, [gpuModeTouched, sourceMode, gpuMode, sharedReadyGpus]);
+
   // Sync department default once departments arrive
   useEffect(() => {
     if (!departments.length) return;
@@ -287,6 +302,7 @@ export function CreateDesktopWizard({
 
   const applyBlueprint = (bp) => {
     if (!bp) return;
+    setGpuModeTouched(true);
     setSelectedBpId(String(bp.id));
     setSourceMode('blueprint');
     const bpOs = String(bp.osType || 'WINDOWS11').toUpperCase();
@@ -493,6 +509,7 @@ export function CreateDesktopWizard({
   };
 
   const handleGpuModeChange = (nextMode) => {
+    setGpuModeTouched(true);
     setGpuMode(nextMode);
     if (nextMode === 'shared') {
       const first = sharedReadyGpus[0];
