@@ -30,6 +30,7 @@ import {
   Terminal,
   Upload,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createDebugger } from '@/utils/debug';
@@ -39,6 +40,8 @@ const debug = createDebugger('frontend:desktop-diagnostics');
 
 const DEBUG_TTL_OPTIONS = [15, 30, 60];
 const MAX_OFFLINE_DIAG_BYTES = 128 * 1024; // 128 KiB
+const AUTO_UPLOAD_POLL_INTERVAL_MS = 3000; // 3 seconds
+const AUTO_UPLOAD_POLL_MAX_MS = 120000; // 2 minutes
 
 const OFFLINE_DIAG_COMMANDS = {
   windows:
@@ -206,7 +209,11 @@ export function DesktopDiagnosticsSection({
   const [offlineUploading, setOfflineUploading] = useState(false);
   const [offlineUploadError, setOfflineUploadError] = useState(null);
   const [offlineDiagUpload, setOfflineDiagUpload] = useState(null);
+  const [guestDiagRunning, setGuestDiagRunning] = useState(false);
+  const [autoUploadSession, setAutoUploadSession] = useState(null);
+  const [listeningForAutoUpload, setListeningForAutoUpload] = useState(false);
   const offlineFileInputRef = useRef(null);
+  const runDiagnosticRef = useRef(null);
 
   // Bounded Debug Mode state
   const [debugMode, setDebugMode] = useState({
@@ -519,8 +526,8 @@ export function DesktopDiagnosticsSection({
 
       const overall = String(payload?.overallStatus || 'pass').toLowerCase();
       if (overall === 'fail') {
-        toast.error('Diagnostic complete — issues found', {
-          description: `${payload?.rootCauses?.length || 0} root cause(s) identified across ${payload?.counts?.total || 0} checks.`,
+        toast.warning('Diagnostic complete — issues found', {
+          description: `${payload?.rootCauses?.length || 0} root cause(s) identified across ${payload?.counts?.total || 0} checks. Zero-PII bundle ready.`,
         });
       } else if (overall === 'warn') {
         toast.warning('Diagnostic complete — warnings detected', {
@@ -546,6 +553,78 @@ export function DesktopDiagnosticsSection({
       if (mountedRef.current) setRunning(false);
     }
   };
+
+  useEffect(() => {
+    runDiagnosticRef.current = handleRunDiagnostic;
+  });
+
+  // Reset auto-upload polling session when switching desktops
+  useEffect(() => {
+    setListeningForAutoUpload(false);
+    setAutoUploadSession(null);
+  }, [vmId]);
+
+  // Poll every 3s (up to 2 min) while waiting for a self-uploading console 1-liner
+  useEffect(() => {
+    if (!listeningForAutoUpload || !vmId) return undefined;
+    const baseline = autoUploadSession?.baselineReceivedAt || null;
+    const startedAt = autoUploadSession?.startedAt || Date.now();
+    let inFlight = false;
+
+    const pollStatus = async () => {
+      if (inFlight || !mountedRef.current) return;
+      if (Date.now() - startedAt >= AUTO_UPLOAD_POLL_MAX_MS) {
+        setListeningForAutoUpload(false);
+        return;
+      }
+      inFlight = true;
+      try {
+        const res = await fetch(
+          `/api/diagnostics/vms/${encodeURIComponent(vmId)}/offline-guest-diag/status`,
+          {
+            method: 'GET',
+            credentials: 'include',
+            headers: buildAuthHeaders({ Accept: 'application/json' }),
+          },
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!mountedRef.current) return;
+        const arrived =
+          Boolean(data?.present) &&
+          (!baseline || (data?.receivedAt && data.receivedAt !== baseline));
+        if (arrived) {
+          setListeningForAutoUpload(false);
+          setAutoUploadSession(null);
+          setOfflineUploadError(null);
+          setOfflineDiagUpload({
+            attached: true,
+            filename: data?.os
+              ? `Auto-uploaded (${data.os})`
+              : 'Auto-uploaded from guest',
+            uploadedAt: data?.receivedAt || new Date().toISOString(),
+            checksCount: null,
+          });
+          toast.success(
+            'Guest diagnostics uploaded automatically — refreshing report…',
+          );
+          runDiagnosticRef.current?.();
+        }
+      } catch (err) {
+        debug('Polling offline guest diag status failed for %s: %o', vmId, err);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const intervalId = setInterval(pollStatus, AUTO_UPLOAD_POLL_INTERVAL_MS);
+    return () => clearInterval(intervalId);
+  }, [
+    listeningForAutoUpload,
+    vmId,
+    autoUploadSession?.baselineReceivedAt,
+    autoUploadSession?.startedAt,
+  ]);
 
   const handleDownloadBundle = useCallback(async (bundleIdToDownload, aliasOverride) => {
     if (!bundleIdToDownload) return;
@@ -630,12 +709,22 @@ export function DesktopDiagnosticsSection({
     }
   };
 
+  const activeGuestCommand = autoUploadSession
+    ? (offlineOsTab === 'windows'
+      ? autoUploadSession.oneLinerWin
+      : autoUploadSession.oneLinerLinux)
+    : (OFFLINE_DIAG_COMMANDS[offlineOsTab] || OFFLINE_DIAG_COMMANDS.windows);
+
   const handleCopyOfflineCommand = async () => {
-    const cmd = OFFLINE_DIAG_COMMANDS[offlineOsTab] || OFFLINE_DIAG_COMMANDS.windows;
+    const cmd = activeGuestCommand;
     try {
       await navigator.clipboard.writeText(cmd);
       setCopiedOfflineCmd(true);
-      toast.success('Copied offline diagnostic command');
+      toast.success(
+        autoUploadSession
+          ? 'Copied auto-upload diagnostic command'
+          : 'Copied offline diagnostic command',
+      );
       setTimeout(() => {
         if (mountedRef.current) setCopiedOfflineCmd(false);
       }, 2000);
@@ -644,6 +733,163 @@ export function DesktopDiagnosticsSection({
       toast.error('Could not copy command', {
         description: 'Clipboard permission was denied. Select and copy the command manually.',
       });
+    }
+  };
+
+  const handleRunGuestDiag = async () => {
+    if (!vmId || guestDiagRunning) return;
+    setGuestDiagRunning(true);
+    setOfflineUploadError(null);
+
+    try {
+      const res = await fetch(
+        `/api/diagnostics/vms/${encodeURIComponent(vmId)}/run-guest-diag`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildAuthHeaders({
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          }),
+          body: JSON.stringify({}),
+        },
+      );
+
+      let payload = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!res.ok) {
+        if (res.status === 422) {
+          const gate = payload?.canaryGate || {};
+          const hits = Number(gate.hitsCount || 0);
+          const categories = Array.isArray(gate.categoriesHit) ? gate.categoriesHit : [];
+          const errObj = {
+            kind: 'canary',
+            title: 'Guest diagnostic blocked by Zero-PII Canary Gate',
+            description:
+              payload?.error ||
+              `The fail-closed privacy scanner detected ${hits || 'one or more'} sensitive pattern hit${hits === 1 ? '' : 's'} in the guest output and rejected it.`,
+            details:
+              categories.length > 0
+                ? `Flagged categories: ${categories.join(', ')}. No sensitive data was stored.`
+                : 'No sensitive data was stored.',
+          };
+          if (mountedRef.current) {
+            setOfflinePanelOpen(true);
+            setOfflineUploadError(errObj);
+          }
+          toast.error(errObj.title, { description: errObj.description });
+          return;
+        }
+
+        const errObj = {
+          kind: res.status === 403 ? 'forbidden' : 'generic',
+          title:
+            res.status === 403
+              ? 'Permission required'
+              : 'Could not run guest diagnostics',
+          description:
+            payload?.error ||
+            payload?.message ||
+            `Request failed with HTTP ${res.status}. Try again.`,
+        };
+        if (mountedRef.current) {
+          setOfflinePanelOpen(true);
+          setOfflineUploadError(errObj);
+        }
+        toast.error(errObj.title, { description: errObj.description });
+        return;
+      }
+
+      if (!mountedRef.current) return;
+
+      if (payload?.mode === 'auto_executed') {
+        setListeningForAutoUpload(false);
+        setAutoUploadSession(null);
+        const checksCount = Number(payload?.checksMergedCount || 0);
+        setOfflineDiagUpload({
+          attached: true,
+          filename: payload?.os
+            ? `HyperBus auto-collected (${payload.os})`
+            : 'HyperBus auto-collected',
+          uploadedAt: new Date().toISOString(),
+          checksCount: Number.isFinite(checksCount) && checksCount > 0 ? checksCount : null,
+        });
+        toast.success(
+          'Guest diagnostics collected & Zero-PII verified — refreshing report…',
+        );
+        runDiagnosticRef.current?.();
+        return;
+      }
+
+      if (payload?.mode === 'console_one_liner') {
+        const nextSession = {
+          oneLinerWin: payload.oneLinerWin || '',
+          oneLinerLinux: payload.oneLinerLinux || '',
+          expiresAt: payload.expiresAt || null,
+          reason:
+            payload.reason || 'HyperBus is currently offline for this desktop',
+          baselineReceivedAt: payload.currentReceivedAt || null,
+          startedAt: Date.now(),
+        };
+        setAutoUploadSession(nextSession);
+        setListeningForAutoUpload(true);
+        setOfflinePanelOpen(true);
+
+        const preferredCmd =
+          offlineOsTab === 'windows'
+            ? nextSession.oneLinerWin
+            : nextSession.oneLinerLinux;
+        let copiedAutomatically = false;
+        if (
+          preferredCmd &&
+          typeof navigator !== 'undefined' &&
+          navigator.clipboard?.writeText
+        ) {
+          try {
+            await navigator.clipboard.writeText(preferredCmd);
+            copiedAutomatically = true;
+            if (mountedRef.current) {
+              setCopiedOfflineCmd(true);
+              setTimeout(() => {
+                if (mountedRef.current) setCopiedOfflineCmd(false);
+              }, 2500);
+            }
+          } catch {
+            // Clipboard permission denied — user can click Copy Auto-Upload Command
+          }
+        }
+
+        toast.info(
+          copiedAutomatically
+            ? 'Auto-upload command copied — paste it into the VM console'
+            : 'Auto-upload command ready — copy and paste it into the VM console',
+          {
+            description:
+              'Single-use 5-minute upload token created. This page will automatically refresh once the guest uploads.',
+          },
+        );
+      }
+    } catch (err) {
+      debug('Run guest diagnostic failed for %s: %o', vmId, err);
+      const errObj = {
+        kind: 'network',
+        title: 'Could not reach diagnostic service',
+        description:
+          err?.message ||
+          'The request failed before completing. Check backend connectivity and retry.',
+      };
+      if (mountedRef.current) {
+        setOfflinePanelOpen(true);
+        setOfflineUploadError(errObj);
+      }
+      toast.error(errObj.title, { description: errObj.description });
+    } finally {
+      if (mountedRef.current) setGuestDiagRunning(false);
     }
   };
 
@@ -1236,11 +1482,11 @@ export function DesktopDiagnosticsSection({
             </div>
           </div>
 
-          {/* PROBLEMAS ENCONTRADOS (ROOT-CAUSE FINDINGS) */}
+          {/* ISSUES FOUND (ROOT-CAUSE FINDINGS) */}
           <div className="studio-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-fg m-0">Problemas Encontrados</h3>
+                <h3 className="text-sm font-bold text-fg m-0">Issues Found</h3>
                 <Badge tone={sortedRootCauses.length > 0 ? 'danger' : 'success'}>
                   {sortedRootCauses.length}
                 </Badge>
@@ -1518,23 +1764,23 @@ export function DesktopDiagnosticsSection({
         </>
       )}
 
-      {/* TIER 3 OFFLINE GUEST DIAGNOSTIC MERGE */}
+      {/* TIER 3 GUEST DIAGNOSTIC MERGE */}
       <div
         className={`studio-card overflow-hidden border ${
           hasHyperBusOffline ? 'border-warning/20' : 'border-border-default'
         }`}
       >
-        <button
-          type="button"
-          onClick={() => setOfflinePanelOpen((open) => !open)}
-          aria-expanded={offlinePanelOpen}
-          className={`w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left transition-colors ${
-            hasHyperBusOffline
-              ? 'bg-warning/10 hover:bg-warning/20'
-              : 'hover:bg-surface-2'
+        <div
+          className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+            hasHyperBusOffline ? 'bg-warning/10' : 'bg-surface-1'
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setOfflinePanelOpen((open) => !open)}
+            aria-expanded={offlinePanelOpen}
+            className="flex flex-1 items-center gap-2.5 min-w-0 text-left hover:opacity-90 transition-opacity"
+          >
             {offlinePanelOpen ? (
               <ChevronDown size={15} className="text-fg-muted shrink-0" />
             ) : (
@@ -1547,7 +1793,7 @@ export function DesktopDiagnosticsSection({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-fg">
-                  Tier 3 Offline Guest Diagnostic Merge
+                  Tier 3 Guest Diagnostic Merge
                 </span>
                 {hasHyperBusOffline && (
                   <Badge tone="warning">HyperBus Offline · Recommended</Badge>
@@ -1555,28 +1801,60 @@ export function DesktopDiagnosticsSection({
                 {offlineGuestDiagAttached && (
                   <Badge tone="info">Offline Guest Diag Attached</Badge>
                 )}
+                {listeningForAutoUpload && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent/10 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+                    Listening for auto-upload…
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-fg-muted m-0 mt-0.5">
                 {hasHyperBusOffline
-                  ? 'HyperBus / virtio-vsock is unreachable (RC-01). Run the offline script inside the VM console and upload its Zero-PII JSON here.'
-                  : 'Collect L5 guest checks manually when HyperBus is unavailable and merge them into the diagnostic bundle.'}
+                  ? 'HyperBus / virtio-vsock is unreachable (RC-01). Run & Auto-Upload to generate a self-uploading console command or upload JSON manually.'
+                  : 'Collect L5 guest checks directly over HyperBus or via a self-uploading console command and merge them into the diagnostic bundle.'}
               </p>
             </div>
-          </div>
+          </button>
 
-          <span className="text-[11px] font-medium text-fg-muted shrink-0">
-            {offlinePanelOpen ? 'Hide' : 'Expand'}
-          </span>
-        </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="primary"
+              size="sm"
+              loading={guestDiagRunning}
+              disabled={!vmId || guestDiagRunning}
+              icon={<Zap size={13} />}
+              onClick={handleRunGuestDiag}
+            >
+              {guestDiagRunning ? 'Running…' : 'Run & Auto-Upload'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setOfflinePanelOpen((open) => !open)}
+            >
+              {offlinePanelOpen ? 'Hide' : 'Expand'}
+            </Button>
+          </div>
+        </div>
 
         {offlinePanelOpen && (
           <div className="border-t border-border-subtle p-5 space-y-4">
             {/* Step 1: 1-line command inside VM console */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-fg">
-                  1. Run inside the VM console
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-fg">
+                    {autoUploadSession
+                      ? '1. Paste this self-uploading command inside the VM console'
+                      : '1. Run inside the VM console'}
+                  </span>
+                  {autoUploadSession && listeningForAutoUpload && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent">
+                      <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+                      Listening for auto-upload…
+                    </span>
+                  )}
+                </div>
                 <div
                   role="group"
                   aria-label="Guest OS diagnostic command"
@@ -1605,17 +1883,46 @@ export function DesktopDiagnosticsSection({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-border-default bg-surface-sunken p-3 flex items-start justify-between gap-3">
+              {autoUploadSession && (
+                <div className="rounded-lg border border-accent/20 bg-accent/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg">
+                  <span className="min-w-0">
+                    <strong className="text-accent">Auto-Upload Ready:</strong>{' '}
+                    {autoUploadSession.reason}. Single-use token expires in 5 minutes and passes the Zero-PII Canary Gate automatically.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListeningForAutoUpload(false);
+                      setAutoUploadSession(null);
+                    }}
+                    className="text-[11px] font-semibold text-fg-muted hover:text-fg underline shrink-0"
+                  >
+                    Reset to manual
+                  </button>
+                </div>
+              )}
+
+              <div
+                className={`rounded-lg border p-3 flex items-start justify-between gap-3 ${
+                  autoUploadSession
+                    ? 'border-accent/20 bg-surface-sunken'
+                    : 'border-border-default bg-surface-sunken'
+                }`}
+              >
                 <code className="font-mono text-[11px] text-fg break-all leading-relaxed select-all">
-                  {OFFLINE_DIAG_COMMANDS[offlineOsTab]}
+                  {activeGuestCommand}
                 </code>
                 <Button
                   size="sm"
-                  variant="secondary"
+                  variant={autoUploadSession ? 'primary' : 'secondary'}
                   icon={copiedOfflineCmd ? <Check size={12} /> : <Copy size={12} />}
                   onClick={handleCopyOfflineCommand}
                 >
-                  {copiedOfflineCmd ? 'Copied' : 'Copy'}
+                  {copiedOfflineCmd
+                    ? 'Copied'
+                    : autoUploadSession
+                      ? 'Copy Auto-Upload Command'
+                      : 'Copy'}
                 </Button>
               </div>
             </div>
