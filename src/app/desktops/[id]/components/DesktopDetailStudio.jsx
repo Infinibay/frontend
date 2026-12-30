@@ -103,6 +103,10 @@ const DesktopLogsDomainSection = dynamic(
   () => import('./DesktopLogsDomainSection').then((m) => m.DesktopLogsDomainSection),
   { ssr: false, loading: () => <SectionSkeleton /> },
 );
+const DesktopDiagnosticsSection = dynamic(
+  () => import('./DesktopDiagnosticsSection').then((m) => m.DesktopDiagnosticsSection),
+  { ssr: false, loading: () => <SectionSkeleton /> },
+);
 
 const CAPTURE_GOLDEN_IMAGE_MUTATION = gql`
   mutation CaptureGoldenImageFromDesktopStudio($input: CaptureGoldenImageFromMachineInput!) {
@@ -148,6 +152,9 @@ const TAB_ALIASES = {
   logs: 'logs',
   'install-logs': 'logs',
   domain: 'logs',
+  diagnostics: 'diagnostics',
+  debug: 'diagnostics',
+  diag: 'diagnostics',
 };
 
 function SectionSkeleton() {
@@ -273,6 +280,7 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
   const [recsCount, setRecsCount] = useState(0);
   const [hwDirty, setHwDirty] = useState(false);
   const [installedAppsCount, setInstalledAppsCount] = useState(null);
+  const [debugModeActive, setDebugModeActive] = useState(false);
 
   const {
     isLoading,
@@ -558,6 +566,12 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
       id: 'logs',
       label: 'Logs & Domain',
       icon: <FileText size={15} />,
+    },
+    {
+      id: 'diagnostics',
+      label: 'Diagnostics',
+      icon: <Stethoscope size={15} />,
+      badge: debugModeActive ? 'Debug' : undefined,
     },
   ];
 
@@ -980,6 +994,16 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setSection('diagnostics');
+                  }}
+                  className="w-full px-3 py-2 text-left flex items-center gap-2 text-fg hover:bg-surface-2"
+                >
+                  <Stethoscope size={13} className="text-accent" /> Run Diagnostics
+                </button>
+                <button
+                  type="button"
                   onClick={handleDiagnoseAndFix}
                   className="w-full px-3 py-2 text-left flex items-center gap-2 text-fg hover:bg-surface-2"
                 >
@@ -1099,7 +1123,7 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
                 {item.badge !== undefined && (
                   <span
                     className={`rounded-full px-1.5 py-px font-mono text-[10px] ${
-                      item.badge === 'Unsaved'
+                      item.badge === 'Unsaved' || item.badge === 'Debug'
                         ? 'bg-warning/20 text-warning'
                         : 'bg-surface-3/80 text-fg-muted'
                     }`}
@@ -1200,6 +1224,15 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
               setupComplete={setupComplete}
               isAdmin={isAdmin}
               onDomainUpdated={reloadVM}
+            />
+          )}
+
+          {section === 'diagnostics' && (
+            <DesktopDiagnosticsSection
+              vm={vm}
+              vmId={vmId}
+              isRunning={isRunning}
+              onDebugModeChange={setDebugModeActive}
             />
           )}
         </div>
