@@ -19,11 +19,16 @@ import {
   Clock,
   Copy,
   Download,
+  FileJson,
   Info,
   Layers,
+  Radio,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Stethoscope,
+  Terminal,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -33,6 +38,13 @@ import { PrivacyInspectorModal } from './PrivacyInspectorModal';
 const debug = createDebugger('frontend:desktop-diagnostics');
 
 const DEBUG_TTL_OPTIONS = [15, 30, 60];
+const MAX_OFFLINE_DIAG_BYTES = 128 * 1024; // 128 KiB
+
+const OFFLINE_DIAG_COMMANDS = {
+  windows:
+    'powershell -ExecutionPolicy Bypass -File "C:\\Program Files\\Infinibay\\infinibay-guest-diag.ps1" -OutFile "$env:USERPROFILE\\Desktop\\guest-diag.json"',
+  linux: 'sudo /opt/infinibay/agent/infinibay-guest-diag.sh --out ~/guest-diag.json',
+};
 
 const PROGRESS_STAGES = [
   { id: 1, label: 'Host & VMM' },
@@ -179,9 +191,22 @@ export function DesktopDiagnosticsSection({
   isRunning,
   onDebugModeChange,
 }) {
-  // Probe options (both ON by default)
+  // Probe options (all ON by default)
   const [includeHeadlessProbe, setIncludeHeadlessProbe] = useState(true);
   const [includeGuestProbe, setIncludeGuestProbe] = useState(true);
+  const [includeActiveProbes, setIncludeActiveProbes] = useState(true);
+
+  // Tier 3 Offline Guest Diagnostic Merge state
+  const defaultOfflineOs = String(vm?.os || '').toUpperCase().includes('WIN')
+    ? 'windows'
+    : 'linux';
+  const [offlinePanelOpen, setOfflinePanelOpen] = useState(false);
+  const [offlineOsTab, setOfflineOsTab] = useState(defaultOfflineOs);
+  const [copiedOfflineCmd, setCopiedOfflineCmd] = useState(false);
+  const [offlineUploading, setOfflineUploading] = useState(false);
+  const [offlineUploadError, setOfflineUploadError] = useState(null);
+  const [offlineDiagUpload, setOfflineDiagUpload] = useState(null);
+  const offlineFileInputRef = useRef(null);
 
   // Bounded Debug Mode state
   const [debugMode, setDebugMode] = useState({
@@ -396,6 +421,7 @@ export function DesktopDiagnosticsSection({
           body: JSON.stringify({
             includeHeadlessProbe,
             includeGuestProbe,
+            includeActiveProbes,
           }),
         },
       );
@@ -604,6 +630,166 @@ export function DesktopDiagnosticsSection({
     }
   };
 
+  const handleCopyOfflineCommand = async () => {
+    const cmd = OFFLINE_DIAG_COMMANDS[offlineOsTab] || OFFLINE_DIAG_COMMANDS.windows;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedOfflineCmd(true);
+      toast.success('Copied offline diagnostic command');
+      setTimeout(() => {
+        if (mountedRef.current) setCopiedOfflineCmd(false);
+      }, 2000);
+    } catch (err) {
+      debug('Failed to copy offline guest diagnostic command: %o', err);
+      toast.error('Could not copy command', {
+        description: 'Clipboard permission was denied. Select and copy the command manually.',
+      });
+    }
+  };
+
+  const handleOfflineDiagFileChange = async (e) => {
+    const file = e?.target?.files?.[0];
+    if (e?.target) {
+      e.target.value = '';
+    }
+    if (!file || !vmId || offlineUploading) return;
+
+    setOfflineUploadError(null);
+
+    const lowerName = String(file.name || '').toLowerCase();
+    if (!lowerName.endsWith('.json') && file.type !== 'application/json') {
+      const errObj = {
+        kind: 'validation',
+        title: 'Unsupported file format',
+        description: 'Select the .json output produced by infinibay-guest-diag.ps1 or infinibay-guest-diag.sh.',
+      };
+      setOfflineUploadError(errObj);
+      toast.error(errObj.title, { description: errObj.description });
+      return;
+    }
+
+    if (file.size <= 0 || file.size > MAX_OFFLINE_DIAG_BYTES) {
+      const errObj = {
+        kind: 'validation',
+        title: 'File exceeds 128 KiB limit',
+        description: `Selected file is ${formatBytes(file.size)}. Offline guest diagnostic payloads are capped at 128 KiB to enforce bounded Zero-PII telemetry.`,
+      };
+      setOfflineUploadError(errObj);
+      toast.error(errObj.title, { description: errObj.description });
+      return;
+    }
+
+    let parsedJson = null;
+    try {
+      const rawText = await file.text();
+      parsedJson = JSON.parse(rawText);
+      if (!parsedJson || typeof parsedJson !== 'object' || Array.isArray(parsedJson)) {
+        throw new Error('Root JSON value must be an object.');
+      }
+    } catch (parseErr) {
+      debug('Invalid offline guest diagnostic JSON (%s): %o', file.name, parseErr);
+      const errObj = {
+        kind: 'validation',
+        title: 'Invalid JSON file',
+        description:
+          'Could not parse the selected file as a JSON object. Verify it is the unmodified output from the offline guest diagnostic script.',
+      };
+      setOfflineUploadError(errObj);
+      toast.error(errObj.title, { description: errObj.description });
+      return;
+    }
+
+    setOfflineUploading(true);
+    try {
+      const res = await fetch(
+        `/api/diagnostics/vms/${encodeURIComponent(vmId)}/offline-guest-diag`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildAuthHeaders({
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          }),
+          body: JSON.stringify(parsedJson),
+        },
+      );
+
+      let payload = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!res.ok) {
+        if (res.status === 422) {
+          const gate = payload?.canaryGate || {};
+          const hits = Number(gate.hitsCount || 0);
+          const categories = Array.isArray(gate.categoriesHit) ? gate.categoriesHit : [];
+          const errObj = {
+            kind: 'canary',
+            title: 'Offline guest diagnostic blocked by Zero-PII Canary Gate',
+            description:
+              payload?.error ||
+              `The fail-closed privacy scanner detected ${hits || 'one or more'} sensitive pattern hit${hits === 1 ? '' : 's'} in the uploaded file and rejected it.`,
+            details:
+              categories.length > 0
+                ? `Flagged categories: ${categories.join(', ')}. Re-run the official guest diagnostic script without adding custom logs or personal paths.`
+                : 'Re-run the official guest diagnostic script without adding custom logs or personal paths.',
+          };
+          if (mountedRef.current) setOfflineUploadError(errObj);
+          toast.error(errObj.title, { description: errObj.description });
+          return;
+        }
+
+        const errObj = {
+          kind: res.status === 403 ? 'forbidden' : 'generic',
+          title:
+            res.status === 403
+              ? 'Permission required'
+              : 'Could not attach offline guest diagnostic',
+          description:
+            payload?.error ||
+            payload?.message ||
+            `Upload failed with HTTP ${res.status}. Verify the JSON matches the guest diagnostic schema and try again.`,
+        };
+        if (mountedRef.current) setOfflineUploadError(errObj);
+        toast.error(errObj.title, { description: errObj.description });
+        return;
+      }
+
+      if (!mountedRef.current) return;
+      const checksCount = Number(
+        payload?.checksCount ??
+          (Array.isArray(payload?.checks) ? payload.checks.length : 0),
+      );
+      setOfflineDiagUpload({
+        attached: true,
+        filename: file.name,
+        uploadedAt: new Date().toISOString(),
+        checksCount: Number.isFinite(checksCount) && checksCount > 0 ? checksCount : null,
+      });
+      setOfflineUploadError(null);
+      toast.success('Offline guest diagnostic attached', {
+        description:
+          'Zero-PII guest data verified and staged. Re-run diagnostic to merge it into the report and bundle.',
+      });
+    } catch (err) {
+      debug('Offline guest diagnostic upload failed for %s: %o', vmId, err);
+      const errObj = {
+        kind: 'network',
+        title: 'Could not upload offline guest diagnostic',
+        description:
+          err?.message ||
+          'The upload request could not reach the diagnostic service. Check backend connectivity and retry.',
+      };
+      if (mountedRef.current) setOfflineUploadError(errObj);
+      toast.error(errObj.title, { description: errObj.description });
+    } finally {
+      if (mountedRef.current) setOfflineUploading(false);
+    }
+  };
+
   const sortedRootCauses = useMemo(() => {
     const list = Array.isArray(report?.rootCauses) ? [...report.rootCauses] : [];
     return list.sort((a, b) => {
@@ -616,6 +802,45 @@ export function DesktopDiagnosticsSection({
   const layers = useMemo(
     () => (Array.isArray(report?.layers) ? report.layers : []),
     [report],
+  );
+
+  const hasHyperBusOffline = useMemo(() => {
+    if (!report) return false;
+    if (
+      sortedRootCauses.some(
+        (rc) => String(rc?.id || rc?.rule_id || '').toUpperCase() === 'RC-01',
+      )
+    ) {
+      return true;
+    }
+    for (const layer of layers) {
+      const checks = Array.isArray(layer?.checks) ? layer.checks : [];
+      for (const chk of checks) {
+        const id = String(chk?.id || '').toUpperCase();
+        const st = String(chk?.status || '').toLowerCase();
+        if (
+          (id === 'L2-VSOCK-01' ||
+            id === 'L5-HB-01' ||
+            id === 'L5-HB-02' ||
+            id === 'L5-WIN-01') &&
+          st === 'fail'
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }, [report, sortedRootCauses, layers]);
+
+  useEffect(() => {
+    if (hasHyperBusOffline) {
+      setOfflinePanelOpen(true);
+    }
+  }, [hasHyperBusOffline]);
+
+  const clientSnapshotAttached = Boolean(report?.clientSnapshotPresent);
+  const offlineGuestDiagAttached = Boolean(
+    report?.offlineGuestDiagPresent || offlineDiagUpload?.attached,
   );
 
   const allLayersExpanded = useMemo(
@@ -658,6 +883,16 @@ export function DesktopDiagnosticsSection({
                 <ShieldCheck size={12} />
                 Zero-PII Verified
               </span>
+              {clientSnapshotAttached && (
+                <Badge tone="info" icon={<Radio size={11} />}>
+                  Client Telemetry Attached
+                </Badge>
+              )}
+              {offlineGuestDiagAttached && (
+                <Badge tone="info" icon={<FileJson size={11} />}>
+                  Offline Guest Diag Attached
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-fg-muted m-0">
               Inspect all 6 workstation layers for {vm?.name || 'this desktop'} and export a sanitized, privacy-audited support archive.
@@ -764,6 +999,18 @@ export function DesktopDiagnosticsSection({
                   className="h-3.5 w-3.5 rounded border-border-default accent-accent"
                 />
                 <span>In-Guest Service Probe (HyperBus)</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-fg cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeActiveProbes}
+                  disabled={running}
+                  onChange={(e) => setIncludeActiveProbes(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-border-default accent-accent"
+                />
+                <span>
+                  Active GPU &amp; Encoder Probe (<code className="font-mono text-[11px] text-fg-muted">__diag_ephemeral__</code>)
+                </span>
               </label>
             </div>
             {!isRunning && (
@@ -918,6 +1165,16 @@ export function DesktopDiagnosticsSection({
                         {report.nodeAlias ? ` @ ${report.nodeAlias}` : ''}
                       </span>
                     ) : null}
+                    {clientSnapshotAttached && (
+                      <Badge tone="info" icon={<Radio size={11} />}>
+                        Client Telemetry Attached
+                      </Badge>
+                    )}
+                    {offlineGuestDiagAttached && (
+                      <Badge tone="info" icon={<FileJson size={11} />}>
+                        Offline Guest Diag Attached
+                      </Badge>
+                    )}
                   </div>
 
                   {/* Metrics strip */}
@@ -1260,6 +1517,200 @@ export function DesktopDiagnosticsSection({
           </div>
         </>
       )}
+
+      {/* TIER 3 OFFLINE GUEST DIAGNOSTIC MERGE */}
+      <div
+        className={`studio-card overflow-hidden border ${
+          hasHyperBusOffline ? 'border-warning/20' : 'border-border-default'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setOfflinePanelOpen((open) => !open)}
+          aria-expanded={offlinePanelOpen}
+          className={`w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left transition-colors ${
+            hasHyperBusOffline
+              ? 'bg-warning/10 hover:bg-warning/20'
+              : 'hover:bg-surface-2'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {offlinePanelOpen ? (
+              <ChevronDown size={15} className="text-fg-muted shrink-0" />
+            ) : (
+              <ChevronRight size={15} className="text-fg-muted shrink-0" />
+            )}
+            <Terminal
+              size={15}
+              className={hasHyperBusOffline ? 'text-warning shrink-0' : 'text-accent shrink-0'}
+            />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-fg">
+                  Tier 3 Offline Guest Diagnostic Merge
+                </span>
+                {hasHyperBusOffline && (
+                  <Badge tone="warning">HyperBus Offline · Recommended</Badge>
+                )}
+                {offlineGuestDiagAttached && (
+                  <Badge tone="info">Offline Guest Diag Attached</Badge>
+                )}
+              </div>
+              <p className="text-[11px] text-fg-muted m-0 mt-0.5">
+                {hasHyperBusOffline
+                  ? 'HyperBus / virtio-vsock is unreachable (RC-01). Run the offline script inside the VM console and upload its Zero-PII JSON here.'
+                  : 'Collect L5 guest checks manually when HyperBus is unavailable and merge them into the diagnostic bundle.'}
+              </p>
+            </div>
+          </div>
+
+          <span className="text-[11px] font-medium text-fg-muted shrink-0">
+            {offlinePanelOpen ? 'Hide' : 'Expand'}
+          </span>
+        </button>
+
+        {offlinePanelOpen && (
+          <div className="border-t border-border-subtle p-5 space-y-4">
+            {/* Step 1: 1-line command inside VM console */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-fg">
+                  1. Run inside the VM console
+                </span>
+                <div
+                  role="group"
+                  aria-label="Guest OS diagnostic command"
+                  className="inline-flex items-center rounded-lg border border-border-default bg-surface-raised p-0.5 gap-0.5"
+                >
+                  {[
+                    { id: 'windows', label: 'Windows (PowerShell)' },
+                    { id: 'linux', label: 'Linux (Shell)' },
+                  ].map((tab) => {
+                    const active = offlineOsTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setOfflineOsTab(tab.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-accent/10 text-accent border border-accent/20'
+                            : 'text-fg-muted hover:text-fg border border-transparent'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border-default bg-surface-sunken p-3 flex items-start justify-between gap-3">
+                <code className="font-mono text-[11px] text-fg break-all leading-relaxed select-all">
+                  {OFFLINE_DIAG_COMMANDS[offlineOsTab]}
+                </code>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={copiedOfflineCmd ? <Check size={12} /> : <Copy size={12} />}
+                  onClick={handleCopyOfflineCommand}
+                >
+                  {copiedOfflineCmd ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
+
+            {/* Step 2: Upload .json (max 128 KiB) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-fg">
+                    2. Upload the generated Zero-PII JSON
+                  </div>
+                  <p className="text-[11px] text-fg-muted m-0">
+                    Accepts <code className="font-mono">.json</code> up to 128 KiB. Every upload passes through the server-side Zero-PII Canary Gate.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={offlineFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleOfflineDiagFileChange}
+                    className="sr-only"
+                    aria-label="Upload offline guest diagnostic JSON file"
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={offlineUploading}
+                    disabled={!vmId || offlineUploading}
+                    icon={<Upload size={13} />}
+                    onClick={() => offlineFileInputRef.current?.click()}
+                  >
+                    {offlineUploading ? 'Validating & Uploading…' : 'Upload Guest Diag (.json)'}
+                  </Button>
+                </div>
+              </div>
+
+              {offlineUploadError && (
+                <Alert
+                  tone="danger"
+                  icon={
+                    offlineUploadError.kind === 'canary' ? (
+                      <ShieldAlert size={16} />
+                    ) : (
+                      <AlertTriangle size={16} />
+                    )
+                  }
+                  title={offlineUploadError.title}
+                >
+                  <div className="space-y-1 text-xs">
+                    <p className="m-0">{offlineUploadError.description}</p>
+                    {offlineUploadError.details ? (
+                      <p className="m-0 text-fg-muted">{offlineUploadError.details}</p>
+                    ) : null}
+                  </div>
+                </Alert>
+              )}
+
+              {offlineDiagUpload?.attached && (
+                <div className="rounded-lg border border-success/20 bg-success/10 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <CheckCircle2 size={15} className="text-success shrink-0 mt-0.5" />
+                    <div className="min-w-0 text-xs">
+                      <div className="font-semibold text-fg">
+                        Offline guest diagnostic staged
+                        {offlineDiagUpload.filename ? (
+                          <span className="font-mono text-[11px] text-fg-muted ml-1.5">
+                            ({offlineDiagUpload.filename})
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-fg-muted m-0 mt-0.5">
+                        {offlineDiagUpload.checksCount
+                          ? `${offlineDiagUpload.checksCount} guest check(s) passed Zero-PII Canary Gate. Re-run to correlate and include in the bundle.`
+                          : 'Passed Zero-PII Canary Gate. Re-run the diagnostic to correlate and include in the support bundle.'}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={running}
+                    disabled={!vmId || running}
+                    icon={<RefreshCw size={13} />}
+                    onClick={handleRunDiagnostic}
+                  >
+                    Re-run Diagnostic with Merged Guest Data
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* 10-SECOND PRE-DOWNLOAD PRIVACY INSPECTOR MODAL */}
       <PrivacyInspectorModal

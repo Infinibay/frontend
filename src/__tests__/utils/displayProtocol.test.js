@@ -134,10 +134,16 @@ describe('displayProtocol', () => {
   });
 
   describe('redactConnectionUri', () => {
-    it('redacts tickets in canonical and legacy URIs', () => {
+    it('redacts tickets and tokens in canonical, stream, and legacy URIs', () => {
       expect(
         redactConnectionUri('infinibay://connect?host=gpu.local&ticket=secret123&vm=1')
       ).toBe('infinibay://connect?host=gpu.local&ticket=[REDACTED]&vm=1');
+      expect(
+        redactConnectionUri('wss://api.example.com/api/machines/vm-1/stream?width=1280&token=jwt.secret.sig')
+      ).toBe('wss://api.example.com/api/machines/vm-1/stream?width=1280&token=[REDACTED]');
+      expect(
+        redactConnectionUri('https://api.example.com/connect?token=tok_abc&ticket=tkt_xyz#frag')
+      ).toBe('https://api.example.com/connect?token=[REDACTED]&ticket=[REDACTED]#frag');
       expect(redactConnectionUri('infinigpu://secret123@gpu.local:9443/vm1')).toBe(
         'infinigpu://[REDACTED]@gpu.local:9443/vm1'
       );

@@ -197,7 +197,7 @@ export const parseInfinigpuUrl = (url) => {
 export const redactConnectionUri = (url) => {
   if (!url || typeof url !== 'string') return '';
   return url
-    .replace(/([?&]ticket=)[^&#\s]+/gi, '$1[REDACTED]')
+    .replace(/([?&](?:ticket|token)=)[^&#\s]+/gi, '$1[REDACTED]')
     .replace(/(infinigpu:\/\/)[^@\s/]+@/gi, '$1[REDACTED]@')
     .replace(/(\/infinigpu\/session\/)[^/?#\s]+/gi, '$1[REDACTED]');
 };

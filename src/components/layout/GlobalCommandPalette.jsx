@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useDispatch, useSelector } from 'react-redux';
 import { CommandPalette } from '@infinibay/harbor';
 import {
@@ -26,6 +26,7 @@ import {
   KeyRound,
   Terminal,
   Sparkles,
+  Stethoscope,
   Download,
   HardDrive,
   Sun,
@@ -39,6 +40,7 @@ import { useAppTheme } from '@/contexts/ThemeProvider';
 import { setThemePreference } from '@/state/slices/appSettings';
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'infinibay:open-command-palette';
+export const OPEN_DESKTOP_DIAGNOSTICS_EVENT = 'infinibay:open-desktop-diagnostics';
 
 export function openCommandPalette() {
   if (typeof window !== 'undefined') {
@@ -75,6 +77,7 @@ const COMMAND_PATHS = {
 
 export function GlobalCommandPalette() {
   const router = useRouter();
+  const pathname = usePathname() || '';
   const dispatch = useDispatch();
   const { resolvedTheme, setTheme } = useAppTheme();
   const [open, setOpen] = useState(false);
@@ -124,16 +127,55 @@ export function GlobalCommandPalette() {
   const handleLogout = useCallback(async () => {
     setOpen(false);
     await auth.logout();
-    window.location.href = '/auth/sign-in';
-  }, []);
+    router.replace('/auth/sign-in');
+  }, [router]);
 
   const handleReload = useCallback(() => {
     setOpen(false);
     if (typeof window !== 'undefined') window.location.reload();
   }, []);
 
-  const quickActionCommands = useMemo(
-    () => [
+  const desktopDetailBasePath = useMemo(() => {
+    const direct = pathname.match(/^\/desktops\/([^/]+)\/?$/);
+    if (direct && direct[1] !== 'new') {
+      return `/desktops/${direct[1]}`;
+    }
+    const scoped = pathname.match(/^\/departments\/([^/]+)\/desktops\/([^/]+)\/?$/);
+    if (scoped && scoped[2] !== 'new') {
+      return `/departments/${scoped[1]}/desktops/${scoped[2]}`;
+    }
+    return null;
+  }, [pathname]);
+
+  const quickActionCommands = useMemo(() => {
+    const actions = [];
+    if (desktopDetailBasePath) {
+      actions.push({
+        id: 'action-open-desktop-diagnostics',
+        label: 'Open Desktop Diagnostics',
+        description: 'Inspect all 6 layers, toggle Debug Mode, or export a Zero-PII support bundle',
+        section: 'Quick Actions',
+        icon: <Stethoscope size={14} />,
+        keywords: [
+          'diagnostics',
+          'debug',
+          'bundle',
+          'troubleshoot',
+          'health',
+          'logs',
+          'zero-pii',
+          'support',
+        ],
+        path: desktopDetailBasePath,
+        action: () => {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(OPEN_DESKTOP_DIAGNOSTICS_EVENT));
+          }
+          go(`${desktopDetailBasePath}?tab=diagnostics`);
+        },
+      });
+    }
+    actions.push(
       {
         id: 'action-new-desktop',
         label: 'New Desktop',
@@ -179,9 +221,9 @@ export function GlobalCommandPalette() {
         keywords: ['alerts', 'recommendations', 'notifications', 'warnings', 'health', 'issues'],
         action: () => go('/notification'),
       },
-    ],
-    [go],
-  );
+    );
+    return actions;
+  }, [desktopDetailBasePath, go]);
 
   const resourceCommands = useMemo(() => {
     const out = [];

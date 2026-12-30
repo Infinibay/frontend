@@ -6,6 +6,7 @@ import { configureStore } from '@reduxjs/toolkit';
 
 const {
   pushMock,
+  pathnameMock,
   toastMock,
   authMock,
   useSysResMock,
@@ -14,6 +15,7 @@ const {
   useMyPermsMock,
 } = vi.hoisted(() => ({
   pushMock: vi.fn(),
+  pathnameMock: vi.fn(() => '/overview'),
   toastMock: { success: vi.fn(), error: vi.fn() },
   authMock: {
     fetchFeatureFlags: vi.fn().mockResolvedValue([]),
@@ -28,6 +30,7 @@ const {
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
+  usePathname: () => pathnameMock(),
 }));
 
 vi.mock('sonner', () => ({ toast: toastMock }));
@@ -185,6 +188,7 @@ describe('components/recommendations/RecommendationCard', () => {
 describe('components/layout/GlobalCommandPalette', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pathnameMock.mockReturnValue('/overview');
     window.matchMedia = vi.fn().mockReturnValue({
       matches: true,
       addEventListener: vi.fn(),
@@ -235,5 +239,46 @@ describe('components/layout/GlobalCommandPalette', () => {
     expect(screen.queryByText('New Desktop')).toBeNull();
     expect(screen.queryByText('Go to Settings & Themes')).toBeNull();
     expect(screen.queryByText('Go to Users')).toBeNull();
+    expect(screen.queryByText('Open Desktop Diagnostics')).toBeNull();
+  });
+
+  it('exposes Open Desktop Diagnostics when viewing a desktop route', () => {
+    pathnameMock.mockReturnValue('/desktops/vm-42');
+    useMyPermsMock.mockReturnValue({
+      data: { myPermissions: { allowedResources: ['workspace', 'desktops'] } },
+    });
+
+    const store = configureStore({
+      reducer: {
+        appSettings: appSettingsReducer,
+        vms: vmsReducer,
+        departments: departmentsReducer,
+        templates: templatesReducer,
+        users: usersReducer,
+      },
+      preloadedState: {
+        vms: { items: [], pendingActions: {}, loading: {}, error: {}, connectionStatus: {} },
+        departments: { items: [], loading: {}, error: {} },
+        templates: { items: [], loading: {}, error: {} },
+        users: { items: [], loading: {}, error: {} },
+      },
+    });
+
+    render(
+      <Provider store={store}>
+        <ThemeProvider defaultTheme="dark">
+          <GlobalCommandPalette />
+        </ThemeProvider>
+      </Provider>,
+    );
+
+    act(() => {
+      openCommandPalette();
+    });
+
+    const diagAction = screen.getByText('Open Desktop Diagnostics');
+    expect(diagAction).toBeInTheDocument();
+    fireEvent.click(diagAction);
+    expect(pushMock).toHaveBeenCalledWith('/desktops/vm-42?tab=diagnostics');
   });
 });

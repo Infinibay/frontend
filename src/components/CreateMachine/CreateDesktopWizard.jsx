@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bug,
   Building2,
   Check,
   CheckCircle2,
@@ -70,6 +71,17 @@ import { createDebugger } from '@/utils/debug';
 import { extractActionError } from '@/app/desktops/hooks/desktopNormalizer';
 
 const debug = createDebugger('frontend:components:create-desktop-wizard');
+
+function buildDiagnosticsAuthHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const token = window.localStorage.getItem('token');
+    if (token) {
+      headers.Authorization = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
 
 const STEPS = [
   { id: 0, label: 'Source & OS' },
@@ -257,6 +269,7 @@ export function CreateDesktopWizard({
   const [showStartupScripts, setShowStartupScripts] = useState(false);
   const [selectedScripts, setSelectedScripts] = useState([]); // [{ scriptId, inputValues }]
   const [autopilotBackup, setAutopilotBackup] = useState(true);
+  const [enableDebugOnFirstBoot, setEnableDebugOnFirstBoot] = useState(false);
 
   // Script input configuration modal
   const [configuringScript, setConfiguringScript] = useState(null);
@@ -677,6 +690,47 @@ export function CreateDesktopWizard({
         } catch (backupErr) {
           debug.warn('backup', 'Desktop created, but Autopilot backup schedule failed', backupErr);
         }
+      }
+
+      // Enable bounded Diagnostic Mode on first boot (non-blocking — never delays creation)
+      if (created?.id && enableDebugOnFirstBoot) {
+        const newMachineId = created.id;
+        void fetch(
+          `/api/diagnostics/vms/${encodeURIComponent(newMachineId)}/debug-mode`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: buildDiagnosticsAuthHeaders({
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            }),
+            body: JSON.stringify({ enabled: true, ttlMinutes: 30 }),
+          },
+        )
+          .then(async (res) => {
+            if (!res.ok) {
+              let serverMsg = '';
+              try {
+                const errBody = await res.json();
+                serverMsg = errBody?.error || errBody?.message || '';
+              } catch {
+                // Ignore non-JSON body
+              }
+              throw new Error(serverMsg || `HTTP ${res.status}`);
+            }
+          })
+          .catch((diagErr) => {
+            debug.warn(
+              'debug-mode',
+              'Desktop created, but first-boot Diagnostic Mode could not be enabled',
+              diagErr,
+            );
+            toast.warning('First-boot Diagnostic Mode not enabled', {
+              description:
+                diagErr?.message ||
+                'Desktop was created normally. You can enable Bounded Debug Mode from its Diagnostics tab.',
+            });
+          });
       }
 
       dispatch(fetchVms());
@@ -1628,6 +1682,32 @@ export function CreateDesktopWizard({
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* Creation-time Bounded Diagnostic Mode */}
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border-default bg-surface-1 p-3.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Bug size={16} className="text-accent shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-fg">
+                    Enable Diagnostic Mode on first boot (30 min)
+                  </div>
+                  <div className="text-[11px] text-fg-muted mt-0.5">
+                    Captures bounded Zero-PII traces across Hyperion, Helios, and InfiniGPU for 30 minutes after launch
+                  </div>
+                </div>
+              </div>
+              <Switch
+                size="sm"
+                checked={enableDebugOnFirstBoot}
+                disabled={submitting}
+                onChange={(e) =>
+                  setEnableDebugOnFirstBoot(
+                    typeof e === 'boolean' ? e : Boolean(e?.target?.checked),
+                  )
+                }
+                aria-label="Enable Diagnostic Mode on first boot (30 min)"
+              />
             </div>
           </div>
         )}

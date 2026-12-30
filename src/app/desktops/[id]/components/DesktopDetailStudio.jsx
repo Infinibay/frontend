@@ -249,6 +249,14 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
     if (mapped) setSection(mapped);
   }, [initialTabParam]);
 
+  useEffect(() => {
+    const onOpenDiagnostics = () => setSection('diagnostics');
+    window.addEventListener('infinibay:open-desktop-diagnostics', onOpenDiagnostics);
+    return () => {
+      window.removeEventListener('infinibay:open-desktop-diagnostics', onOpenDiagnostics);
+    };
+  }, []);
+
   // Inline rename state
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');

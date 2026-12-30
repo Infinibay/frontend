@@ -10,7 +10,9 @@ import {
   Maximize2,
   Minimize2,
   RefreshCw,
+  Stethoscope,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { getBackendBaseUrl } from '@/lib/backendUrl';
 import { createDebugger } from '@/utils/debug';
 
@@ -139,6 +141,27 @@ const CODE_TO_XT_SCANCODE = {
   ContextMenu: 0xdd,
 };
 
+function buildAuthHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const token = window.localStorage.getItem('token')?.trim();
+    if (token) {
+      headers.Authorization = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
+
+function computePercentile(samples, percentile) {
+  if (!Array.isArray(samples) || samples.length === 0) return 0;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil(sorted.length * percentile) - 1),
+  );
+  return Math.round(sorted[idx] * 10) / 10;
+}
+
 function clampEven(value, min, max) {
   const clamped = Math.min(max, Math.max(min, Math.round(value)));
   return clamped & ~1;
@@ -192,6 +215,11 @@ export function WebCodecsViewer({
   const rawImageDataRef = useRef(null);
   const fbSizeRef = useRef({ width: 1280, height: 720 });
   const frameCountRef = useRef(0);
+  const lastFpsRef = useRef(0);
+  const pFrameDropsRef = useRef(0);
+  const decodeStartTimesRef = useRef(new Map());
+  const decodeDurationsMsRef = useRef([]);
+  const rttMsRef = useRef(null);
   const pressedKeysRef = useRef(new Set());
   const lastResizeSentRef = useRef({ width: 0, height: 0 });
   const statusRef = useRef('connecting');
@@ -204,6 +232,7 @@ export function WebCodecsViewer({
   const [liveFps, setLiveFps] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [reconnectNonce, setReconnectNonce] = useState(0);
+  const [sendingDiagnostics, setSendingDiagnostics] = useState(false);
 
   useEffect(() => {
     statusRef.current = status;
@@ -241,7 +270,9 @@ export function WebCodecsViewer({
   useEffect(() => {
     if (!supported) return undefined;
     const timer = setInterval(() => {
-      setLiveFps(frameCountRef.current);
+      const fps = frameCountRef.current;
+      lastFpsRef.current = fps;
+      setLiveFps(fps);
       frameCountRef.current = 0;
     }, 1000);
     return () => clearInterval(timer);
@@ -270,6 +301,11 @@ export function WebCodecsViewer({
     setStatus('connecting');
     setErrorMessage(null);
     frameCountRef.current = 0;
+    lastFpsRef.current = 0;
+    pFrameDropsRef.current = 0;
+    decodeStartTimesRef.current.clear();
+    decodeDurationsMsRef.current = [];
+    rttMsRef.current = null;
     setLiveFps(0);
     awaitingKeyframeRef.current = true;
     activeCodecRef.current = null;
@@ -305,6 +341,14 @@ export function WebCodecsViewer({
         const ctx = canvas.getContext('2d', { alpha: false });
         if (ctx) {
           ctx.drawImage(frame, 0, 0);
+        }
+        const startedAt = decodeStartTimesRef.current.get(frame.timestamp);
+        if (startedAt != null) {
+          decodeStartTimesRef.current.delete(frame.timestamp);
+          const elapsed = Math.max(0, performance.now() - startedAt);
+          const samples = decodeDurationsMsRef.current;
+          samples.push(elapsed);
+          if (samples.length > 120) samples.shift();
         }
         frameCountRef.current += 1;
       } finally {
@@ -385,9 +429,15 @@ export function WebCodecsViewer({
     const initialH = stageRect && stageRect.height >= 240 ? stageRect.height : 720;
     const url = buildStreamUrl(machineId, initialW, initialH);
 
+    const wsConnectStartMs = performance.now();
     const ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     wsRef.current = ws;
+
+    ws.onopen = () => {
+      if (disposed) return;
+      rttMsRef.current = Math.max(0, performance.now() - wsConnectStartMs);
+    };
 
     ws.onmessage = (event) => {
       if (disposed) return;
@@ -445,6 +495,7 @@ export function WebCodecsViewer({
 
       // Drop stale delta frames if the decoder queue backs up; resync on next keyframe
       if (!isKeyframe && decoder.decodeQueueSize > 3) {
+        pFrameDropsRef.current += 1;
         awaitingKeyframeRef.current = true;
         return;
       }
@@ -454,6 +505,11 @@ export function WebCodecsViewer({
       }
 
       try {
+        if (decodeStartTimesRef.current.size >= 64) {
+          const oldestKey = decodeStartTimesRef.current.keys().next().value;
+          decodeStartTimesRef.current.delete(oldestKey);
+        }
+        decodeStartTimesRef.current.set(timestampUs, performance.now());
         decoder.decode(
           new window.EncodedVideoChunk({
             type: isKeyframe ? 'key' : 'delta',
@@ -462,6 +518,8 @@ export function WebCodecsViewer({
           })
         );
       } catch (err) {
+        decodeStartTimesRef.current.delete(timestampUs);
+        if (!isKeyframe) pFrameDropsRef.current += 1;
         debug.error('decode', 'Failed to queue EncodedVideoChunk', { error: err?.message });
         awaitingKeyframeRef.current = true;
       }
@@ -621,6 +679,81 @@ export function WebCodecsViewer({
     }
   }, []);
 
+  const handleSendDiagnostics = useCallback(async () => {
+    if (!machineId || sendingDiagnostics) return;
+    setSendingDiagnostics(true);
+    try {
+      const decoderBackend =
+        activeCodecRef.current === CODEC_RAW_BGRA
+          ? 'raw_bgra'
+          : decoderRef.current
+            ? 'webcodecs'
+            : 'none';
+      const navRtt =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.connection?.rtt === 'number' &&
+        navigator.connection.rtt > 0
+          ? navigator.connection.rtt
+          : null;
+      const rttP50Ms =
+        rttMsRef.current != null
+          ? Math.round(rttMsRef.current * 10) / 10
+          : navRtt != null
+            ? navRtt
+            : 0;
+      const decodeP95Ms = computePercentile(decodeDurationsMsRef.current, 0.95);
+
+      const snapshot = {
+        client_type: 'webcodecs',
+        decoder_backend: decoderBackend,
+        rtt_p50_ms: rttP50Ms,
+        fps: lastFpsRef.current,
+        p_frame_drops: pFrameDropsRef.current,
+        audio_underruns: 0,
+        decode_p95_ms: decodeP95Ms,
+      };
+
+      const res = await fetch(
+        `/api/diagnostics/vms/${encodeURIComponent(machineId)}/client-snapshot`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildAuthHeaders({
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          }),
+          body: JSON.stringify(snapshot),
+        },
+      );
+
+      if (!res.ok) {
+        let serverMsg = '';
+        try {
+          const body = await res.json();
+          serverMsg = body?.error || body?.message || '';
+        } catch {
+          // Ignore non-JSON body
+        }
+        throw new Error(serverMsg || `HTTP ${res.status}`);
+      }
+
+      toast.success('Zero-PII client telemetry attached for 10 min', {
+        description: `${snapshot.fps} fps · ${snapshot.decoder_backend} · decode p95 ${snapshot.decode_p95_ms} ms`,
+      });
+    } catch (err) {
+      debug.warn('diagnostics', 'Failed to upload WebCodecs client telemetry snapshot', {
+        machineId,
+        error: err?.message,
+      });
+      toast.error('Could not send client diagnostics', {
+        description:
+          err?.message || 'Unable to attach client telemetry right now. Try again in a moment.',
+      });
+    } finally {
+      setSendingDiagnostics(false);
+    }
+  }, [machineId, sendingDiagnostics]);
+
   const statusMeta = resolveStatusMeta(status);
   const resolutionLabel =
     streamInfo.width > 0 && streamInfo.height > 0
@@ -749,6 +882,16 @@ export function WebCodecsViewer({
               Download native app
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Stethoscope size={13} />}
+            loading={sendingDiagnostics}
+            disabled={!machineId || sendingDiagnostics}
+            onClick={handleSendDiagnostics}
+          >
+            Send Diagnostics
+          </Button>
           <Button
             size="sm"
             variant="ghost"
