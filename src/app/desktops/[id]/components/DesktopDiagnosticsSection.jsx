@@ -10,6 +10,7 @@ import {
   Switch,
 } from '@infinibay/harbor';
 import {
+  Activity,
   AlertTriangle,
   Bug,
   Check,
@@ -20,6 +21,7 @@ import {
   Copy,
   Download,
   FileJson,
+  Gauge,
   Info,
   Layers,
   Radio,
@@ -158,6 +160,50 @@ function statusDotClass(status) {
   }
 }
 
+function bottleneckRatingMeta(rating) {
+  switch (String(rating || '').toLowerCase()) {
+    case 'optimal':
+      return { label: 'Optimal', tone: 'success' };
+    case 'watch':
+      return { label: 'Watch', tone: 'warning' };
+    case 'bottlenecked':
+      return { label: 'Bottlenecked', tone: 'warning' };
+    case 'critical':
+      return { label: 'Critical', tone: 'danger' };
+    default:
+      return { label: 'Ready', tone: 'neutral' };
+  }
+}
+
+function bottleneckStageMeta(status) {
+  switch (String(status || '').toLowerCase()) {
+    case 'healthy':
+      return { label: 'Healthy', tone: 'success', barClass: 'bg-success' };
+    case 'watch':
+      return { label: 'Watch', tone: 'warning', barClass: 'bg-warning' };
+    case 'bottleneck':
+      return { label: 'Bottleneck', tone: 'warning', barClass: 'bg-warning' };
+    case 'critical_bottleneck':
+      return { label: 'Critical', tone: 'danger', barClass: 'bg-danger' };
+    case 'idle':
+      return { label: 'Idle', tone: 'neutral', barClass: 'bg-fg-subtle' };
+    case 'skip':
+    default:
+      return { label: 'Skipped', tone: 'neutral', barClass: 'bg-fg-subtle' };
+  }
+}
+
+const COMPONENT_LABELS = {
+  guest_driver: 'Guest Driver / API',
+  helios: 'Helios vGPU',
+  host_gpu: 'Host GPU',
+  present_capture: 'Present / Capture',
+  infinigpu_encoder: 'InfiniGPU Encoder',
+  network_transport: 'Network Transport',
+  client_decoder: 'Client Decoder',
+  none: 'None',
+};
+
 function normalizeEvidenceItems(evidence) {
   if (evidence == null) return [];
   if (Array.isArray(evidence)) {
@@ -230,6 +276,12 @@ export function DesktopDiagnosticsSection({
   const [activeStage, setActiveStage] = useState(0);
   const [report, setReport] = useState(null);
   const [runError, setRunError] = useState(null);
+
+  // GPU Pipeline Bottleneck Profiler state
+  const [gpuBenchmark, setGpuBenchmark] = useState(null);
+  const [benchmarkRunning, setBenchmarkRunning] = useState(false);
+  const [benchmarkError, setBenchmarkError] = useState(null);
+  const [expandedStageIds, setExpandedStageIds] = useState({});
 
   // Accordion & UI states
   const [expandedLayers, setExpandedLayers] = useState({});
@@ -502,6 +554,10 @@ export function DesktopDiagnosticsSection({
 
       if (!mountedRef.current) return;
       setReport(payload);
+      if (payload?.gpuBottleneck) {
+        setGpuBenchmark(payload.gpuBottleneck);
+        setBenchmarkError(null);
+      }
 
       // Sync bounded debug mode if returned by run endpoint
       if (payload?.debugMode) {
@@ -558,11 +614,149 @@ export function DesktopDiagnosticsSection({
     runDiagnosticRef.current = handleRunDiagnostic;
   });
 
-  // Reset auto-upload polling session when switching desktops
+  // Reset auto-upload polling session & benchmark state when switching desktops
   useEffect(() => {
     setListeningForAutoUpload(false);
     setAutoUploadSession(null);
+    setGpuBenchmark(null);
+    setBenchmarkError(null);
+    setExpandedStageIds({});
   }, [vmId]);
+
+  const handleRunGpuBenchmark = async () => {
+    if (!vmId || !isRunning || benchmarkRunning) return;
+    setBenchmarkRunning(true);
+    setBenchmarkError(null);
+
+    try {
+      const res = await fetch(
+        `/api/diagnostics/vms/${encodeURIComponent(vmId)}/gpu-benchmark`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildAuthHeaders({
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          }),
+          body: JSON.stringify({}),
+        },
+      );
+
+      let payload = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!res.ok) {
+        if (res.status === 422) {
+          const gate = payload?.canaryGate || {};
+          const hits = Number(gate.hitsCount || 0);
+          const categories = Array.isArray(gate.categoriesHit) ? gate.categoriesHit : [];
+          const errObj = {
+            kind: 'canary',
+            title: 'Benchmark blocked by Zero-PII Canary Gate',
+            description:
+              payload?.error ||
+              `The fail-closed privacy scanner detected ${hits || 'one or more'} sensitive pattern hit${hits === 1 ? '' : 's'} and refused to release the benchmark report.`,
+            details:
+              categories.length > 0
+                ? `Flagged categories: ${categories.join(', ')}. No sensitive data left the server.`
+                : 'No sensitive data left the server.',
+          };
+          if (mountedRef.current) setBenchmarkError(errObj);
+          toast.error(errObj.title, { description: errObj.description });
+          return;
+        }
+
+        if (res.status === 429) {
+          const errObj = {
+            kind: 'rate_limit',
+            title: 'GPU benchmark rate limit reached',
+            description:
+              payload?.error ||
+              'A GPU benchmark ran moments ago for this desktop. Wait a few seconds and retry.',
+          };
+          if (mountedRef.current) setBenchmarkError(errObj);
+          toast.warning(errObj.title, { description: errObj.description });
+          return;
+        }
+
+        if (res.status === 403) {
+          const errObj = {
+            kind: 'forbidden',
+            title: 'Permission required',
+            description:
+              payload?.error ||
+              'You do not have permission to run GPU benchmarks on this desktop. Ask an administrator for access.',
+          };
+          if (mountedRef.current) setBenchmarkError(errObj);
+          toast.error(errObj.title, { description: errObj.description });
+          return;
+        }
+
+        const errObj = {
+          kind: 'generic',
+          title: 'GPU pipeline benchmark failed',
+          description:
+            payload?.error ||
+            payload?.message ||
+            `The benchmark endpoint returned HTTP ${res.status}. Check that the desktop is running and try again.`,
+        };
+        if (mountedRef.current) setBenchmarkError(errObj);
+        toast.error(errObj.title, { description: errObj.description });
+        return;
+      }
+
+      if (!mountedRef.current) return;
+      const benchReport = payload?.report || null;
+      setGpuBenchmark(benchReport);
+      setExpandedStageIds({});
+
+      const rating = String(benchReport?.overallRating || 'optimal').toLowerCase();
+      const pb = benchReport?.primaryBottleneck || null;
+      if (rating === 'critical' || rating === 'bottlenecked') {
+        toast.warning(
+          rating === 'critical'
+            ? 'GPU benchmark found a critical bottleneck'
+            : 'GPU benchmark detected a pipeline bottleneck',
+          {
+            description: pb
+              ? `Primary bottleneck: ${pb.stageName} (${COMPONENT_LABELS[pb.component] || pb.component}).`
+              : 'Inspect the 6-stage pipeline waterfall for details.',
+          },
+        );
+      } else if (rating === 'watch') {
+        toast.info('GPU benchmark complete — minor watch item', {
+          description: pb
+            ? `${pb.stageName} is approaching budget thresholds.`
+            : 'Pipeline stays within the 16.67 ms (60 FPS) budget.',
+        });
+      } else {
+        toast.success('GPU pipeline benchmark optimal', {
+          description: 'All measured stages are within the 16.67 ms (60 FPS) frame budget.',
+        });
+      }
+    } catch (err) {
+      debug('GPU benchmark failed for %s: %o', vmId, err);
+      const errObj = {
+        kind: 'network',
+        title: 'Could not reach GPU benchmark service',
+        description:
+          err?.message ||
+          'The request failed before completing. Verify backend connectivity and try again.',
+      };
+      if (mountedRef.current) setBenchmarkError(errObj);
+      toast.error(errObj.title, { description: errObj.description });
+    } finally {
+      if (mountedRef.current) setBenchmarkRunning(false);
+    }
+  };
+
+  const toggleStageMetrics = (stageId) => {
+    setExpandedStageIds((prev) => ({ ...prev, [stageId]: !prev[stageId] }));
+  };
 
   // Poll every 3s (up to 2 min) while waiting for a self-uploading console 1-liner
   useEffect(() => {
@@ -1310,6 +1504,311 @@ export function DesktopDiagnosticsSection({
               })}
             </div>
           </div>
+        )}
+      </div>
+
+      {/* GPU PIPELINE BOTTLENECK PROFILER */}
+      <div className="studio-card p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Gauge size={16} className="text-accent shrink-0" />
+              <h3 className="text-sm font-bold text-fg m-0">
+                GPU Pipeline Bottleneck Profiler
+              </h3>
+              {gpuBenchmark ? (
+                <Badge tone={bottleneckRatingMeta(gpuBenchmark.overallRating).tone}>
+                  {bottleneckRatingMeta(gpuBenchmark.overallRating).label}
+                </Badge>
+              ) : (
+                <Badge tone="neutral">60 FPS / 16.67 ms Budget</Badge>
+              )}
+              {gpuBenchmark?.durationMs != null && gpuBenchmark.durationMs > 0 && (
+                <span className="font-mono text-[11px] text-fg-subtle">
+                  {formatDurationMs(gpuBenchmark.durationMs)}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-fg-muted m-0">
+              Pinpoints slowness across Guest 3D API routing, Helios SHM/IPC, Host GPU compute/VRAM, HPRS/HFB0 capture, hardware video encoding, and network/client decode.
+            </p>
+          </div>
+
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={benchmarkRunning}
+              disabled={!vmId || !isRunning || benchmarkRunning}
+              title={
+                !isRunning
+                  ? 'Start this desktop to run a live GPU pipeline benchmark'
+                  : 'Profile all 6 GPU pipeline stages (~1–3s)'
+              }
+              icon={<Activity size={14} />}
+              onClick={handleRunGpuBenchmark}
+            >
+              {benchmarkRunning ? 'Profiling GPU Pipeline…' : 'Run GPU Benchmark'}
+            </Button>
+            {!isRunning && (
+              <span className="text-[11px] text-fg-subtle">
+                Start this desktop to run a live benchmark
+              </span>
+            )}
+          </div>
+        </div>
+
+        {benchmarkRunning && (
+          <div className="rounded-xl border border-accent/20 bg-accent/10 px-4 py-3 flex items-center gap-2.5 text-xs text-fg">
+            <Spinner size="sm" />
+            <span>
+              Sampling live HFB0/HPRS capture FPS, Helios SHM/IPC latency, Host GPU telemetry, and InfiniGPU video encode timing…
+            </span>
+          </div>
+        )}
+
+        {benchmarkError && (
+          <Alert
+            tone="danger"
+            icon={
+              benchmarkError.kind === 'canary' ? (
+                <ShieldAlert size={16} />
+              ) : (
+                <AlertTriangle size={16} />
+              )
+            }
+            title={benchmarkError.title}
+            actions={
+              benchmarkError.kind !== 'forbidden' && isRunning ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={benchmarkRunning}
+                  onClick={handleRunGpuBenchmark}
+                >
+                  Retry benchmark
+                </Button>
+              ) : undefined
+            }
+          >
+            <div className="space-y-1 text-xs">
+              <p className="m-0">{benchmarkError.description}</p>
+              {benchmarkError.details ? (
+                <p className="m-0 text-fg-muted">{benchmarkError.details}</p>
+              ) : null}
+            </div>
+          </Alert>
+        )}
+
+        {gpuBenchmark ? (
+          <div className="space-y-4">
+            {/* Primary Bottleneck Callout */}
+            {gpuBenchmark.primaryBottleneck ? (
+              <Alert
+                tone={
+                  gpuBenchmark.primaryBottleneck.status === 'critical_bottleneck'
+                    ? 'danger'
+                    : 'warning'
+                }
+                icon={
+                  gpuBenchmark.primaryBottleneck.status === 'critical_bottleneck' ? (
+                    <XCircle size={16} />
+                  ) : (
+                    <AlertTriangle size={16} />
+                  )
+                }
+                title={`Primary Bottleneck: ${gpuBenchmark.primaryBottleneck.stageName} (${
+                  COMPONENT_LABELS[gpuBenchmark.primaryBottleneck.component] ||
+                  gpuBenchmark.primaryBottleneck.component
+                })`}
+              >
+                <div className="space-y-2 text-xs">
+                  <p className="m-0">{gpuBenchmark.primaryBottleneck.summary}</p>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-fg-muted">
+                    {gpuBenchmark.primaryBottleneck.latencyMs != null && (
+                      <span className="rounded border border-border-default bg-surface-raised px-2 py-0.5 text-fg">
+                        Latency: {gpuBenchmark.primaryBottleneck.latencyMs.toFixed(2)} ms
+                      </span>
+                    )}
+                    {gpuBenchmark.primaryBottleneck.budgetPct != null && (
+                      <span className="rounded border border-border-default bg-surface-raised px-2 py-0.5 text-fg">
+                        Budget Impact: {gpuBenchmark.primaryBottleneck.budgetPct.toFixed(1)}% of{' '}
+                        {gpuBenchmark.budgetMs} ms
+                      </span>
+                    )}
+                  </div>
+                  {gpuBenchmark.primaryBottleneck.recommendedAction && (
+                    <div className="rounded-lg border border-border-default bg-surface-raised px-3 py-2 text-fg">
+                      <span className="font-bold text-accent">Recommended Action: </span>
+                      <span>{gpuBenchmark.primaryBottleneck.recommendedAction}</span>
+                    </div>
+                  )}
+                </div>
+              </Alert>
+            ) : (
+              <Alert
+                tone="success"
+                icon={<CheckCircle2 size={16} />}
+                title={`No GPU pipeline bottlenecks detected (${gpuBenchmark.budgetMs} ms / ${gpuBenchmark.targetFps} FPS budget)`}
+              >
+                <p className="text-xs m-0">
+                  Every measured stage from guest 3D routing through hardware video encoding and transport is operating within target latency bounds.
+                </p>
+              </Alert>
+            )}
+
+            {/* Summary KPI Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              <div className="rounded-xl border border-border-default bg-surface-1 px-3 py-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Capture FPS
+                </div>
+                <div className="font-mono text-sm font-bold text-fg mt-0.5">
+                  {gpuBenchmark.measuredCaptureFps != null
+                    ? `${gpuBenchmark.measuredCaptureFps} FPS`
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-default bg-surface-1 px-3 py-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Encode Time
+                </div>
+                <div className="font-mono text-sm font-bold text-fg mt-0.5">
+                  {gpuBenchmark.measuredEncodeMs != null
+                    ? `${gpuBenchmark.measuredEncodeMs.toFixed(2)} ms`
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-default bg-surface-1 px-3 py-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Wire Bitrate
+                </div>
+                <div className="font-mono text-sm font-bold text-fg mt-0.5">
+                  {gpuBenchmark.measuredBitrateMbps != null
+                    ? `${gpuBenchmark.measuredBitrateMbps.toFixed(2)} Mbps`
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-default bg-surface-1 px-3 py-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Stream RTT
+                </div>
+                <div className="font-mono text-sm font-bold text-fg mt-0.5">
+                  {gpuBenchmark.measuredRttMs != null
+                    ? `${gpuBenchmark.measuredRttMs.toFixed(1)} ms`
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border-default bg-surface-1 px-3 py-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Frame Budget
+                </div>
+                <div className="font-mono text-sm font-bold text-fg mt-0.5">
+                  {gpuBenchmark.budgetMs} ms
+                  <span className="text-[11px] font-normal text-fg-muted ml-1">
+                    ({gpuBenchmark.targetFps} FPS)
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 6-Stage Pipeline Waterfall */}
+            <div className="rounded-xl border border-border-default bg-surface-1 divide-y divide-border-subtle overflow-hidden">
+              {(Array.isArray(gpuBenchmark.stages) ? gpuBenchmark.stages : []).map((stage, idx) => {
+                const meta = bottleneckStageMeta(stage.status);
+                const pct =
+                  typeof stage.budgetPct === 'number' && Number.isFinite(stage.budgetPct)
+                    ? stage.budgetPct
+                    : null;
+                const barWidthPct = pct != null ? Math.min(100, Math.max(pct > 0 ? 4 : 0, pct)) : 0;
+                const metricChips = normalizeEvidenceItems(stage.metrics);
+                const isExpanded = Boolean(expandedStageIds[stage.id]);
+
+                return (
+                  <div key={stage.id} className="px-4 py-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-border-default bg-surface-raised font-mono text-[10px] font-bold text-fg-muted shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="text-xs font-bold text-fg">{stage.name}</span>
+                        <span className="rounded-md border border-border-default bg-surface-raised px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+                          {COMPONENT_LABELS[stage.component] || stage.component}
+                        </span>
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 font-mono text-[11px] shrink-0">
+                        <span className="text-fg font-semibold">
+                          {stage.latencyMs != null ? `${stage.latencyMs.toFixed(2)} ms` : '—'}
+                        </span>
+                        <span className="text-fg-muted">
+                          {pct != null ? `${pct.toFixed(1)}% of ${gpuBenchmark.budgetMs} ms` : 'n/a'}
+                        </span>
+                        {metricChips.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleStageMetrics(stage.id)}
+                            aria-expanded={isExpanded}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-sans font-medium text-accent hover:underline"
+                          >
+                            {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <span>Metrics</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Horizontal Budget Bar */}
+                    <div className="h-2 w-full rounded-full bg-surface-3 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${meta.barClass}`}
+                        style={{ width: `${barWidthPct}%` }}
+                      />
+                    </div>
+
+                    {/* Finding & Recommendation */}
+                    <div className="space-y-1">
+                      <p className="text-xs text-fg-muted m-0 leading-relaxed">
+                        {stage.finding}
+                      </p>
+                      {stage.recommendation && (
+                        <p className="text-xs text-accent m-0">
+                          <strong>Recommendation:</strong> {stage.recommendation}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Expandable Zero-PII Metrics */}
+                    {isExpanded && metricChips.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {metricChips.map((chip, mIdx) => (
+                          <code
+                            key={`${stage.id}-m-${mIdx}`}
+                            className="rounded border border-border-subtle bg-surface-sunken px-2 py-0.5 font-mono text-[11px] text-fg-muted break-all"
+                          >
+                            {chip}
+                          </code>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          !benchmarkRunning &&
+          !benchmarkError && (
+            <div className="rounded-xl border border-dashed border-border-default bg-surface-1 px-4 py-3 text-xs text-fg-muted flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Click <strong>Run GPU Benchmark</strong> to measure live capture FPS, Helios SHM/IPC roundtrip, host GPU utilization, and encoder timing (~1–3s), or run a Full Diagnostic above.
+              </span>
+              <span className="font-mono text-[11px] text-fg-subtle">
+                Target: 60 FPS · 16.67 ms budget
+              </span>
+            </div>
+          )
         )}
       </div>
 
