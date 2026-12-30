@@ -282,6 +282,7 @@ export function DesktopDiagnosticsSection({
   const [benchmarkRunning, setBenchmarkRunning] = useState(false);
   const [benchmarkError, setBenchmarkError] = useState(null);
   const [expandedStageIds, setExpandedStageIds] = useState({});
+  const [copiedBenchmark, setCopiedBenchmark] = useState(false);
 
   // Accordion & UI states
   const [expandedLayers, setExpandedLayers] = useState({});
@@ -899,6 +900,63 @@ export function DesktopDiagnosticsSection({
       debug('Failed to copy summaryMarkdown: %o', err);
       toast.error('Could not copy summary', {
         description: 'Clipboard permission was denied. Open Privacy Inspector to copy manually.',
+      });
+    }
+  };
+
+  const handleCopyGpuBenchmark = async () => {
+    if (!gpuBenchmark) {
+      toast.error('No GPU benchmark results available');
+      return;
+    }
+    const rating = String(gpuBenchmark.overallRating || 'unknown').toUpperCase();
+    const budget = Number(gpuBenchmark.budgetMs || 16.67).toFixed(2);
+    const fps = gpuBenchmark.measuredStreamFps != null ? `${Number(gpuBenchmark.measuredStreamFps).toFixed(1)} FPS` : '—';
+    const enc = gpuBenchmark.measuredEncodeMs != null ? `${Number(gpuBenchmark.measuredEncodeMs).toFixed(2)} ms` : '—';
+    const mbps = gpuBenchmark.measuredBitrateMbps != null ? `${Number(gpuBenchmark.measuredBitrateMbps).toFixed(2)} Mbps` : '—';
+    const rtt = gpuBenchmark.measuredRttMs != null ? `${Number(gpuBenchmark.measuredRttMs).toFixed(2)} ms` : '—';
+    const lines = [
+      `# Infinibay — Zero-PII GPU Pipeline Bottleneck Profile`,
+      '',
+      `> **OVERALL RATING: ${rating}** · Stream: \`${fps}\` · Encode: \`${enc}\` · Bitrate: \`${mbps}\` · RTT: \`${rtt}\` · Frame Budget: \`${budget} ms (60 FPS)\``,
+      '',
+    ];
+    if (gpuBenchmark.primaryBottleneck) {
+      const pb = gpuBenchmark.primaryBottleneck;
+      lines.push(`## Primary Bottleneck: \`${pb.component}\` (${pb.stageId})`);
+      lines.push(`- **Summary:** ${pb.summary}`);
+      if (pb.recommendedAction) {
+        lines.push(`- **Recommended Action:** ${pb.recommendedAction}`);
+      }
+      lines.push('');
+    } else {
+      lines.push('## Primary Bottleneck: None detected');
+      lines.push('');
+    }
+    lines.push('## 6-Stage Pipeline Waterfall');
+    lines.push('');
+    lines.push('| Stage | Component | Status | Latency | Budget % | Finding |');
+    lines.push('|---|---|---|---:|---:|---|');
+    for (const st of gpuBenchmark.stages || []) {
+      const lat = st.latencyMs != null ? `${Number(st.latencyMs).toFixed(2)} ms` : '—';
+      const pct = st.budgetPct != null ? `${Number(st.budgetPct).toFixed(1)}%` : '—';
+      lines.push(`| **${st.title || st.id}** | \`${st.component || st.id}\` | \`${st.status}\` | ${lat} | ${pct} | ${st.finding || ''} |`);
+    }
+    const evidenceLines = (gpuBenchmark.stages || [])
+      .filter((st) => st.metrics && Object.keys(st.metrics).length > 0)
+      .map((st) => `- **${st.id}:** ${normalizeEvidenceItems(st.metrics).map((item) => `\`${item}\``).join(', ')}`);
+    if (evidenceLines.length > 0) {
+      lines.push('', '## Stage Metrics (Zero-PII)', '', ...evidenceLines);
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedBenchmark(true);
+      toast.success('Copied GPU benchmark summary to clipboard');
+      setTimeout(() => setCopiedBenchmark(false), 2000);
+    } catch (err) {
+      debug('Failed to copy GPU benchmark summary: %o', err);
+      toast.error('Could not copy GPU benchmark summary', {
+        description: 'Clipboard permission was denied.',
       });
     }
   };
@@ -1535,21 +1593,33 @@ export function DesktopDiagnosticsSection({
           </div>
 
           <div className="flex flex-col items-end gap-1 shrink-0">
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={benchmarkRunning}
-              disabled={!vmId || !isRunning || benchmarkRunning}
-              title={
-                !isRunning
-                  ? 'Start this desktop to run a live GPU pipeline benchmark'
-                  : 'Profile all 6 GPU pipeline stages (~1–3s)'
-              }
-              icon={<Activity size={14} />}
-              onClick={handleRunGpuBenchmark}
-            >
-              {benchmarkRunning ? 'Profiling GPU Pipeline…' : 'Run GPU Benchmark'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {gpuBenchmark && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={copiedBenchmark ? <Check size={13} /> : <Copy size={13} />}
+                  onClick={handleCopyGpuBenchmark}
+                >
+                  {copiedBenchmark ? 'Copied Summary' : 'Quick Copy Summary'}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={benchmarkRunning}
+                disabled={!vmId || !isRunning || benchmarkRunning}
+                title={
+                  !isRunning
+                    ? 'Start this desktop to run a live GPU pipeline benchmark'
+                    : 'Profile all 6 GPU pipeline stages (~1–3s)'
+                }
+                icon={<Activity size={14} />}
+                onClick={handleRunGpuBenchmark}
+              >
+                {benchmarkRunning ? 'Profiling GPU Pipeline…' : 'Run GPU Benchmark'}
+              </Button>
+            </div>
             {!isRunning && (
               <span className="text-[11px] text-fg-subtle">
                 Start this desktop to run a live benchmark
