@@ -67,6 +67,7 @@ import { OsIcon } from '@/components/common/OsIcon';
 import { AppIcon } from '@/components/common/AppIcon';
 import { ScriptInputRenderer } from '@/components/ScriptInput/ScriptInputRenderer';
 import { getTweakMeta, scriptMatchesVmOs } from '@/utils/tweakCatalog';
+import { validateAutoinstallUsername } from '@/utils/autoinstallUsername';
 import { createDebugger } from '@/utils/debug';
 import { extractActionError } from '@/app/desktops/hooks/desktopNormalizer';
 
@@ -526,8 +527,14 @@ export function CreateDesktopWizard({
       ? Boolean(selectedBpId)
       : Boolean(os) && (osLoading || isOSAvailable(os)));
 
+  const usernameValidation = useMemo(
+    () => validateAutoinstallUsername(guestUsername, os),
+    [guestUsername, os],
+  );
+  const showUsernameError = guestUsername.trim().length > 0 && !usernameValidation.valid;
+
   const passwordsMatch = guestPassword.length > 0 && guestPassword === confirmPassword;
-  const step1Valid = guestUsername.trim().length > 0 && passwordsMatch;
+  const step1Valid = usernameValidation.valid && passwordsMatch;
 
   const canProceedFromStep =
     step === 0 ? step0Valid : step === 1 ? step1Valid : true;
@@ -1029,8 +1036,10 @@ export function CreateDesktopWizard({
                       const u = users.find((x) => String(x.id) === String(nextId));
                       const suggested = (u?.firstName || u?.email?.split('@')[0] || '')
                         .toLowerCase()
-                        .replace(/[^a-z0-9._-]/g, '');
-                      if (suggested) setGuestUsername(suggested);
+                        .replace(/[^a-z0-9_-]/g, '');
+                      if (suggested && validateAutoinstallUsername(suggested, os).valid) {
+                        setGuestUsername(suggested);
+                      }
                     }
                   }}
                   options={[
@@ -1063,12 +1072,29 @@ export function CreateDesktopWizard({
                     setUsernameTouched(true);
                     setGuestUsername(e.target.value);
                   }}
+                  aria-invalid={showUsernameError || undefined}
+                  aria-describedby={showUsernameError ? 'wizard-guest-user-error' : undefined}
                   placeholder="e.g. sofia"
-                  className="w-full h-10 rounded-md border border-border-default bg-surface-1 px-3 font-mono text-sm text-fg placeholder:text-fg-subtle focus:outline-none focus:border-accent"
+                  className={`w-full h-10 rounded-md border bg-surface-1 px-3 font-mono text-sm text-fg placeholder:text-fg-subtle focus:outline-none ${
+                    showUsernameError
+                      ? 'border-danger focus:border-danger'
+                      : 'border-border-default focus:border-accent'
+                  }`}
                 />
-                <p className="text-[11px] text-fg-muted mt-1 mb-0">
-                  Created automatically during unattended OS setup.
-                </p>
+                {showUsernameError ? (
+                  <div
+                    id="wizard-guest-user-error"
+                    role="alert"
+                    className="flex items-start gap-1.5 text-[11px] text-danger font-medium mt-1"
+                  >
+                    <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                    <span>{usernameValidation.reason}</span>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-fg-muted mt-1 mb-0">
+                    Created automatically during unattended OS setup.
+                  </p>
+                )}
               </div>
             </div>
 
