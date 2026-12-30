@@ -1825,7 +1825,11 @@ export function DesktopDiagnosticsSection({
               icon={<Zap size={13} />}
               onClick={handleRunGuestDiag}
             >
-              {guestDiagRunning ? 'Running…' : 'Run & Auto-Upload'}
+              {guestDiagRunning
+                ? 'Running…'
+                : hasHyperBusOffline
+                  ? 'Generate Auto-Upload Command'
+                  : 'Run & Auto-Upload'}
             </Button>
             <Button
               variant="ghost"
@@ -1903,17 +1907,18 @@ export function DesktopDiagnosticsSection({
               )}
 
               <div
-                className={`rounded-lg border p-3 flex items-start justify-between gap-3 ${
+                className={`rounded-lg border p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
                   autoUploadSession
                     ? 'border-accent/20 bg-surface-sunken'
                     : 'border-border-default bg-surface-sunken'
                 }`}
               >
-                <code className="font-mono text-[11px] text-fg break-all leading-relaxed select-all">
+                <code className="font-mono text-[11px] text-fg break-all leading-relaxed select-all min-w-0 flex-1">
                   {activeGuestCommand}
                 </code>
                 <Button
                   size="sm"
+                  className="shrink-0 whitespace-nowrap"
                   variant={autoUploadSession ? 'primary' : 'secondary'}
                   icon={copiedOfflineCmd ? <Check size={12} /> : <Copy size={12} />}
                   onClick={handleCopyOfflineCommand}
@@ -1921,7 +1926,7 @@ export function DesktopDiagnosticsSection({
                   {copiedOfflineCmd
                     ? 'Copied'
                     : autoUploadSession
-                      ? 'Copy Auto-Upload Command'
+                      ? 'Copy Command'
                       : 'Copy'}
                 </Button>
               </div>
