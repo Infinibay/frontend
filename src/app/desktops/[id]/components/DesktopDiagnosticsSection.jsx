@@ -1849,8 +1849,8 @@ export function DesktopDiagnosticsSection({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-fg">
                     {autoUploadSession
-                      ? '1. Paste this self-uploading command inside the VM console'
-                      : '1. Run inside the VM console'}
+                      ? '1. Paste this self-uploading command in a terminal inside the desktop (Connect)'
+                      : '1. Run in a terminal inside the desktop (Connect)'}
                   </span>
                   {autoUploadSession && listeningForAutoUpload && (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent">
