@@ -1302,6 +1302,12 @@ export function DesktopDiagnosticsSection({
     [report],
   );
 
+  const defaultGpuAccelCheck = useMemo(() => {
+    const l5 = layers.find((l) => l?.layer === 'L5');
+    const checks = Array.isArray(l5?.checks) ? l5.checks : [];
+    return checks.find((c) => c?.id === 'L5-GPU-01') || null;
+  }, [layers]);
+
   const hasHyperBusOffline = useMemo(() => {
     if (!report) return false;
     if (
@@ -2049,6 +2055,80 @@ export function DesktopDiagnosticsSection({
                 </Button>
               </div>
             </div>
+
+            {/* DEFAULT GUEST GPU ACCELERATION (L5-GPU-01) SUMMARY ROW */}
+            {defaultGpuAccelCheck && (() => {
+              const ev = defaultGpuAccelCheck.evidence || {};
+              const gpuModeLabel =
+                typeof ev.gpu_accel_mode === 'string' && ev.gpu_accel_mode
+                  ? ev.gpu_accel_mode
+                  : 'unknown';
+              const isWinEv = ev.guest_os === 'windows';
+              const apiChips =
+                ev.guest_diag_present === true
+                  ? isWinEv
+                    ? [
+                        { label: `WDDM ${ev.wddm_driver_version_major || 0}.x`, ok: Boolean(ev.wddm_pci_device_ok && Number(ev.wddm_driver_version_major) >= 2) },
+                        { label: 'D3D11', ok: ev.gpu_accel_api_d3d11 === true },
+                        { label: 'D3D12', ok: ev.gpu_accel_api_d3d12 === true },
+                        { label: 'OpenGL', ok: ev.gpu_accel_api_opengl === true },
+                        { label: 'Vulkan', ok: ev.gpu_accel_api_vulkan === true },
+                      ]
+                    : [
+                        { label: 'Vulkan', ok: ev.gpu_accel_api_vulkan === true },
+                        { label: 'OpenGL/Zink', ok: ev.gpu_accel_api_opengl === true },
+                        { label: 'EGL', ok: ev.gpu_accel_egl_ok === true },
+                        { label: 'Browser Policy', ok: ev.gpu_accel_browser_policy_ok === true },
+                      ]
+                  : [];
+
+              return (
+                <div className="mt-3 pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <Zap size={14} className="text-accent shrink-0" />
+                    <span className="text-xs font-bold text-fg">
+                      Default GPU Acceleration
+                    </span>
+                    <span className="font-mono text-[10px] text-fg-subtle">
+                      L5-GPU-01
+                    </span>
+                    <Badge tone={statusToBadgeTone(defaultGpuAccelCheck.status)}>
+                      {String(defaultGpuAccelCheck.status || 'skip').toUpperCase()}
+                    </Badge>
+                    <span className="rounded-md border border-border-default bg-surface-1 px-2 py-0.5 font-mono text-[11px] text-fg-muted">
+                      mode={gpuModeLabel}
+                    </span>
+                    {ev.wddm_allowlist_restricting_defaults === true && (
+                      <Badge tone="warning">Allowlist Restricted</Badge>
+                    )}
+                    {ev.gpu_accel_software_fallback === true && (
+                      <Badge tone="danger">Software Fallback</Badge>
+                    )}
+                  </div>
+                  {apiChips.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {apiChips.map((chip) => (
+                        <span
+                          key={chip.label}
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                            chip.ok
+                              ? 'border-success/20 bg-success/10 text-success'
+                              : 'border-danger/20 bg-danger/10 text-danger'
+                          }`}
+                        >
+                          {chip.label}: {chip.ok ? 'OK' : 'OFF'}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {defaultGpuAccelCheck.summary && (
+                    <p className="w-full text-xs text-fg-muted m-0">
+                      {defaultGpuAccelCheck.summary}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* ISSUES FOUND (ROOT-CAUSE FINDINGS) */}
