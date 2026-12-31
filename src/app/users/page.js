@@ -466,7 +466,15 @@ export default function UsersPage() {
     if (drawerMode === 'create') {
       setSaving(true);
       try {
-        await dispatch(createUser(form)).unwrap();
+        const createInput = {
+          email: form.email,
+          firstName: form.firstName,
+          lastName: form.lastName,
+          role: form.role,
+          password: form.password,
+          passwordConfirmation: form.passwordConfirmation,
+        };
+        await dispatch(createUser(createInput)).unwrap();
         toast.success('User created');
         closeDrawer();
       } catch (e) {

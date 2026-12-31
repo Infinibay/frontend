@@ -42,9 +42,12 @@ export const DB_VM_STATUSES = [
   'off',
   'suspended',
   'paused',
+  'building',
+  'creating',
   'starting',
   'updating_hardware',
   'powering_off_update',
+  'rebuilding',
   'error'
 ]
 
@@ -91,7 +94,11 @@ export const getStatusCategory = (status) => {
 
   // Transitional states - VM is changing state, actions disabled
   if ([
+    'building',
+    'creating',
+    'rebuilding',
     'starting',
+    'provisioning',
     'updating_hardware',
     'powering_off_update',
     'inmigrate',
@@ -186,7 +193,11 @@ export const getStatusLabel = (status) => {
     'paused': 'Paused',
 
     // Transitional
+    'building': 'Building...',
+    'creating': 'Building...',
+    'rebuilding': 'Rebuilding...',
     'starting': 'Starting...',
+    'provisioning': 'Building...',
     'updating_hardware': 'Updating...',
     'powering_off_update': 'Updating...',
     'inmigrate': 'Migrating...',

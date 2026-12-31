@@ -28,6 +28,8 @@ export default function Home() {
   const dispatch = useDispatch();
   const user = useSelector(selectUser);
 
+  const userRole = user?.role ?? null;
+
   useEffect(() => {
     let cancelled = false;
 
@@ -45,7 +47,7 @@ export default function Home() {
       // redux user may be missing/not-yet-rehydrated, in which case its role is
       // null and landingRouteForRole() would wrongly send a valid session to
       // sign-in. Fetch the current user first when we don't have a role yet.
-      let resolvedUser = user;
+      let resolvedUser = userRole ? { role: userRole } : null;
       if (!resolvedUser?.role) {
         try {
           resolvedUser = await dispatch(fetchCurrentUser()).unwrap();
@@ -65,7 +67,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [router, dispatch, user]);
+  }, [router, dispatch, userRole]);
 
   return <LoadingOverlay label="Signing you in…" />;
 }

@@ -45,8 +45,15 @@ describe('utils/vmStatus', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     expect(DB_VM_STATUSES).toContain('running');
+    expect(DB_VM_STATUSES).toContain('building');
     expect(getStatusCategory(null)).toBe(STATUS_CATEGORY.OFF);
     expect(getStatusCategory('RUNNING')).toBe(STATUS_CATEGORY.ACTIVE);
+    expect(getStatusCategory('building')).toBe(STATUS_CATEGORY.TRANSITIONAL);
+    expect(getStatusCategory('creating')).toBe(STATUS_CATEGORY.TRANSITIONAL);
+    expect(getStatusLabel('building')).toBe('Building...');
+    expect(getAvailableActions('building')).toEqual([]);
+    expect(isTransitioning('building')).toBe(true);
+    expect(canStart('building')).toBe(false);
     expect(getStatusCategory('shutdown')).toBe(STATUS_CATEGORY.OFF);
     expect(getStatusCategory('paused')).toBe(STATUS_CATEGORY.SUSPENDED);
     expect(getStatusCategory('error')).toBe(STATUS_CATEGORY.ERROR);

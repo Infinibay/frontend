@@ -67,6 +67,8 @@ function mapVmStatusChip(status) {
   const s = String(status || '').toLowerCase();
   if (s === 'running' || s === 'active') return { status: 'online', label: 'Running' };
   if (s === 'paused' || s === 'suspended') return { status: 'degraded', label: 'Paused' };
+  if (s === 'building' || s === 'creating') return { status: 'building', label: 'Building…' };
+  if (s === 'rebuilding') return { status: 'rebuilding', label: 'Rebuilding…' };
   if (s === 'starting' || s === 'provisioning') return { status: 'provisioning', label: 'Starting' };
   if (s === 'moving') return { status: 'moving', label: 'Moving…' };
   if (s === 'error') return { status: 'error', label: 'Error' };

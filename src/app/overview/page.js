@@ -197,6 +197,13 @@ export default function OverviewPage() {
 
   const [runSelfHealFix] = useMutation(RUN_SELF_HEAL_FIX_M);
 
+  useRealtimeRefetch('vms', () => {
+    refreshVms().catch(() => {});
+    refetchSessions().catch(() => {});
+    refetchDiag().catch(() => {});
+  }, {
+    minIntervalMs: 1500,
+  });
   useRealtimeRefetch('agent_connections', refetchSessions, {
     actions: ['update'],
     minIntervalMs: 2000,
@@ -215,8 +222,12 @@ export default function OverviewPage() {
     () => normalized.filter((d) => d.isRunning),
     [normalized],
   );
+  const inProgressDesktops = useMemo(
+    () => normalized.filter((d) => !d.isRunning && d.isTransitioning),
+    [normalized],
+  );
   const standbyDesktops = useMemo(
-    () => normalized.filter((d) => !d.isRunning),
+    () => normalized.filter((d) => !d.isRunning && !d.isTransitioning),
     [normalized],
   );
 
@@ -385,8 +396,14 @@ export default function OverviewPage() {
               )}
               <span className="text-fg-subtle">·</span>
               <span>
-                <strong className="text-fg font-semibold">{runningDesktops.length}</strong> running,{' '}
-                <strong className="text-fg font-semibold">{standbyDesktops.length}</strong> off or paused
+                <strong className="text-fg font-semibold">{runningDesktops.length}</strong> running
+                {inProgressDesktops.length > 0 && (
+                  <>
+                    , <strong className="text-info font-semibold">{inProgressDesktops.length}</strong>{' '}
+                    {inProgressDesktops.every((d) => d.isBuilding) ? 'building' : 'in progress'}
+                  </>
+                )}
+                , <strong className="text-fg font-semibold">{standbyDesktops.length}</strong> off or paused
               </span>
               <span className="text-fg-subtle">·</span>
               <span>
@@ -511,7 +528,7 @@ export default function OverviewPage() {
                           desktop={d.previewDesktop}
                           refreshIntervalMs={15000}
                           onClick={() => handlePcSelect(d._raw)}
-                          onConnect={d.isReady ? () => openConsole(d._raw) : undefined}
+                          onConnect={d.isReady || d.isInstalling ? () => openConsole(d._raw) : undefined}
                           onPower={
                             !d.isLocked
                               ? (act) => handlePowerAction(d._raw, act)
@@ -540,11 +557,11 @@ export default function OverviewPage() {
                             <Button
                               variant="primary"
                               size="sm"
-                              disabled={!d.isReady}
+                              disabled={!d.isReady && !d.isInstalling}
                               icon={<MonitorPlay size={13} />}
                               onClick={() => openConsole(d._raw)}
                             >
-                              Connect
+                              {d.isInstalling ? 'View Install' : 'Connect'}
                             </Button>
                           </div>
 
@@ -579,6 +596,71 @@ export default function OverviewPage() {
                 </div>
               )}
             </section>
+
+            {/* 2b. Building & Starting — Provisioning / Transitional Desktops */}
+            {inProgressDesktops.length > 0 && (
+              <section className="space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-bold text-fg m-0">Building &amp; Starting</h2>
+                    <p className="text-xs text-fg-muted mt-0.5 mb-0">
+                      Desktops currently being provisioned or transitioning power state.
+                    </p>
+                  </div>
+                  <span className="text-xs text-info font-mono">
+                    {inProgressDesktops.length} in progress
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {inProgressDesktops.map((d) => {
+                    const progressText = d.isBuilding
+                      ? 'Provisioning disk & OS…'
+                      : d.isStarting
+                        ? 'Starting desktop…'
+                        : d.isStopping
+                          ? 'Shutting down…'
+                          : d.isMoving
+                            ? 'Moving host…'
+                            : 'Working…';
+                    return (
+                      <div
+                        key={d.id}
+                        className="studio-card studio-card-hover px-4 py-3.5 flex items-center justify-between gap-4"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handlePcSelect(d._raw)}
+                          className="flex items-center gap-3.5 min-w-0 text-left group"
+                        >
+                          <div className="h-10 w-10 rounded-lg border border-info/20 bg-info/10 flex items-center justify-center shrink-0">
+                            <OsIcon os={d.os} size={22} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-fg group-hover:text-accent transition-colors truncate">
+                                {d.name}
+                              </span>
+                              <StatusChip status={d.chipStatus} label={d.chipLabel} size="xs" />
+                            </div>
+                            <div className="text-xs text-fg-muted mt-0.5 flex items-center gap-1.5 truncate">
+                              <span>{d.ownerName}</span>
+                              <span>·</span>
+                              <span>{d.departmentName}</span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-info/20 bg-info/10 px-2.5 py-1 text-xs font-medium text-info shrink-0">
+                          <span className="h-1.5 w-1.5 rounded-full bg-info animate-pulse" />
+                          {progressText}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* 3. Paused & Off — Clean Standby Shelf */}
             {standbyDesktops.length > 0 && (
@@ -630,7 +712,7 @@ export default function OverviewPage() {
                           variant="secondary"
                           size="sm"
                           loading={isPending}
-                          disabled={isPending || d.isLocked}
+                          disabled={isPending || d.isLocked || d.isTransitioning}
                           icon={<Play size={13} />}
                           onClick={() => handlePlay(d._raw)}
                         >

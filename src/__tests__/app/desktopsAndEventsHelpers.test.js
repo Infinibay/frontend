@@ -54,6 +54,16 @@ describe('app/desktops/hooks/desktopNormalizer', () => {
     const installing = normalizeMachine({ id: 'vm-2', name: 'New', status: 'running', setupComplete: false });
     expect(installing).toMatchObject({ isInstalling: true, isReady: false, chipStatus: 'provisioning', chipLabel: 'Installing…' });
 
+    const building = normalizeMachine({ id: 'vm-2b', name: 'BuildingWin11', status: 'building', setupComplete: false });
+    expect(building).toMatchObject({
+      statusGroup: 'building',
+      chipStatus: 'building',
+      isBuilding: true,
+      isTransitioning: true,
+      isRunning: false,
+      isReady: false,
+    });
+
     const locked = normalizeMachine({ id: 'vm-3', name: 'Capture', status: 'off', goldenImageBuildId: 'gi-1' });
     expect(locked).toMatchObject({ statusGroup: 'locked', chipStatus: 'locked', isLocked: true });
 

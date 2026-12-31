@@ -220,7 +220,7 @@ export default function DesktopsPage() {
     return desktops.filter((d) => {
       if (statusFilter === 'running' && !d.isRunning) return false;
       if (statusFilter === 'paused' && !d.isPaused) return false;
-      if (statusFilter === 'off' && (d.isRunning || d.isPaused)) return false;
+      if (statusFilter === 'off' && (d.isRunning || d.isPaused || d.isTransitioning)) return false;
       if (deptFilter !== 'all' && String(d.departmentId) !== String(deptFilter)) return false;
       if (
         q &&
@@ -615,19 +615,34 @@ export default function DesktopsPage() {
                     onClick={(e) => e.stopPropagation()}
                   >
                     {d.isRunning ? (
-                      <Tooltip content={d.isReady ? 'Connect via InfiniGPU' : 'Installing OS…'}>
+                      <Tooltip content={d.isInstalling ? 'Watch OS installation' : 'Connect via InfiniGPU'}>
                         <span>
                           <Button
                             variant="primary"
                             size="sm"
-                            disabled={!d.isReady || isPending}
+                            disabled={(!d.isReady && !d.isInstalling) || isPending}
                             icon={<MonitorPlay size={13} />}
                             onClick={() => openConsole(d._raw)}
                           >
-                            Connect
+                            {d.isInstalling ? 'View Install' : 'Connect'}
                           </Button>
                         </span>
                       </Tooltip>
+                    ) : d.isTransitioning ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading
+                        disabled
+                      >
+                        {d.isBuilding
+                          ? 'Building…'
+                          : d.isStarting
+                            ? 'Starting…'
+                            : d.isStopping
+                              ? 'Stopping…'
+                              : 'Working…'}
+                      </Button>
                     ) : (
                       <Tooltip content={d.isPaused ? 'Resume desktop' : 'Start desktop'}>
                         <span>
@@ -670,9 +685,13 @@ export default function DesktopsPage() {
                 compact
                 refreshIntervalMs={15000}
                 onClick={() => handlePcSelect(inspected._raw)}
-                onConnect={inspected.isReady ? () => openConsole(inspected._raw) : undefined}
+                onConnect={
+                  inspected.isReady || inspected.isInstalling
+                    ? () => openConsole(inspected._raw)
+                    : undefined
+                }
                 onPower={
-                  !inspected.isLocked
+                  !inspected.isLocked && !inspected.isTransitioning
                     ? (act) => handlePowerAction(inspected._raw, act)
                     : undefined
                 }
@@ -705,11 +724,26 @@ export default function DesktopsPage() {
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={!inspected.isReady || inspectedPending}
+                      disabled={(!inspected.isReady && !inspected.isInstalling) || inspectedPending}
                       icon={<MonitorPlay size={14} />}
                       onClick={() => openConsole(inspected._raw)}
                     >
-                      Connect
+                      {inspected.isInstalling ? 'View Install' : 'Connect'}
+                    </Button>
+                  ) : inspected.isTransitioning ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading
+                      disabled
+                    >
+                      {inspected.isBuilding
+                        ? 'Building…'
+                        : inspected.isStarting
+                          ? 'Starting…'
+                          : inspected.isStopping
+                            ? 'Stopping…'
+                            : 'Working…'}
                     </Button>
                   ) : (
                     <Button
@@ -729,14 +763,16 @@ export default function DesktopsPage() {
                       content={
                         inspected.isRunning
                           ? 'Pause desktop'
-                          : inspected.isPaused
-                            ? 'Resume desktop'
-                            : 'Start desktop'
+                          : inspected.isTransitioning
+                            ? 'Desktop is provisioning'
+                            : inspected.isPaused
+                              ? 'Resume desktop'
+                              : 'Start desktop'
                       }
                     >
                       <button
                         type="button"
-                        disabled={inspectedPending || inspected.isLocked}
+                        disabled={inspectedPending || inspected.isLocked || inspected.isTransitioning}
                         onClick={() =>
                           handlePowerAction(
                             inspected._raw,
@@ -802,9 +838,11 @@ export default function DesktopsPage() {
                       ? liveCpuPct != null
                         ? `${liveCpuPct}% live`
                         : 'Running'
-                      : inspected.isPaused
-                        ? 'Paused'
-                        : 'Idle'}
+                      : inspected.isBuilding
+                        ? 'Building…'
+                        : inspected.isPaused
+                          ? 'Paused'
+                          : 'Idle'}
                   </div>
                 </div>
                 <div>
@@ -886,9 +924,9 @@ export default function DesktopsPage() {
                 desktop={d.previewDesktop}
                 refreshIntervalMs={20000}
                 onClick={() => handlePcSelect(d._raw)}
-                onConnect={d.isReady ? () => openConsole(d._raw) : undefined}
+                onConnect={d.isReady || d.isInstalling ? () => openConsole(d._raw) : undefined}
                 onPower={
-                  !d.isLocked ? (act) => handlePowerAction(d._raw, act) : undefined
+                  !d.isLocked && !d.isTransitioning ? (act) => handlePowerAction(d._raw, act) : undefined
                 }
               />
               <div className="px-1 flex items-center justify-between gap-3">

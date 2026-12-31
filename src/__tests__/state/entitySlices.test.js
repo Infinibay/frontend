@@ -98,19 +98,42 @@ describe('state/slices/vms', () => {
     await store.dispatch(stopVm({ id: 'v1' }));
     expect(store.getState().vms.items[0].status).toBe('off');
 
-    // Realtime partial update merges instead of wiping fields
+    // Realtime partial update merges instead of wiping fields (including nested configuration)
+    store.dispatch(
+      realTimeVmUpdated({
+        id: 'v1',
+        configuration: { gpuMode: 'shared', gpuVramMinMb: 2048, gpuVramMaxMb: 8192 },
+      }),
+    );
     store.dispatch(selectMachine({ id: 'v1', name: 'Win11', status: 'off' }));
-    store.dispatch(realTimeVmUpdated({ id: 'v1', healthCheckStarted: true }));
-    expect(store.getState().vms.items[0]).toMatchObject({ id: 'v1', name: 'Win11', healthCheckStarted: true });
+    store.dispatch(
+      realTimeVmUpdated({
+        id: 'v1',
+        healthCheckStarted: true,
+        configuration: { setupComplete: true },
+      }),
+    );
+    expect(store.getState().vms.items[0]).toMatchObject({
+      id: 'v1',
+      name: 'Win11',
+      healthCheckStarted: true,
+      configuration: {
+        gpuMode: 'shared',
+        gpuVramMinMb: 2048,
+        gpuVramMaxMb: 8192,
+        setupComplete: true,
+      },
+    });
     expect(store.getState().vms.selectedMachine.healthCheckStarted).toBe(true);
 
-    // Realtime status & department rename & deduped create & delete
+    // Realtime status & department rename & idempotent create merge & delete
     store.dispatch(realTimeVmStatusChanged({ id: 'v1', action: 'power_on', status: 'running' }));
     expect(store.getState().vms.items[0].status).toBe('running');
     store.dispatch(realTimeDepartmentNameUpdated({ departmentId: 'd1', newName: 'Core' }));
     expect(store.getState().vms.items[0].department.name).toBe('Core');
-    store.dispatch(realTimeVmCreated({ id: 'v1', name: 'Duplicate' }));
+    store.dispatch(realTimeVmCreated({ id: 'v1', name: 'Win11', status: 'running' }));
     expect(store.getState().vms.items).toHaveLength(2);
+    expect(store.getState().vms.items[0].status).toBe('running');
     store.dispatch(realTimeVmDeleted({ id: 'v1' }));
     expect(store.getState().vms.selectedMachine).toBeNull();
 

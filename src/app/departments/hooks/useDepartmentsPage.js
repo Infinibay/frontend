@@ -151,8 +151,12 @@ export const useDepartmentsPage = () => {
       debug.info('Department deleted successfully:', departmentName);
     } catch (deleteError) {
       debug.error('Failed to delete department:', deleteError);
-      toast.error("Error", {
-        description: deleteError.message || "Failed to delete department. Please try again."
+      const errMsg =
+        typeof deleteError === 'string'
+          ? deleteError
+          : deleteError?.message || 'Failed to delete department. Please try again.';
+      toast.error('Error', {
+        description: errMsg,
       });
       // Re-throw so the caller can handle dialog state
       throw deleteError;
@@ -187,6 +191,7 @@ export const useDepartmentsPage = () => {
     searchQuery,
     isCreateDeptDialogOpen,
     newDepartmentName,
+    departments: departments || [],
     filteredDepartments,
     // Legacy combined flags kept for backward compatibility. Prefer the split
     // fatal/non-fatal flags below — a VMs-only failure must NOT blank the page.

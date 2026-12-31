@@ -322,29 +322,34 @@ function ApplyScriptModal({ open, onClose, script, machines }) {
                   {compatibleMachines.map((vm) => {
                     const checked = selectedVmIds.includes(vm.id);
                     const status = (vm.status || '').toLowerCase();
+                    const isSetupReady = !!vm?.configuration?.setupComplete;
+                    const isBuilding = ['building', 'creating', 'rebuilding'].includes(status);
+                    const isInstalling = status === 'running' && !isSetupReady;
                     const vmOs = vm?.configuration?.os || vm?.os || 'windows11';
+                    const statusSummary =
+                      status === 'running' && isSetupReady
+                        ? 'Running · immediate'
+                        : isInstalling
+                          ? 'Installing… · queues until ready'
+                          : isBuilding
+                            ? 'Building… · queues for boot'
+                            : `${vm.status || 'Off'} · queues for boot`;
                     return (
-                      <button
+                      <label
                         key={vm.id}
-                        type="button"
-                        onClick={() => toggleVm(vm.id)}
-                        className={`flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors ${
+                        className={`flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
                           checked
                             ? 'border-accent bg-accent/10'
                             : 'border-border-subtle bg-surface-1 hover:border-border-strong'
                         }`}
                       >
-                        <Checkbox checked={checked} onChange={() => {}} />
+                        <Checkbox checked={checked} onChange={() => toggleVm(vm.id)} />
                         <OsIcon os={vmOs} size={15} />
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold text-fg truncate">{vm.name}</div>
-                          <div className="text-[11px] text-fg-muted">
-                            {status === 'running'
-                              ? 'Running · immediate'
-                              : `${vm.status || 'Off'} · queues for boot`}
-                          </div>
+                          <div className="text-[11px] text-fg-muted">{statusSummary}</div>
                         </div>
-                      </button>
+                      </label>
                     );
                   })}
                 </div>
@@ -407,6 +412,10 @@ export default function ScriptsPage() {
   const [needsForce, setNeedsForce] = useState(false);
 
   const scripts = useMemo(() => data?.scripts || [], [data?.scripts]);
+  const nonPlaceholderScripts = useMemo(
+    () => scripts.filter((s) => getTweakMeta(s).kind !== 'placeholder'),
+    [scripts],
+  );
 
   const helpConfig = useMemo(
     () => ({
@@ -464,9 +473,8 @@ export default function ScriptsPage() {
 
   const visibleScripts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return scripts.filter((s) => {
+    return nonPlaceholderScripts.filter((s) => {
       const meta = getTweakMeta(s);
-      if (meta.kind === 'placeholder') return false;
 
       if (kindFilter !== 'all' && getScriptKind(s) !== kindFilter) return false;
       if (categoryFilter !== 'all') {
@@ -485,7 +493,7 @@ export default function ScriptsPage() {
       }
       return true;
     });
-  }, [scripts, query, kindFilter, categoryFilter, osFilter]);
+  }, [nonPlaceholderScripts, query, kindFilter, categoryFilter, osFilter]);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -515,7 +523,7 @@ export default function ScriptsPage() {
     <Page size="xl" gap="lg">
       <PageHeader
         title="Scripts & Tweaks"
-        count={`${scripts.length} script${scripts.length !== 1 ? 's' : ''}`}
+        count={`${nonPlaceholderScripts.length} script${nonPlaceholderScripts.length !== 1 ? 's' : ''}`}
         description="Click any script to inspect or edit its per-OS PowerShell and Bash implementations, or run it on a desktop."
         secondary={
           <IconButton
@@ -620,12 +628,12 @@ export default function ScriptsPage() {
         >
           {error.message}
         </Alert>
-      ) : loading && scripts.length === 0 ? (
+      ) : loading && nonPlaceholderScripts.length === 0 ? (
         <div className="flex items-center justify-center gap-3 py-16 text-sm text-fg-muted">
           <Spinner />
           <span>Loading scripts…</span>
         </div>
-      ) : scripts.length === 0 ? (
+      ) : nonPlaceholderScripts.length === 0 ? (
         <div className="studio-card p-10">
           <EmptyState
             icon={<FileCode size={24} />}

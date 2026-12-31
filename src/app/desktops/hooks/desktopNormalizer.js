@@ -22,14 +22,17 @@ export function normalizeMachine(vm) {
   const isRunningRaw = rawStatus === 'running' || rawStatus === 'active';
   const isInstalling = isRunningRaw && vm.setupComplete === false;
   const isPaused = rawStatus === 'paused' || rawStatus === 'suspended';
+  const isBuilding = rawStatus === 'building' || rawStatus === 'creating' || rawStatus === 'rebuilding';
   const isStarting = rawStatus === 'starting' || rawStatus === 'provisioning' || rawStatus === 'prelaunch';
   const isStopping = rawStatus === 'stopping' || rawStatus === 'powering_off_update';
+  const isTransitioning = isBuilding || isStarting || isStopping || isMoving;
   const isError = rawStatus === 'error';
 
   let statusGroup = 'off';
   if (isLockedGolden) statusGroup = 'locked';
   else if (isMoving) statusGroup = 'moving';
   else if (isRunningRaw) statusGroup = 'running';
+  else if (isBuilding) statusGroup = 'building';
   else if (isPaused) statusGroup = 'paused';
   else if (isStarting) statusGroup = 'starting';
   else if (isStopping) statusGroup = 'stopping';
@@ -47,6 +50,8 @@ export function normalizeMachine(vm) {
     chipLabel = 'Installing…';
   } else if (isRunningRaw) {
     chipStatus = 'online';
+  } else if (isBuilding) {
+    chipStatus = rawStatus === 'rebuilding' ? 'rebuilding' : 'building';
   } else if (isPaused) {
     chipStatus = 'degraded';
   } else if (isStarting) {
@@ -113,6 +118,10 @@ export function normalizeMachine(vm) {
     chipLabel,
     isRunning: isRunningRaw,
     isReady: isRunningRaw && !isInstalling && !isLockedGolden && !isMoving,
+    isBuilding,
+    isStarting,
+    isStopping,
+    isTransitioning,
     isInstalling,
     isPaused,
     isLocked: isLockedGolden || isMoving,

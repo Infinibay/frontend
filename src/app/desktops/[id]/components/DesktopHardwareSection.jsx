@@ -401,13 +401,13 @@ export function DesktopHardwareSection({
                 </div>
                 <input
                   type="range"
-                  min={hwVramMinMb}
+                  min={1024}
                   max={poolCeilingMb}
                   step={512}
                   disabled={!isAdmin}
                   value={hwVramMaxMb}
                   aria-label="Elastic VRAM burst ceiling"
-                  onChange={(e) => setHwVramMaxMb(Number(e.target.value))}
+                  onChange={(e) => setHwVramMaxMb(Math.max(hwVramMinMb, Number(e.target.value)))}
                   className="w-full studio-range"
                 />
               </div>

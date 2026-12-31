@@ -1,4 +1,4 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSelector, createSlice } from '@reduxjs/toolkit';
 
 /**
  * backgroundTasks — an ephemeral, app-wide registry of long-running server tasks
@@ -93,18 +93,20 @@ const slice = createSlice({
 export const { taskUpserted, taskSeeded, taskFinished, taskDismissed, clearFinishedTasks } = slice.actions;
 
 // Tasks in display order: running first, then most-recently-updated.
-export const selectBackgroundTasks = (state) => {
-  const s = state.backgroundTasks;
-  return s.order
-    .map((id) => s.byId[id])
-    .filter(Boolean)
-    .sort((a, b) => {
-      const ar = a.status === 'running' ? 0 : 1;
-      const br = b.status === 'running' ? 0 : 1;
-      if (ar !== br) return ar - br;
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
-    });
-};
+// Memoized via createSelector so unchanged state returns a stable array reference.
+export const selectBackgroundTasks = createSelector(
+  [(state) => state.backgroundTasks?.order, (state) => state.backgroundTasks?.byId],
+  (order = [], byId = {}) =>
+    order
+      .map((id) => byId[id])
+      .filter(Boolean)
+      .sort((a, b) => {
+        const ar = a.status === 'running' ? 0 : 1;
+        const br = b.status === 'running' ? 0 : 1;
+        if (ar !== br) return ar - br;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      }),
+);
 
 export const selectRunningTaskCount = (state) =>
   state.backgroundTasks.order.reduce(

@@ -74,7 +74,11 @@ export default function PoolsListPage() {
         query: POOLS_QUERY,
         fetchPolicy: 'network-only',
       });
-      if (silent && (gqlErr || !data?.pools)) return;
+      if (gqlErr) {
+        if (silent) return;
+        throw gqlErr;
+      }
+      if (silent && !data?.pools) return;
       setPools(data?.pools ?? []);
       setError(null);
     } catch (err) {

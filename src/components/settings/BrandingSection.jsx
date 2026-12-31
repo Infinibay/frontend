@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { toast } from 'sonner';
 import { Building } from 'lucide-react';
@@ -27,6 +27,16 @@ export default function BrandingSection() {
   const [brand, setBrand] = useState(appSettings?.brandName || '');
 
   const dirty = (logo || '') !== saved.logoUrl || (brand || '') !== saved.brandName;
+
+  useEffect(() => {
+    const incomingLogo = appSettings?.logoUrl || '';
+    const incomingBrand = appSettings?.brandName || '';
+    if (!dirty && (incomingLogo !== saved.logoUrl || incomingBrand !== saved.brandName)) {
+      setSaved({ logoUrl: incomingLogo, brandName: incomingBrand });
+      setLogo(incomingLogo);
+      setBrand(incomingBrand);
+    }
+  }, [appSettings?.logoUrl, appSettings?.brandName, dirty, saved.logoUrl, saved.brandName]);
 
   const handleSave = async () => {
     if (saving) return;

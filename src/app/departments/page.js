@@ -101,6 +101,10 @@ function vmStatusToChip(status, setupComplete) {
     case 'paused':
     case 'suspended':
       return 'degraded';
+    case 'building':
+    case 'creating':
+    case 'rebuilding':
+      return 'building';
     case 'starting':
     case 'provisioning':
       return 'provisioning';
@@ -145,6 +149,7 @@ const DepartmentsPage = () => {
     searchQuery,
     isCreateDeptDialogOpen,
     newDepartmentName,
+    departments: rawDepartments,
     filteredDepartments,
     isCreating,
     createError,
@@ -237,18 +242,21 @@ const DepartmentsPage = () => {
 
   const enrichedDepartments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return (filteredDepartments || []).map((dept) => {
-      const meta = metaById.get(dept.id);
-      return meta ? { ...dept, ...meta } : dept;
-    }).filter((dept) => {
-      if (!q) return true;
-      return (
-        (dept.name || '').toLowerCase().includes(q) ||
-        (dept.ipSubnet || '').toLowerCase().includes(q) ||
-        (dept.privateDnsDomain || '').toLowerCase().includes(q)
-      );
-    });
-  }, [filteredDepartments, metaById, searchQuery]);
+    const source = rawDepartments || filteredDepartments || [];
+    return source
+      .map((dept) => {
+        const meta = metaById.get(dept.id);
+        return meta ? { ...dept, ...meta } : dept;
+      })
+      .filter((dept) => {
+        if (!q) return true;
+        return (
+          (dept.name || '').toLowerCase().includes(q) ||
+          (dept.ipSubnet || '').toLowerCase().includes(q) ||
+          (dept.privateDnsDomain || '').toLowerCase().includes(q)
+        );
+      });
+  }, [rawDepartments, filteredDepartments, metaById, searchQuery]);
 
   // Auto-expand the first department once departments load
   useEffect(() => {
@@ -795,6 +803,12 @@ const DepartmentsPage = () => {
                                     </div>
                                     <StatusChip
                                       status={vmStatusToChip(vm.status, vm.setupComplete)}
+                                      label={
+                                        String(vm.status || '').toLowerCase() === 'running' &&
+                                        vm.setupComplete === false
+                                          ? 'Installing…'
+                                          : undefined
+                                      }
                                       size="xs"
                                     />
                                   </button>

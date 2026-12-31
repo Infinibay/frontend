@@ -44,6 +44,17 @@ export function isImageIconUrl(icon) {
   return typeof icon === 'string' && /^(https?:\/\/|\/|data:image\/)/i.test(icon.trim());
 }
 
+export function normalizeAppOsId(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'windows' || s.startsWith('windows') || s === 'win' || s === 'win10' || s === 'win11') {
+    return 'windows';
+  }
+  if (s.startsWith('ubuntu')) return 'ubuntu';
+  if (s.startsWith('fedora')) return 'fedora';
+  return s;
+}
+
 export function parseInstallCommand(raw) {
   if (!raw) return {};
   if (typeof raw === 'string') {
@@ -124,10 +135,17 @@ export function ApplicationEditorModal({
     if (!open) return;
     if (app) {
       const cmd = parseInstallCommand(app.installCommand);
+      const normalizedCmd = {};
+      for (const [k, v] of Object.entries(cmd)) {
+        const canon = normalizeAppOsId(k);
+        if (canon && typeof v === 'string' && !(canon in normalizedCmd)) {
+          normalizedCmd[canon] = v;
+        }
+      }
       const supported = Array.from(
         new Set([
-          ...(app.os || []).map((o) => String(o).toLowerCase()),
-          ...Object.keys(cmd).map((o) => String(o).toLowerCase()),
+          ...(app.os || []).map(normalizeAppOsId),
+          ...Object.keys(normalizedCmd),
         ])
       ).filter((o) => APP_OS_SPECS.some((spec) => spec.id === o));
 
@@ -135,7 +153,7 @@ export function ApplicationEditorModal({
       const nextScripts = {};
       nextOses.forEach((osId) => {
         const meta = APP_OS_SPECS.find((o) => o.id === osId);
-        nextScripts[osId] = typeof cmd[osId] === 'string' ? cmd[osId] : meta?.starter || '';
+        nextScripts[osId] = typeof normalizedCmd[osId] === 'string' ? normalizedCmd[osId] : meta?.starter || '';
       });
 
       setName(app.name || '');

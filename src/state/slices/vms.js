@@ -290,6 +290,19 @@ const initialState = {
   }
 };
 
+const mergeVmRecord = (existing, incoming) => {
+  if (!existing) return incoming;
+  if (!incoming || typeof incoming !== 'object') return existing;
+  const merged = { ...existing, ...incoming };
+  if (incoming.configuration && typeof incoming.configuration === 'object') {
+    merged.configuration = {
+      ...(existing.configuration && typeof existing.configuration === 'object' ? existing.configuration : {}),
+      ...incoming.configuration,
+    };
+  }
+  return merged;
+};
+
 const vmsSlice = createSlice({
   name: 'vms',
   initialState,
@@ -308,22 +321,32 @@ const vmsSlice = createSlice({
     // Real-time event handlers
     realTimeVmCreated: (state, action) => {
       const newVm = action.payload;
-      // Check if VM already exists to avoid duplicates
+      if (!newVm?.id) return;
+      // Merge when the VM already exists (e.g. optimistic createVm.fulfilled
+      // added it with status='building', and VMLifecycle later emits a second
+      // vms:create once the VM boots to status='running').
       const existingIndex = state.items.findIndex(vm => vm.id === newVm.id);
       if (existingIndex === -1) {
         state.items.push(newVm);
         debug.success('realtime', 'VM created', newVm.name);
+      } else {
+        state.items[existingIndex] = mergeVmRecord(state.items[existingIndex], newVm);
+        delete state.pendingActions[newVm.id];
+        if (state.selectedMachine?.id === newVm.id) {
+          state.selectedMachine = mergeVmRecord(state.selectedMachine, newVm);
+        }
+        debug.success('realtime', 'VM merged on create event', state.items[existingIndex].name);
       }
     },
     realTimeVmUpdated: (state, action) => {
       const updatedVm = action.payload;
+      if (!updatedVm?.id) return;
       const index = state.items.findIndex(vm => vm.id === updatedVm.id);
       if (index !== -1) {
-        // MERGE, never full-replace: the backend health paths dispatch
-        // 'vms','update' with PARTIAL objects (e.g. { id, healthCheckStarted }),
-        // so overwriting the whole row would blank out name/status/etc. Merging
-        // preserves the existing fields and applies only what changed.
-        state.items[index] = { ...state.items[index], ...updatedVm };
+        // MERGE (preserving nested configuration fields): backend health and
+        // lifecycle paths dispatch 'vms','update' with partial objects, so
+        // shallow/full replacement would blank out name/status/gpuMode/etc.
+        state.items[index] = mergeVmRecord(state.items[index], updatedVm);
         debug.success('realtime', 'VM updated', state.items[index].name);
 
         // Clear pending action when real-time update arrives
@@ -331,8 +354,11 @@ const vmsSlice = createSlice({
 
         // Update selected machine if it's the one being updated
         if (state.selectedMachine?.id === updatedVm.id) {
-          state.selectedMachine = { ...state.selectedMachine, ...updatedVm };
+          state.selectedMachine = mergeVmRecord(state.selectedMachine, updatedVm);
         }
+      } else if (updatedVm.name) {
+        state.items.push(updatedVm);
+        debug.success('realtime', 'VM added via update event', updatedVm.name);
       }
     },
     realTimeVmDeleted: (state, action) => {
@@ -351,10 +377,11 @@ const vmsSlice = createSlice({
     },
     realTimeVmStatusChanged: (state, action) => {
       const { id, action: statusAction, ...vmData } = action.payload;
+      if (!id) return;
       const index = state.items.findIndex(vm => vm.id === id);
       if (index !== -1) {
-        // Update the VM with new data, especially status
-        state.items[index] = { ...state.items[index], ...vmData };
+        // Update the VM with new data, especially status (preserving nested configuration)
+        state.items[index] = mergeVmRecord(state.items[index], vmData);
         debug.success('realtime', `VM ${statusAction}`, state.items[index].name);
 
         // Clear pending action when real-time status change arrives
@@ -362,8 +389,11 @@ const vmsSlice = createSlice({
 
         // Update selected machine if it's the one being updated
         if (state.selectedMachine?.id === id) {
-          state.selectedMachine = { ...state.selectedMachine, ...vmData };
+          state.selectedMachine = mergeVmRecord(state.selectedMachine, vmData);
         }
+      } else if (vmData.name) {
+        state.items.push({ id, ...vmData });
+        debug.success('realtime', `VM added via ${statusAction}`, vmData.name);
       }
     },
     realTimeDepartmentNameUpdated: (state, action) => {

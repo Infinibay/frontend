@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { FormField, Textarea } from '@infinibay/harbor';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,8 +124,8 @@ describe('Common UI components', () => {
     expect(screen.getByText('Body content')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
 
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('StudioSelect opens, filters via search, respects disabled options, selects option, and closes on Escape', () => {
@@ -191,5 +192,19 @@ describe('Common UI components', () => {
     fireEvent.click(screen.getByText('Delete Second'));
     expect(onDelete).toHaveBeenCalledWith(rows[1]);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('Harbor Textarea wires FormField id, aria-describedby, aria-invalid, and aria-required', () => {
+    render(
+      <FormField label="Release notes" helper="Markdown supported" error="Notes are required" required>
+        <Textarea placeholder="Describe changes" />
+      </FormField>,
+    );
+
+    const textarea = screen.getByLabelText(/Release notes/);
+    expect(textarea.tagName).toBe('TEXTAREA');
+    expect(textarea).toHaveAttribute('aria-invalid', 'true');
+    expect(textarea).toHaveAttribute('aria-required', 'true');
+    expect(textarea.getAttribute('aria-describedby')).toBeTruthy();
   });
 });

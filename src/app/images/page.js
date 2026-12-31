@@ -434,17 +434,18 @@ export default function ImagesAndIsosPage() {
         const patch = { ...d };
         if (patch.status != null) patch.status = normStatus(patch.status);
         if (patch.status && patch.status !== 'building') delete progressRef.current[d.id];
-        let known = false;
         setImages((prev) => {
-          known = prev.some((img) => img.id === d.id);
-          if (!known) return prev;
+          const exists = prev.some((img) => img.id === d.id);
+          if (!exists) {
+            queueMicrotask(() => fetchImages());
+            return prev;
+          }
           return prev.map((img) =>
             img.id === d.id
               ? { ...img, ...patch, updatedAt: patch.updatedAt ?? img.updatedAt }
               : img
           );
         });
-        if (!known) fetchImages();
       });
     } catch (err) {
       debug.warn('WebSocket subscription for golden_images failed', err);

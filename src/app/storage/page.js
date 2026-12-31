@@ -277,6 +277,9 @@ export default function StorageListPage() {
       seenVmIds.add(vmId);
       const vm = vmById.get(vmId);
       const isRunning = String(vm?.status || '').toLowerCase() === 'running';
+      const isWin = String(vm?.os || vm?.configuration?.os || '')
+        .toLowerCase()
+        .includes('win');
       const estGB = Number(
         rec.data?.reclaimableGB ??
           rec.data?.reclaimableDiskGB ??
@@ -287,6 +290,7 @@ export default function StorageListPage() {
         id: `rec-disk-${rec.id}`,
         kind: 'disk_cleanup',
         vmId,
+        drive: isWin ? 'C:' : '/',
         recommendationId: rec.id,
         title: `Disk Cleanup: ${rec.machineName || vm?.name || vmId}`,
         category: 'Guest Disk Cleanup',

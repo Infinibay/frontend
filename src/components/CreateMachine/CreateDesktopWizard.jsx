@@ -235,8 +235,8 @@ export function CreateDesktopWizard({
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
-  // Step 1: Source & OS
-  const [sourceMode, setSourceMode] = useState('blueprint'); // 'blueprint' | 'iso'
+  // Step 1: Source & OS — default to Clean OS Install (ISO) unless launched from a Blueprint
+  const [sourceMode, setSourceMode] = useState(initialBlueprintId ? 'blueprint' : 'iso'); // 'iso' | 'blueprint'
   const [selectedBpId, setSelectedBpId] = useState(initialBlueprintId || '');
   const [name, setName] = useState('');
   const [os, setOs] = useState('WINDOWS11');
@@ -369,7 +369,7 @@ export function CreateDesktopWizard({
     }
   };
 
-  // Pre-select blueprint if opened via Deploy Desktop (?blueprint=<id>) or default to first blueprint
+  // Pre-select blueprint only if opened via Deploy Desktop (?blueprint=<id>); otherwise stay on default Clean OS Install (ISO)
   useEffect(() => {
     if (didInitBlueprint) return;
     if (templatesLoading?.fetch) return;
@@ -381,13 +381,7 @@ export function CreateDesktopWizard({
         return;
       }
     }
-    if (templates.length > 0) {
-      applyBlueprint(templates[0]);
-      setDidInitBlueprint(true);
-    } else {
-      setSourceMode('iso');
-      setDidInitBlueprint(true);
-    }
+    setDidInitBlueprint(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templates, templatesLoading?.fetch, initialBlueprintId, didInitBlueprint]);
 
@@ -865,17 +859,6 @@ export function CreateDesktopWizard({
             <div className="inline-flex rounded-md border border-border-default bg-surface-1 p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => setSourceMode('blueprint')}
-                className={`px-3 py-1.5 rounded font-semibold transition-colors ${
-                  sourceMode === 'blueprint'
-                    ? 'bg-accent text-[rgb(var(--harbor-brand-fg))]'
-                    : 'text-fg-muted hover:text-fg'
-                }`}
-              >
-                From Blueprint (Fastest)
-              </button>
-              <button
-                type="button"
                 onClick={() => setSourceMode('iso')}
                 className={`px-3 py-1.5 rounded font-semibold transition-colors ${
                   sourceMode === 'iso'
@@ -884,6 +867,17 @@ export function CreateDesktopWizard({
                 }`}
               >
                 Clean OS Install (ISO)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceMode('blueprint')}
+                className={`px-3 py-1.5 rounded font-semibold transition-colors ${
+                  sourceMode === 'blueprint'
+                    ? 'bg-accent text-[rgb(var(--harbor-brand-fg))]'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                From Blueprint (Fastest)
               </button>
             </div>
 
@@ -937,41 +931,49 @@ export function CreateDesktopWizard({
                   const available = osLoading ? true : isOSAvailable(choice.id);
                   const disabled = !osLoading && !available;
                   const active = os === choice.id && !disabled;
+                  if (disabled) {
+                    return (
+                      <div
+                        key={choice.id}
+                        aria-disabled="true"
+                        className="text-left rounded-lg border border-border-subtle bg-surface-1 p-3.5 flex flex-col gap-2.5 opacity-75"
+                      >
+                        <div className="opacity-70">
+                          <OsIcon os={choice.id} size={28} />
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-fg">{choice.name}</div>
+                          <div className="text-[11px] text-fg-muted">ISO required</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose?.();
+                            router.push('/images?tab=isos');
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline cursor-pointer self-start"
+                        >
+                          <Upload size={11} /> Upload ISO
+                        </button>
+                      </div>
+                    );
+                  }
                   return (
                     <button
                       key={choice.id}
                       type="button"
-                      disabled={disabled}
-                      onClick={() => !disabled && setOs(choice.id)}
+                      onClick={() => setOs(choice.id)}
                       className={`text-left rounded-lg border p-3.5 flex flex-col gap-2.5 transition-all ${
-                        disabled
-                          ? 'border-border-subtle bg-surface-1 opacity-55 cursor-not-allowed'
-                          : active
-                            ? 'border-accent bg-accent/10 shadow-sm'
-                            : 'border-border-subtle bg-surface-1 hover:border-border-strong'
+                        active
+                          ? 'border-accent bg-accent/10 shadow-sm'
+                          : 'border-border-subtle bg-surface-1 hover:border-border-strong'
                       }`}
                     >
                       <OsIcon os={choice.id} size={28} />
                       <div>
                         <div className="text-xs font-bold text-fg">{choice.name}</div>
-                        <div className="text-[11px] text-fg-muted">
-                          {disabled ? 'ISO required' : choice.subtitle}
-                        </div>
+                        <div className="text-[11px] text-fg-muted">{choice.subtitle}</div>
                       </div>
-                      {disabled && (
-                        <span
-                          role="link"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onClose?.();
-                            router.push('/images?tab=isos');
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
-                        >
-                          <Upload size={11} /> Upload ISO
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -1420,6 +1422,7 @@ export function CreateDesktopWizard({
                       </div>
                       <input
                         type="range"
+                        aria-label="Guaranteed VRAM floor"
                         min={1}
                         max={Math.min(16, vramCeilingGb)}
                         value={vramMinGb}
@@ -1438,10 +1441,11 @@ export function CreateDesktopWizard({
                       </div>
                       <input
                         type="range"
-                        min={vramMinGb}
+                        aria-label="Elastic VRAM burst ceiling"
+                        min={1}
                         max={vramCeilingGb}
                         value={vramMaxGb}
-                        onChange={(e) => setVramMaxGb(Number(e.target.value))}
+                        onChange={(e) => setVramMaxGb(Math.max(vramMinGb, Number(e.target.value)))}
                         className="w-full studio-range"
                       />
                     </div>

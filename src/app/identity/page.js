@@ -558,6 +558,7 @@ export default function IdentityListPage() {
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                aria-label={`Delete ${dir.name}`}
                                 icon={<Trash2 size={12} />}
                                 onClick={() => setDeleteTarget(dir)}
                               />

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Dialog } from '@infinibay/harbor';
 
 /**
@@ -27,15 +27,7 @@ export function StudioModal({
   className = '',
   children,
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
+  // Escape dismissal is handled once by Harbor <Dialog>'s useDismissableLayer.
   const harborSize = size === 'sm' ? 'sm' : size === 'lg' || size === 'xl' ? 'lg' : 'md';
   const maxWidthClass =
     size === 'sm'

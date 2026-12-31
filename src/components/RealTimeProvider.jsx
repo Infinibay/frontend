@@ -4,6 +4,7 @@ import { createRealTimeReduxService } from '@/services/realTimeReduxService'
 import { getSocketService } from '@/services/socketService'
 import MigrationRehydrator from '@/components/MigrationRehydrator'
 import { store } from '@/state/store'
+import { fetchVms } from '@/state/slices/vms'
 import { createDebugger } from '@/utils/debug'
 
 // Real-time context
@@ -104,6 +105,8 @@ export function RealTimeProvider({ children }) {
         debug.success('lifecycle', 'Socket reconnected')
         setConnectionStatus('connected')
         setError(null)
+        // Reconcile any VM lifecycle transitions missed while the socket was down.
+        store.dispatch(fetchVms())
       }
       const onReconnectFailed = () => {
         if (!isCurrentOwner()) return

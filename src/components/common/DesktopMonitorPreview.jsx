@@ -19,6 +19,7 @@ function normalizePreviewStatus(rawStatus) {
   const s = (rawStatus || '').toString().toLowerCase();
   if (s === 'running' || s === 'online') return 'running';
   if (s === 'paused' || s === 'suspended' || s === 'degraded') return 'paused';
+  if (s === 'building' || s === 'creating' || s === 'rebuilding') return 'building';
   if (s === 'starting' || s === 'provisioning' || s === 'prelaunch') return 'starting';
   if (s === 'stopping' || s === 'maintenance') return 'stopping';
   if (s === 'moving' || s === 'inmigrate' || s === 'postmigrate') return 'moving';
@@ -33,6 +34,8 @@ function toStatusChipKey(norm) {
       return 'online';
     case 'paused':
       return 'degraded';
+    case 'building':
+      return 'building';
     case 'starting':
       return 'provisioning';
     case 'stopping':
@@ -86,10 +89,20 @@ export function DesktopMonitorPreview({
   className = '',
 }) {
   const explicitPreviewUrl = previewUrl || screenshotUrl || null;
-  const normStatus = normalizePreviewStatus(desktop?.status);
+  const normStatus = desktop?.goldenImageBuildId
+    ? 'locked'
+    : normalizePreviewStatus(desktop?.status);
   const isRunning = normStatus === 'running';
+  const isInstalling = isRunning && desktop?.setupComplete === false;
   const isPaused = normStatus === 'paused';
-  const chipStatus = toStatusChipKey(normStatus);
+  const isTransitioning =
+    normStatus === 'building' ||
+    normStatus === 'starting' ||
+    normStatus === 'stopping' ||
+    normStatus === 'moving' ||
+    normStatus === 'locked';
+  const chipStatus = isInstalling ? 'provisioning' : toStatusChipKey(normStatus);
+  const chipLabel = isInstalling ? 'Installing…' : undefined;
 
   const rawOs = desktop?.os || desktop?.configuration?.os || desktop?.template?.os || '';
   const osKey = normalizeOsKey(rawOs);
@@ -340,13 +353,19 @@ export function DesktopMonitorPreview({
                 <span className="text-[11px] font-medium">
                   {isPaused
                     ? 'Paused'
-                    : normStatus === 'starting'
-                      ? 'Starting…'
-                      : normStatus === 'stopping'
-                        ? 'Stopping…'
-                        : normStatus === 'error'
-                          ? 'Error'
-                          : 'Powered off'}
+                    : normStatus === 'building'
+                      ? 'Building…'
+                      : normStatus === 'starting'
+                        ? 'Starting…'
+                        : normStatus === 'stopping'
+                          ? 'Stopping…'
+                          : normStatus === 'moving'
+                            ? 'Moving…'
+                            : normStatus === 'locked'
+                              ? 'Building image…'
+                              : normStatus === 'error'
+                                ? 'Error'
+                                : 'Powered off'}
                 </span>
               )}
             </div>
@@ -407,11 +426,11 @@ export function DesktopMonitorPreview({
             {cpuCores != null && ramGB != null ? `${cpuCores}c · ${ramGB}G` : rawOs || 'Desktop'}
           </span>
         )}
-        {!compact && <StatusChip status={chipStatus} size="xs" overlay />}
+        {!compact && <StatusChip status={chipStatus} label={chipLabel} size="xs" overlay />}
       </div>
 
       {/* Hover Controls */}
-      {(onConnect || onPower) && (
+      {((isRunning && (onConnect || (onPower && !compact))) || (!isRunning && !isTransitioning && onPower)) && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="absolute inset-0 bg-black/55 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex flex-col items-center justify-center gap-2 z-20 p-2"
@@ -423,9 +442,9 @@ export function DesktopMonitorPreview({
               className="inline-flex items-center gap-1.5 rounded-md bg-accent text-white px-3 py-1.5 text-xs font-semibold shadow-lg hover:brightness-110 transition-all whitespace-nowrap"
             >
               <MonitorPlay size={13} />
-              Connect
+              {isInstalling ? 'View Install' : 'Connect'}
             </button>
-          ) : onPower ? (
+          ) : !isRunning && !isTransitioning && onPower ? (
             <button
               type="button"
               onClick={() => onPower('start')}

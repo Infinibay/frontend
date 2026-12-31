@@ -21,6 +21,9 @@ const STATUS_THEME = {
   degraded:     { label: 'Paused',         bg: 'bg-warning/10',  fg: 'text-warning',  dot: 'bg-warning',  overlayFg: 'text-[#fde68a]', overlayDot: 'bg-[#fbbf24]' },
   paused:       { label: 'Paused',         bg: 'bg-warning/10',  fg: 'text-warning',  dot: 'bg-warning',  overlayFg: 'text-[#fde68a]', overlayDot: 'bg-[#fbbf24]' },
   suspended:    { label: 'Paused',         bg: 'bg-warning/10',  fg: 'text-warning',  dot: 'bg-warning',  overlayFg: 'text-[#fde68a]', overlayDot: 'bg-[#fbbf24]' },
+  building:     { label: 'Building…',      bg: 'bg-info/10',     fg: 'text-info',     dot: 'bg-info',     overlayFg: 'text-[#bae6fd]', overlayDot: 'bg-[#38bdf8]' },
+  creating:     { label: 'Building…',      bg: 'bg-info/10',     fg: 'text-info',     dot: 'bg-info',     overlayFg: 'text-[#bae6fd]', overlayDot: 'bg-[#38bdf8]' },
+  rebuilding:   { label: 'Rebuilding…',    bg: 'bg-info/10',     fg: 'text-info',     dot: 'bg-info',     overlayFg: 'text-[#bae6fd]', overlayDot: 'bg-[#38bdf8]' },
   provisioning: { label: 'Starting',       bg: 'bg-info/10',     fg: 'text-info',     dot: 'bg-info',     overlayFg: 'text-[#bae6fd]', overlayDot: 'bg-[#38bdf8]' },
   starting:     { label: 'Starting',       bg: 'bg-info/10',     fg: 'text-info',     dot: 'bg-info',     overlayFg: 'text-[#bae6fd]', overlayDot: 'bg-[#38bdf8]' },
   maintenance:  { label: 'Stopping',       bg: 'bg-info/10',     fg: 'text-info',     dot: 'bg-info',     overlayFg: 'text-[#bae6fd]', overlayDot: 'bg-[#38bdf8]' },
@@ -34,7 +37,7 @@ const STATUS_THEME = {
   locked:       { label: 'Building image', bg: 'bg-warning/10',  fg: 'text-warning',  dot: 'bg-warning',  overlayFg: 'text-[#fde68a]', overlayDot: 'bg-[#fbbf24]' },
 };
 
-const PULSE_SET = new Set(['online', 'running', 'provisioning', 'starting', 'locked', 'moving']);
+const PULSE_SET = new Set(['online', 'running', 'building', 'creating', 'rebuilding', 'provisioning', 'starting', 'locked', 'moving']);
 
 export function StatusChip({ status, label, pulse, size = 'sm', overlay = false, className = '' }) {
   const key = typeof status === 'string' ? status.toLowerCase() : 'unknown';

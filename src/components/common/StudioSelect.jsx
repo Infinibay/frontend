@@ -32,17 +32,47 @@ export function StudioSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef(null);
+  const triggerRef = useRef(null);
   const searchRef = useRef(null);
   const listId = useId();
 
   const selected = options.find((o) => o.value === value);
 
+  const filtered = query.trim()
+    ? options.filter(
+        (o) =>
+          o.label?.toLowerCase().includes(query.toLowerCase()) ||
+          (o.subtitle && o.subtitle.toLowerCase().includes(query.toLowerCase())) ||
+          (o.badge && o.badge.toLowerCase().includes(query.toLowerCase())),
+      )
+    : options;
+
+  const findNextEnabled = (startIdx, step) => {
+    const len = filtered.length;
+    if (len === 0) return -1;
+    let idx = startIdx;
+    for (let i = 0; i < len; i += 1) {
+      idx = (idx + step + len) % len;
+      if (!filtered[idx]?.disabled) return idx;
+    }
+    return -1;
+  };
+
   useEffect(() => {
     if (!open) {
       setQuery('');
+      setActiveIndex(-1);
       return;
     }
+    const selIdx = filtered.findIndex((o) => o.value === value && !o.disabled);
+    const firstEnabled = filtered.findIndex((o) => !o.disabled);
+    setActiveIndex(selIdx >= 0 ? selIdx : firstEnabled);
+  }, [open, query, value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open) return;
     if (searchable) {
       window.setTimeout(() => searchRef.current?.focus(), 20);
     }
@@ -55,6 +85,29 @@ export function StudioSelect({
       if (e.key === 'Escape') {
         e.stopPropagation();
         setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((prev) => findNextEnabled(prev < 0 ? -1 : prev, 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((prev) => findNextEnabled(prev < 0 ? 0 : prev, -1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setActiveIndex(findNextEnabled(-1, 1));
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setActiveIndex(findNextEnabled(0, -1));
+      } else if (e.key === 'Enter' && activeIndex >= 0) {
+        const target = filtered[activeIndex];
+        if (target && !target.disabled) {
+          e.preventDefault();
+          onChange?.(target.value);
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -63,20 +116,17 @@ export function StudioSelect({
       document.removeEventListener('mousedown', onDocClick);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, searchable]);
+  }, [open, searchable, activeIndex, filtered, onChange]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filtered = query.trim()
-    ? options.filter(
-        (o) =>
-          o.label?.toLowerCase().includes(query.toLowerCase()) ||
-          (o.subtitle && o.subtitle.toLowerCase().includes(query.toLowerCase())) ||
-          (o.badge && o.badge.toLowerCase().includes(query.toLowerCase())),
-      )
-    : options;
+  const activeDescendantId =
+    open && activeIndex >= 0 && filtered[activeIndex]
+      ? `${listId}-opt-${activeIndex}`
+      : undefined;
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         aria-haspopup="listbox"
@@ -85,6 +135,12 @@ export function StudioSelect({
         aria-label={ariaLabel}
         onClick={() => {
           if (!disabled) setOpen((o) => !o);
+        }}
+        onKeyDown={(e) => {
+          if (!open && !disabled && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            setOpen(true);
+          }
         }}
         className={`w-full ${
           size === 'sm' ? 'h-9 px-3 text-xs' : 'h-10 px-3 text-sm'
@@ -124,6 +180,7 @@ export function StudioSelect({
         <div
           id={listId}
           role="listbox"
+          aria-activedescendant={activeDescendantId}
           className="absolute left-0 right-0 mt-1.5 min-w-[220px] rounded-lg border border-border-default bg-surface-raised shadow-[0_14px_34px_-8px_rgba(0,0,0,0.45)] z-[70] overflow-hidden"
         >
           {searchable && (
@@ -145,22 +202,32 @@ export function StudioSelect({
             {filtered.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-fg-muted">No matches found</div>
             ) : (
-              filtered.map((opt) => {
+              filtered.map((opt, idx) => {
                 const isSelected = opt.value === value;
+                const isHighlighted = idx === activeIndex;
                 return (
                   <button
                     key={opt.value}
+                    id={`${listId}-opt-${idx}`}
                     type="button"
                     role="option"
                     disabled={opt.disabled}
                     aria-selected={isSelected}
+                    data-highlighted={isHighlighted ? 'true' : undefined}
+                    onMouseEnter={() => {
+                      if (!opt.disabled) setActiveIndex(idx);
+                    }}
                     onClick={() => {
                       if (opt.disabled) return;
                       onChange?.(opt.value);
                       setOpen(false);
                     }}
                     className={`w-full rounded-md px-2.5 py-2 text-left flex items-center justify-between gap-2.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                      isSelected ? 'bg-accent/15 text-fg' : 'text-fg hover:bg-surface-2'
+                      isSelected
+                        ? 'bg-accent/15 text-fg'
+                        : isHighlighted
+                          ? 'bg-surface-2 text-fg'
+                          : 'text-fg hover:bg-surface-2'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">

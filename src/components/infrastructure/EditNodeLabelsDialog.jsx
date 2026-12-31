@@ -179,14 +179,13 @@ export function EditNodeLabelsDialog({ node, onClose, onSaved }) {
                   />
                 </div>
                 <IconButton
-                  aria-label="Remove label"
+                  label="Remove label"
+                  icon={<Trash2 size={14} />}
                   variant="ghost"
                   size="sm"
                   disabled={saving}
                   onClick={() => removeRow(row.id)}
-                >
-                  <Trash2 size={14} />
-                </IconButton>
+                />
               </div>
             ))}
           </ResponsiveStack>

@@ -11,13 +11,34 @@
 // here to avoid double-running its tests.
 
 import { defineConfig } from 'vitest/config';
+import { transformWithOxc } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+/**
+ * Next.js App Router pages in `src/app/**\/page.js` contain JSX inside `.js` files.
+ * Vite 8's OXC transformer defaults `.js` files to plain JS, which rejects JSX.
+ * Pre-transforming `src/**\/*.js` as JSX enables testing every page directly.
+ */
+const jsxInSrcJsPlugin = {
+  name: 'treat-src-js-as-jsx',
+  enforce: 'pre' as const,
+  async transform(code: string, id: string) {
+    const cleanId = id.split('?', 1)[0];
+    if (!cleanId.endsWith('.js') || !cleanId.includes('/src/') || cleanId.includes('/node_modules/')) {
+      return null;
+    }
+    return transformWithOxc(code, cleanId, {
+      lang: 'jsx',
+      jsx: { runtime: 'automatic' },
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [jsxInSrcJsPlugin, react()],
   resolve: {
     alias: {
       // Must match tsconfig.compilerOptions.paths (plus Harbor subpath exports).

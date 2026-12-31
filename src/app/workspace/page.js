@@ -49,6 +49,7 @@ import {
   usePowerOffMachineMutation,
   usePowerOnMachineMutation,
   useRestartMachineMutation,
+  useSuspendMutation,
 } from '@/gql/hooks';
 import {
   DISPLAY_PROTOCOLS,
@@ -111,7 +112,13 @@ function extractErrorMsg(err, fallback = 'Something went wrong') {
 
 function statusMeta(desktop) {
   if (desktop?.goldenImageBuildId) {
-    return { chip: 'locked', label: 'Building image', isRunning: false, isOff: false };
+    return {
+      chip: 'locked',
+      label: 'Building image',
+      isRunning: false,
+      isOff: false,
+      isTransitioning: true,
+    };
   }
   const s = String(desktop?.status || '').toLowerCase();
   if (s === 'running' || s === 'active') {
@@ -120,11 +127,20 @@ function statusMeta(desktop) {
   if (s === 'paused' || s === 'suspended') {
     return { chip: 'degraded', label: 'Paused', isRunning: false, isOff: false };
   }
+  if (s === 'building' || s === 'creating' || s === 'rebuilding') {
+    return {
+      chip: s === 'rebuilding' ? 'rebuilding' : 'building',
+      label: s === 'rebuilding' ? 'Rebuilding…' : 'Building…',
+      isRunning: false,
+      isOff: false,
+      isTransitioning: true,
+    };
+  }
   if (s === 'starting' || s === 'provisioning') {
-    return { chip: 'provisioning', label: 'Starting', isRunning: false, isOff: false };
+    return { chip: 'provisioning', label: 'Starting', isRunning: false, isOff: false, isTransitioning: true };
   }
   if (s === 'moving') {
-    return { chip: 'moving', label: 'Moving…', isRunning: false, isOff: false };
+    return { chip: 'moving', label: 'Moving…', isRunning: false, isOff: false, isTransitioning: true };
   }
   if (s === 'error') {
     return { chip: 'error', label: 'Error', isRunning: false, isOff: true };
@@ -321,6 +337,7 @@ export default function WorkspacePage() {
   const [powerOnMachine] = usePowerOnMachineMutation();
   const [powerOffMachine] = usePowerOffMachineMutation();
   const [restartMachine] = useRestartMachineMutation();
+  const [suspendMachine] = useSuspendMutation();
   const [createSnapshot] = useCreateSnapshotMutation();
 
   const anyPoolConnecting = connectingPoolId !== null;
@@ -394,6 +411,15 @@ export default function WorkspacePage() {
             return;
           }
           toast.success(`Starting ${desktop.name}…`);
+        } else if (action === 'pause') {
+          const { data } = await suspendMachine({ variables: { id: desktop.id } });
+          if (data?.suspend?.success === false) {
+            toast.error(`Couldn't pause ${desktop.name}`, {
+              description: data.suspend.message || 'Pause request failed.',
+            });
+            return;
+          }
+          toast.success(`Pausing ${desktop.name}…`);
         } else if (action === 'reboot') {
           const { data } = await restartMachine({ variables: { id: desktop.id } });
           if (data?.restartMachine?.success === false) {
@@ -413,7 +439,7 @@ export default function WorkspacePage() {
         setPowerBusyId(null);
       }
     },
-    [powerBusyId, powerOnMachine, restartMachine, refresh, setStopConfirmDesktop],
+    [powerBusyId, powerOnMachine, suspendMachine, restartMachine, refresh, setStopConfirmDesktop],
   );
 
   const confirmStopDesktop = useCallback(async () => {
@@ -720,6 +746,15 @@ export default function WorkspacePage() {
                       >
                         {heroIsInfiniGpu ? 'Connect with InfiniGPU' : 'Connect'}
                       </Button>
+                    ) : heroMeta.isTransitioning ? (
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        loading
+                        disabled
+                      >
+                        {heroMeta.label}
+                      </Button>
                     ) : (
                       <Button
                         variant="primary"
@@ -854,6 +889,15 @@ export default function WorkspacePage() {
                               >
                                 Connect
                               </Button>
+                            ) : meta.isTransitioning ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                loading
+                                disabled
+                              >
+                                {meta.label}
+                              </Button>
                             ) : (
                               <Button
                                 variant="primary"
@@ -871,19 +915,34 @@ export default function WorkspacePage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  aria-label={`Restart ${d.name}`}
                                   icon={<RotateCw size={13} />}
                                   disabled={!meta.isRunning || powerBusyId === d.id}
                                   onClick={() => handlePowerAction(d, 'reboot')}
                                 />
                               </span>
                             </Tooltip>
-                            <Tooltip content={!meta.isOff ? 'Shut down' : 'Already stopped'}>
+                            <Tooltip
+                              content={
+                                meta.isOff
+                                  ? 'Already stopped'
+                                  : meta.isTransitioning
+                                    ? 'Desktop is busy'
+                                    : 'Shut down'
+                              }
+                            >
                               <span>
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  aria-label={`Shut down ${d.name}`}
                                   icon={<Square size={12} />}
-                                  disabled={meta.isOff || powerBusyId === d.id}
+                                  disabled={
+                                    meta.isOff ||
+                                    meta.isTransitioning ||
+                                    Boolean(d.goldenImageBuildId) ||
+                                    powerBusyId === d.id
+                                  }
                                   onClick={() => handlePowerAction(d, 'stop')}
                                 />
                               </span>

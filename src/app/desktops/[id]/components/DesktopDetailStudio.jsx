@@ -176,6 +176,10 @@ function toHarborStatus(state, setupComplete) {
       return 'degraded';
     case 'error':
       return 'error';
+    case 'building':
+    case 'creating':
+    case 'rebuilding':
+      return 'building';
     case 'starting':
     case 'provisioning':
       return 'provisioning';
@@ -202,6 +206,8 @@ function formatStatusLabel(status, isInstalling, rawState) {
       return 'Paused';
     case 'error':
       return 'Error';
+    case 'building':
+      return raw === 'rebuilding' ? 'Rebuilding…' : 'Building…';
     case 'provisioning':
       return isInstalling ? 'Installing…' : 'Starting';
     case 'maintenance':
@@ -491,12 +497,18 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
   const status = toHarborStatus(vm.status, setupComplete);
   const isInstalling = rawStatus === 'running' && !setupComplete;
   const isRunning = rawStatus === 'running';
+  const isBuilding = rawStatus === 'building' || rawStatus === 'creating' || rawStatus === 'rebuilding';
   const isPaused = rawStatus === 'paused' || rawStatus === 'suspended';
-  const isOff = !isRunning && !isPaused && rawStatus !== 'starting' && rawStatus !== 'provisioning';
+  const isOff =
+    !isRunning &&
+    !isPaused &&
+    !isBuilding &&
+    rawStatus !== 'starting' &&
+    rawStatus !== 'provisioning';
   const isLocked = Boolean(vm?.goldenImageBuildId);
   const isMoving = rawStatus === 'moving';
   const isBusy =
-    status === 'provisioning' || status === 'maintenance' || isLocked || isMoving;
+    isBuilding || status === 'provisioning' || status === 'maintenance' || isLocked || isMoving;
   const actionBusy = isBusy || powerActionLoading || pausing;
 
   const osRaw = vm?.configuration?.os || vm?.os || '';
@@ -853,7 +865,7 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
 
               <StatusChip
                 status={effectiveChipStatus}
-                pulse={isRunning || isLocked || isMoving}
+                pulse={isRunning || isBuilding || status === 'provisioning' || isLocked || isMoving}
                 label={formatStatusLabel(effectiveChipStatus, isInstalling, vm?.status)}
               />
               {vm.template?.name && <Badge tone="neutral">{vm.template.name}</Badge>}
@@ -897,6 +909,15 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
                 : isSharedGpu
                   ? 'Connect (InfiniGPU)'
                   : 'Connect'}
+            </Button>
+          ) : isBuilding ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading
+              disabled
+            >
+              {rawStatus === 'rebuilding' ? 'Rebuilding…' : 'Building…'}
             </Button>
           ) : (
             <Button
@@ -958,7 +979,7 @@ export function DesktopDetailStudio({ vmId, departmentName = null }) {
             <Button
               variant="secondary"
               size="sm"
-              disabled={isLocked || isMoving}
+              disabled={isLocked || isMoving || isBuilding || isInstalling}
               icon={<History size={14} />}
               onClick={() => {
                 setCpName('');
